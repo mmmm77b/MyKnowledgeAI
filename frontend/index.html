@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MyKnowledgeAI - 个人 AI 知识中枢</title>
+
+    <!-- 引入 CSS 样式 -->
+    <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body>
+
+<div class="app-container">
+
+    <!-- 左侧侧边栏 -->
+    <aside class="sidebar">
+        <div class="logo">
+            <h2>MyKnowledgeAI</h2>
+            <p>个人 AI 知识中枢</p>
+        </div>
+
+        <button class="new-chat-btn">
+            + 新建对话
+        </button>
+
+        <div class="sidebar-menu">
+            <div class="menu-item active">
+                💬 AI 知识问答
+            </div>
+
+            <div class="menu-item">
+                📚 我的知识库
+            </div>
+
+            <a class="menu-item" href="hotspots.html"
+               style="display:block;text-decoration:none;">
+                🔥 AI 热点
+            </a>
+
+            <div class="menu-item">
+                ⚙️ 系统设置
+            </div>
+        </div>
+
+        <div class="sidebar-footer">
+            本地优先 · 私有知识库
+        </div>
+    </aside>
+
+    <!-- 右侧主内容区 -->
+    <main class="main-content">
+
+        <!-- 顶部导航 -->
+        <header class="top-header">
+            <h3>AI 知识问答</h3>
+            <span>Qwen3:8B</span>
+        </header>
+
+        <!-- 聊天区域 -->
+        <section class="chat-container">
+
+            <div class="welcome-message">
+                <h1>你好，欢迎使用 MyKnowledgeAI</h1>
+
+                <p>
+                    你的个人 AI 知识中枢。
+                    有什么知识问题想要探索？
+                </p>
+            </div>
+
+            <div id="chat-messages" class="chat-messages">
+                <!-- 后续由 JavaScript 动态显示聊天记录 -->
+            </div>
+
+        </section>
+
+        <!-- 底部输入区域 -->
+        <footer class="input-area">
+
+            <div class="input-wrapper">
+
+                <textarea
+                    id="question-input"
+                    placeholder="向你的知识库提问..."
+                    rows="1">
+                </textarea>
+
+                <button id="send-btn">
+                    发送
+                </button>
+
+            </div>
+
+            <p class="input-tip">
+                AI 回答由本地知识库检索增强生成，请注意核对重要信息。
+            </p>
+
+        </footer>
+
+    </main>
+
+</div>
+
+<!-- 引入 JavaScript -->
+<script src="js/app.js"></script>
+
+</body>
+
+</html>

@@ -1,0 +1,242 @@
+// AI 技术热点页：列表 / 抓取 / 收录
+const API = "http://127.0.0.1:8000";
+
+const listEl = document.getElementById("list");
+const statusEl = document.getElementById("status");
+const windowEl = document.getElementById("window");
+const refreshBtn = document.getElementById("refresh");
+const reloadBtn = document.getElementById("reload");
+
+let pollTimer = null;
+
+
+// 把一条热点渲染成卡片
+function renderCard(hotspot, index) {
+    const card = document.createElement("div");
+    card.className = "card";
+
+    const top = document.createElement("div");
+    top.className = "card-top";
+
+    const rank = document.createElement("div");
+    rank.className = "rank";
+    rank.textContent = index + 1;
+
+    const body = document.createElement("div");
+    body.style.flex = "1";
+    body.style.minWidth = "0";
+
+    const title = document.createElement("h2");
+    const link = document.createElement("a");
+    link.href = hotspot.url;
+    link.target = "_blank";
+    link.rel = "noreferrer";
+    link.textContent = hotspot.title;
+    title.appendChild(link);
+
+    const meta = document.createElement("div");
+    meta.className = "meta";
+
+    const score = document.createElement("span");
+    score.className = "score";
+    score.textContent = "热度 " + hotspot.score.toFixed(2);
+    meta.appendChild(score);
+
+    // 同一事件被几个源报道
+    if (hotspot.count > 1) {
+        const corr = document.createElement("span");
+        corr.className = "chip corro";
+        corr.textContent = hotspot.count + " 个源同时报道";
+        meta.appendChild(corr);
+    }
+
+    hotspot.sources.forEach(function (sourceId) {
+        const chip = document.createElement("span");
+        chip.className = "chip";
+        chip.textContent = sourceId;
+        meta.appendChild(chip);
+    });
+
+    const when = document.createElement("span");
+    when.className = "chip";
+    when.textContent = formatTime(hotspot.published_at);
+    meta.appendChild(when);
+
+    // 每个条目一个"收录"按钮（收录第一条就行）
+    const item = hotspot.items[0];
+    if (item.document_id) {
+        const done = document.createElement("span");
+        done.className = "chip";
+        done.style.background = "#dcfce7";
+        done.style.color = "#166534";
+        done.textContent = "已收录";
+        meta.appendChild(done);
+    } else {
+        const btn = document.createElement("button");
+        btn.textContent = "收录到知识库";
+        btn.style.cssText =
+            "margin-left:auto;font-size:12px;padding:5px 12px;border-radius:6px;" +
+            "border:1px solid #2563eb;background:#fff;color:#2563eb;cursor:pointer";
+        btn.addEventListener("click", function () {
+            ingest(item.id, btn, body);
+        });
+        meta.appendChild(btn);
+    }
+
+    body.appendChild(title);
+    body.appendChild(meta);
+    top.appendChild(rank);
+    top.appendChild(body);
+    card.appendChild(top);
+    return card;
+}
+
+
+// 收录完成后把笔记卡片插到列表下面
+function renderNote(container, note) {
+    const box = document.createElement("div");
+    box.className = "note";
+
+    if (!note) {
+        box.textContent = "已收录，但笔记生成失败（检查 Ollama 是否在运行）。";
+        container.appendChild(box);
+        return;
+    }
+
+    if (note.tldr) {
+        const tldr = document.createElement("h3");
+        tldr.textContent = note.tldr;
+        box.appendChild(tldr);
+    }
+    if (note.problem) {
+        const p = document.createElement("p");
+        p.textContent = "解决的问题：" + note.problem;
+        box.appendChild(p);
+    }
+    if (Array.isArray(note.points) && note.points.length) {
+        const ul = document.createElement("ul");
+        note.points.forEach(function (point) {
+            const li = document.createElement("li");
+            li.textContent = point;
+            ul.appendChild(li);
+        });
+        box.appendChild(ul);
+    }
+    if (note.lecture) {
+        const lecture = document.createElement("div");
+        lecture.style.whiteSpace = "pre-wrap";
+        lecture.textContent = note.lecture;
+        box.appendChild(lecture);
+    }
+    container.appendChild(box);
+}
+
+
+function formatTime(iso) {
+    if (!iso) return "";
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return "";
+    const minutes = Math.floor((Date.now() - date.getTime()) / 60000);
+    if (minutes < 60) return minutes + " 分钟前";
+    if (minutes < 1440) return Math.floor(minutes / 60) + " 小时前";
+    return Math.floor(minutes / 1440) + " 天前";
+}
+
+
+async function load() {
+    listEl.innerHTML = "";
+    const hours = windowEl.value;
+    statusEl.textContent = "加载中…";
+    try {
+        const response = await fetch(API + "/hotspots?hours=" + hours + "&limit=30");
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        const data = await response.json();
+
+        if (!data.hotspots.length) {
+            listEl.innerHTML =
+                '<div class="empty">还没有数据。点"立即抓取"，等几秒再刷新。</div>';
+            statusEl.textContent = "共 0 条";
+            return;
+        }
+
+        data.hotspots.forEach(function (hotspot, index) {
+            listEl.appendChild(renderCard(hotspot, index));
+        });
+        statusEl.textContent =
+            data.hotspots.length + " 条热点 / 原始 " + data.total_items + " 条";
+    } catch (error) {
+        listEl.innerHTML =
+            '<div class="empty">加载失败：' + error.message +
+            '<br>确认后端已启动（uvicorn backend.main:app --reload）</div>';
+        statusEl.textContent = "";
+    }
+}
+
+
+async function refresh() {
+    refreshBtn.disabled = true;
+    statusEl.textContent = "正在抓取…";
+    try {
+        await fetch(API + "/hotspots/refresh", { method: "POST" });
+        poll();
+    } catch (error) {
+        statusEl.textContent = "抓取请求失败：" + error.message;
+        refreshBtn.disabled = false;
+    }
+}
+
+
+function poll() {
+    clearTimeout(pollTimer);
+    fetch(API + "/hotspots/refresh/status")
+        .then(function (response) { return response.json(); })
+        .then(function (state) {
+            if (state.running) {
+                statusEl.textContent = "正在抓取…";
+                pollTimer = setTimeout(poll, 2000);
+                return;
+            }
+            const parts = state.sources.map(function (source) {
+                return source.id + (source.ok ? "✓" : "✗");
+            });
+            statusEl.textContent = "抓取完成：" + parts.join(" ");
+            refreshBtn.disabled = false;
+            load();
+        })
+        .catch(function () {
+            refreshBtn.disabled = false;
+        });
+}
+
+
+async function ingest(itemId, button, container) {
+    button.disabled = true;
+    button.textContent = "收录中…";
+    try {
+        const response = await fetch(
+            API + "/hotspots/items/" + itemId + "/ingest",
+            { method: "POST" }
+        );
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "HTTP " + response.status);
+
+        button.textContent = "已收录";
+        button.style.borderColor = "#166534";
+        button.style.color = "#166534";
+        renderNote(container, data.note);
+    } catch (error) {
+        button.disabled = false;
+        button.textContent = "重试收录";
+        const fail = document.createElement("div");
+        fail.className = "note";
+        fail.textContent = "收录失败：" + error.message;
+        container.appendChild(fail);
+    }
+}
+
+
+refreshBtn.addEventListener("click", refresh);
+reloadBtn.addEventListener("click", load);
+windowEl.addEventListener("change", load);
+
+load();

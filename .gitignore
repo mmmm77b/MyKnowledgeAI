@@ -20,3 +20,10 @@ milvus_data/
 
 # PyCharm配置
 .idea/
+
+# 本地数据库与采集凭据（运行时生成，不入库）
+data/*.db
+data/*.db-journal
+data/*.db-wal
+data/*.db-shm
+data/.cookies/

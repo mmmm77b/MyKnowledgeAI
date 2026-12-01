@@ -1,5 +1,5 @@
 # 导入FastAPI核心组件、文件上传、异常类
-from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi import FastAPI, UploadFile, File, HTTPException, BackgroundTasks
 # Path 用于跨平台文件路径处理
 from pathlib import Path
 # 导入数据库连接、初始化函数
@@ -7,11 +7,25 @@ from backend.database import get_connection, init_db
 from backend.chunk_service import save_document_chunks
 from backend.retryeval import search_similar_chunks
 from backend.rag_sevice import answer_question
+from backend import hotspot
+from fastapi.middleware.cors import CORSMiddleware
+
 # 创建FastAPI应用实例
 app = FastAPI(
     title="MyKnowledgeAI",
     description="个人 AI 知识中枢",
     version="0.1.0"
+)
+origins = [
+    "http://127.0.0.1:5500",
+    "http://localhost:5500"
+]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins,      # 只允许这两个地址跨域（一般是 VSCode Live Server 前端）
+    allow_credentials=False,    # 不允许携带 Cookie、认证凭证
+    allow_methods=["*"],        # 允许全部请求方法：GET、POST 等
+    allow_headers=["*"],        # 允许全部请求头
 )
 
 # 定义上传文件存放目录
@@ -247,3 +261,55 @@ def chat(request: ChatRequest):
 
     # 直接返回结果，FastAPI 自动转为 JSON
     return result
+
+
+# ==================== AI 技术热点 ====================
+
+@app.get("/sources/health")
+def sources_health():
+    """每个采集源的配置 + 最近一次抓取结果（这块就是"健康检测"）。"""
+    return hotspot.list_source_health()
+
+
+@app.post("/hotspots/refresh")
+def refresh_hotspots(background_tasks: BackgroundTasks):
+    """手动触发一次抓取：后台跑，立刻返回，前端轮询状态。"""
+    current = hotspot.crawl_status()
+    if current["running"]:
+        return {"status": "running", "started_at": current["started_at"]}
+    background_tasks.add_task(hotspot.crawl_all)
+    return {"status": "started"}
+
+
+@app.get("/hotspots/refresh/status")
+def refresh_status():
+    """轮询抓取进度。"""
+    return hotspot.crawl_status()
+
+
+@app.get("/hotspots")
+def list_hotspots(hours: int = 24, limit: int = 20, per_source_cap: int = 0):
+    """按时间窗口聚合出热点榜，同一事件的多条记录合并成一条。
+
+    per_source_cap=0 表示用默认规则（每个源最多占 1/3）。
+    """
+    if hours < 1 or hours > 720:
+        raise HTTPException(status_code=400, detail="hours 必须在 1 到 720 之间")
+    if limit < 1 or limit > 100:
+        raise HTTPException(status_code=400, detail="limit 必须在 1 到 100 之间")
+    if per_source_cap < 0 or per_source_cap > 50:
+        raise HTTPException(status_code=400, detail="per_source_cap 必须在 0 到 50 之间")
+    return hotspot.list_hotspots(
+        hours=hours,
+        limit=limit,
+        per_source_cap=per_source_cap or None,
+    )
+
+
+@app.post("/hotspots/items/{item_id}/ingest")
+def ingest_hotspot(item_id: int):
+    """把一条热点收录进知识库：抓正文 -> 切片向量 -> 生成笔记。"""
+    try:
+        return hotspot.ingest_item(item_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
