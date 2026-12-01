@@ -308,8 +308,11 @@ def list_hotspots(hours: int = 24, limit: int = 20, per_source_cap: int = 0):
 
 @app.post("/hotspots/items/{item_id}/ingest")
 def ingest_hotspot(item_id: int):
-    """把一条热点收录进知识库：抓正文 -> 切片向量 -> 生成笔记。"""
-    try:
-        return hotspot.ingest_item(item_id)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+    """收录一条热点（后台跑，立刻返回，用下方 status 接口轮询）。"""
+    return hotspot.start_ingest(item_id)
+
+
+@app.get("/hotspots/items/{item_id}/ingest/status")
+def ingest_hotspot_status(item_id: int):
+    """轮询收录进度。"""
+    return hotspot.ingest_status(item_id)

@@ -23,9 +23,8 @@ def save_document_chunks(document_id: int, text: str):
         for index, chunk in enumerate(chunks):
             # 调用 Ollama 生成向量
             vector = get_embedding(chunk)
-            print(f"片段 {index} 的向量：len({vector}) = {len(vector)}")
 
-            # 将向量转换成 JSON 字符串
+            # 把向量转换成 JSON 字符串
             embedding_json = json.dumps(vector)
 
             # 保存片段内容和向量

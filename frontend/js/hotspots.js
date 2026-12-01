@@ -212,18 +212,19 @@ function poll() {
 async function ingest(itemId, button, container) {
     button.disabled = true;
     button.textContent = "收录中…";
+    const startedAt = Date.now();
+
     try {
         const response = await fetch(
             API + "/hotspots/items/" + itemId + "/ingest",
             { method: "POST" }
         );
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.detail || "HTTP " + response.status);
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        await pollIngest(itemId, button, container, startedAt);
 
         button.textContent = "已收录";
         button.style.borderColor = "#166534";
         button.style.color = "#166534";
-        renderNote(container, data.note);
     } catch (error) {
         button.disabled = false;
         button.textContent = "重试收录";
@@ -232,6 +233,44 @@ async function ingest(itemId, button, container) {
         fail.textContent = "收录失败：" + error.message;
         container.appendChild(fail);
     }
+}
+
+
+// 收录是后台任务，一条文章要一两分钟，这里轮询进度
+function pollIngest(itemId, button, container, startedAt) {
+    return new Promise(function (resolve, reject) {
+        const timer = setInterval(async function () {
+            const elapsed = Math.round((Date.now() - startedAt) / 1000);
+            try {
+                const response = await fetch(
+                    API + "/hotspots/items/" + itemId + "/ingest/status"
+                );
+                const state = await response.json();
+
+                if (state.unknown) {
+                    clearInterval(timer);
+                    reject(new Error("任务不存在"));
+                    return;
+                }
+
+                if (state.running) {
+                    button.textContent = "收录中 " + elapsed + "s…";
+                    return;
+                }
+
+                clearInterval(timer);
+                if (state.error) {
+                    reject(new Error(state.error));
+                    return;
+                }
+                renderNote(container, state.note);
+                resolve(state);
+            } catch (error) {
+                clearInterval(timer);
+                reject(error);
+            }
+        }, 2000);
+    });
 }
 
 

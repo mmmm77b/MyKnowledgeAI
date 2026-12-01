@@ -461,16 +461,88 @@ def list_source_health():
 # ---------------------------------------------------------------- 收录
 
 def fetch_article_text(url, fallback=""):
-    """抓正文。抓不到或太短就退回 RSS 里自带的摘要。"""
+    """抓正文，返回 (正文, 错误信息)。
+
+    很多站点的 WAF 要求带 Referer，所以固定补上同源地址。
+    抓不到或太短就退回 RSS 里自带的摘要，并带回错误原因方便排查。
+    """
+    parsed = urlparse(url)
+    referer = f"{parsed.scheme}://{parsed.netloc}/" if parsed.netloc else None
+
     text = ""
+    last_error = ""
+    for attempt in range(2):
+        try:
+            response = feeds.http_get(url, timeout=12, referer=referer)
+            text = feeds.html_to_text(response.text)
+            if len(text) >= 200:
+                return text, ""
+        except Exception as exc:
+            last_error = f"{type(exc).__name__}: {exc}"
+        time.sleep(1.0)
+
+    if fallback and len(fallback) > len(text):
+        text = fallback
+    return text or "", last_error
+
+
+_ingest_lock = threading.Lock()
+_ingest_states = {}
+# 同一时间只跑一个收录：本地 Ollama 并发反而更慢，还会拖垮 embedding
+_ingest_worker = threading.Lock()
+
+
+def start_ingest(item_id):
+    """后台收录：立刻返回，前端轮询状态。
+
+    实测一条 9000 字的文章要 130 秒左右（38 个 chunk 要逐个算向量），
+    同步接口必然超时，所以必须丢到线程里跑。
+    """
+    with _ingest_lock:
+        state = _ingest_states.get(item_id)
+        if state and state["running"]:
+            return {"status": "running", "item_id": item_id}
+        _ingest_states[item_id] = {
+            "running": True,
+            "document_id": None,
+            "chunks": 0,
+            "note": None,
+            "error": "",
+            "started_at": now_iso(),
+            "finished_at": None,
+        }
+
+    threading.Thread(target=_run_ingest, args=(item_id,), daemon=True).start()
+    return {"status": "started", "item_id": item_id}
+
+
+def _run_ingest(item_id):
     try:
-        response = feeds.http_get(url, timeout=12)
-        text = feeds.html_to_text(response.text)
-    except Exception:
-        text = ""
-    if len(text) < len(fallback or ""):
-        text = fallback or text
-    return text or ""
+        with _ingest_worker:
+            result = ingest_item(item_id)
+        with _ingest_lock:
+            _ingest_states[item_id].update(
+                running=False,
+                document_id=result["document_id"],
+                chunks=result["chunks"],
+                note=result["note"],
+                finished_at=now_iso(),
+            )
+    except Exception as exc:
+        with _ingest_lock:
+            _ingest_states[item_id].update(
+                running=False,
+                error=str(exc),
+                finished_at=now_iso(),
+            )
+
+
+def ingest_status(item_id):
+    with _ingest_lock:
+        state = _ingest_states.get(item_id)
+        if state is None:
+            return {"item_id": item_id, "running": False, "unknown": True}
+        return {"item_id": item_id, **state}
 
 
 def ingest_item(item_id):
@@ -486,9 +558,15 @@ def ingest_item(item_id):
     if row["document_id"]:
         raise ValueError("这条已经收录过了")
 
-    text = fetch_article_text(row["url"], row["summary"])
+    text, fetch_error = fetch_article_text(row["url"], row["summary"])
     if len(text) < 80:
-        raise ValueError("正文太短，可能是需要 JS 渲染的页面，暂不支持")
+        hint = ""
+        if fetch_error:
+            if "521" in fetch_error:
+                hint = "（该站 WAF 返回 521，需要浏览器渲染，当前不支持）"
+            else:
+                hint = f"（抓取失败：{fetch_error[:80]}）"
+        raise ValueError("正文太短，可能是需要 JS 渲染或被 WAF 拦截的页面" + hint)
 
     from backend.chunk_service import save_document_chunks
     from backend.summarize import build_note
