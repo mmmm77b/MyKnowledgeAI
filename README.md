@@ -1,56 +1,271 @@
 # MyKnowledgeAI
 
-个人 AI 知识中枢项目。
+> 本地优先的 **AI 技术热点采集 + 个人知识库**。
+> 自动从多个源抓取 AI 热点，值得看的收录进来，AI 先替你读一遍、讲一遍，之后随时提问。
 
-## 项目目标
+---
 
-构建一个本地优先、支持云端和本地大模型的 AI 知识管理系统。
+## 这个项目要解决什么
 
-## 核心功能
+每天 AI 领域的信息量远超个人能读的量。真正想要的不是"再多一个 RSS 阅读器"，而是：
 
-- 知识库管理
-- 文档解析
-- RAG 知识检索
-- AI Agent
-- MCP 工具连接
-- 多端访问
+1. **自动发现** —— 不用一个个网站刷，定时把多个源的 AI 内容抓回来
+2. **自动筛选** —— 多个源都在说的事才叫热点，单源刷屏不算
+3. **先替我看一遍** —— 值得的收录进来，AI 生成摘要 + 知识点 + 讲解
+4. **随时能问** —— 看过的东西都存在本地，提问时能检索到、能给出引用
+5. **数据不出本机** —— 模型和数据都在本地跑（Ollama）
 
-## 项目结构
+---
 
-```
-MyKnowledgeAI/
-├─ backend/      # Python 后端、LangGraph、RAG、API 接口
-├─ frontend/     # Web 前端页面
-├─ docker/       # Docker Compose、容器配置
-├─ docs/         # 项目说明、开发文档
-├─ data/         # 知识库数据
-│  ├─ raw/       #   知识库原始文件
-│  └─ vector/    #   向量库数据
-├─ scripts/      # 批量处理、导入导出脚本
-├─ .gitignore    # Git 忽略文件
-└─ README.md     # 项目介绍
-```
+## 已经能用的功能
 
-> 当前仓库只有目录骨架，各目录内暂无代码。
-> 空目录靠 `.gitkeep` 占位，Git 才能保留它们；写代码后可以删掉。
+| 能力 | 状态 | 说明 |
+|---|---|---|
+| 多源抓取 | ✅ | Hacker News / arXiv / 量子位 / 雷锋网 / CSDN 热榜 |
+| 源自动降级 | ✅ | 一个源配多个后端，主后端失败自动切备用 |
+| 去重 | ✅ | 同源二次抓取新增 0 条 |
+| 热点打分 | ✅ | 多源佐证 + 互动量 + 时效，按源归一化，单源配额 1/3 |
+| 定时抓取 | ✅ | 进程内调度，可配间隔（5–1440 分钟），重启自动补跑 |
+| 前端管理抓取 | ✅ | 增删源、开关、改关键词、调权重，保存即生效 |
+| 结构化笔记 | ✅ | 摘要 / 解决什么问题 / 知识点 / 老师式讲解 / 标签 |
+| 正文抽取降级 | ✅ | 本地抓取 → Jina 渲染（可选）→ 手动粘贴兜底 |
+| 知识入库 | ✅ | 切片 → 向量 → 存 SQLite |
+| RAG 问答 | ✅ | 基于本地知识库回答 + 引用片段 |
+| 流式输出 | ✅ | 边生成边显示，首字约 4 秒 |
+| 上传 .txt | ✅ | 仅 UTF-8 |
 
-## 目录职责约定
+---
 
-| 目录 | 放什么 | 不放什么 |
-| --- | --- | --- |
-| `backend/` | API 路由、RAG 检索、LangGraph 编排、模型调用 | 前端资源、原始文档 |
-| `frontend/` | 页面、样式、交互脚本 | 业务算法 |
-| `docker/` | Dockerfile、compose、nginx 等容器配置 | 应用代码 |
-| `docs/` | 架构说明、接口文档、开发记录 | 运行时数据 |
-| `data/raw/` | 待入库的原始文档（pdf/md/docx…） | 生成的索引 |
-| `data/vector/` | 向量库 / 索引文件 | 原始文档 |
-| `scripts/` | 批量导入、导出、清洗等一次性脚本 | 被接口复用的业务逻辑 |
+## 快速开始
 
-## 环境准备
+### 1. 环境
 
 ```bash
 python -m venv .venv
-source .venv/Scripts/activate      # Windows Git Bash；PowerShell 用 .venv\Scripts\Activate.ps1
+.venv\Scripts\Activate.ps1          # Windows PowerShell
+pip install -r requirements.txt
 ```
 
-`data/` 下的原始文档与索引默认不进版本库（见 `.gitignore`），只保留目录占位。
+需要本地已安装 [Ollama](https://ollama.com)，并拉好两个模型：
+
+```bash
+ollama pull qwen3:8b        # 对话 / 生成
+ollama pull bge-m3          # 向量化（1024 维）
+```
+
+> 推荐加 `keep_alive` 让模型常驻，否则空闲 5 分钟卸载，下次首调要等 20 秒。
+> 代码里已经默认带 `keep_alive: 24h`。
+
+### 2. 启动后端
+
+```bash
+uvicorn backend.main:app --reload
+```
+
+访问 <http://127.0.0.1:8000/docs> 可以看到全部接口。
+
+### 3. 启动前端
+
+用 VS Code 的 Live Server 打开 `frontend/index.html`（默认 `:5500`），或者：
+
+```bash
+python -m http.server 5500 --directory frontend
+```
+
+### 4. 用起来
+
+| 页面 | 地址 | 干什么 |
+|---|---|---|
+| 问答 | `http://127.0.0.1:5500/index.html` | 基于知识库提问 |
+| 热点榜 | `http://127.0.0.1:5500/hotspots.html` | 看今天有什么值得读的 |
+| 抓取设置 | `http://127.0.0.1:5500/sources.html` | 改抓哪些源、关键词、权重、定时 |
+
+---
+
+## 一次完整的使用流程
+
+```
+热点榜看到一条值得读的
+        │
+        ├─ 点「收录」
+        │     ├─ 自动抓正文 ──▶ 切片 ──▶ 向量入库 ──▶ 生成笔记
+        │     └─ 抓不到（如 CSDN 有验证码）──▶ 弹框粘贴正文 ──▶ 继续入库
+        │
+        └─ 之后在问答页问：「大模型部署显存怎么算？」
+                              → 检索到这篇 → 带引用回答
+```
+
+---
+
+## 架构
+
+```
+ 前端（3 个页面）
+   index.html / hotspots.html / sources.html
+              │  HTTP :8000
+   ┌──────────▼───────────────────────────┐
+   │ backend/main.py   接口层              │
+   └───┬──────────────────────┬───────────┘
+       │                      │
+   ┌───▼────────┐      ┌──────▼──────────┐
+   │ 问答链路    │      │ 采集链路         │
+   │ rag_sevice │      │ hotspot         │
+   │ retryeval  │      │ adapters/feeds  │
+   └───┬────────┘      │ extract         │
+       │               │ scheduler       │
+       │               └──────┬──────────┘
+   ┌───▼──────────────────────▼───────────┐
+   │ 能力层  llm / embedding / chunking    │
+   └──────────────────┬───────────────────┘
+   ┌──────────────────▼───────────────────┐
+   │ 存储层  SQLite                        │
+   │ documents / chunks / items / sources  │
+   └──────────────────────────────────────┘
+```
+
+详细设计见 **[docs/项目框架.md](docs/项目框架.md)**（分层、数据流、表结构、接口清单、性能基线）。
+
+---
+
+## 目录结构
+
+```
+MyKnowledgeAI/
+├─ backend/
+│  ├─ main.py            FastAPI 入口，全部接口
+│  ├─ database.py        SQLite 连接 / 建表 / 加列迁移
+│  ├─ scheduler.py       定时抓取（asyncio 循环 + 状态落库）
+│  ├─ hotspot.py         抓取编排 / 去重 / 打分 / 聚类
+│  ├─ adapters.py        采集适配器（rss / hn / csdn / arxiv / html）
+│  ├─ extract.py         正文抽取后端链（local → jina → 手动）
+│  ├─ feeds.py           HTTP + RSS/Atom 解析 + HTML 抽正文
+│  ├─ sources_config.py  采集源配置校验 + 原子写入
+│  ├─ summarize.py       结构化笔记（调 Ollama）
+│  ├─ chunking.py        定长切片（300 字，重叠 50）
+│  ├─ chunk_service.py   批量切片 → 向量 → 入库
+│  ├─ embedding.py       bge-m3 向量化（批量 + keep_alive）
+│  ├─ llm.py             Ollama 对话（普通 + 流式）
+│  ├─ rag_sevice.py      RAG 问答组装
+│  ├─ retryeval.py       向量检索（全表余弦）
+│  └─ similarity.py      余弦相似度
+├─ frontend/
+│  ├─ index.html         问答页
+│  ├─ hotspots.html      热点榜
+│  ├─ sources.html       抓取设置
+│  ├─ css/style.css
+│  └─ js/  app.js · hotspots.js · sources.js
+├─ data/
+│  ├─ knowledge.db       SQLite（不进版本库）
+│  └─ sources.json       采集源配置（进版本库，前端可改）
+├─ scripts/
+│  └─ hotspot_crawl.py   命令行抓取
+└─ docs/
+   └─ 项目框架.md         架构与接口文档
+```
+
+---
+
+## 配置
+
+### 采集源：`data/sources.json`
+
+可以直接改文件，也可以在「抓取设置」页面上改（推荐，有校验和自动备份）。
+
+```jsonc
+{
+  "id": "csdn",
+  "name": "CSDN 热榜",
+  "weight": 1.1,              // 影响热点排名
+  "enabled": true,
+  "backends": [
+    {
+      "impl": "csdn_hot",     // rss | hn_algolia | csdn_hot | arxiv_api | html_list
+      "priority": 1,
+      "page_size": 25,
+      "pages": 2,
+      "keywords": ["AI", "大模型", "Agent"]   // 留空 = 不过滤
+    }
+  ]
+}
+```
+
+### 环境变量
+
+| 变量 | 作用 | 必需 |
+|---|---|---|
+| `JINA_API_KEY` | 启用 Jina Reader 作为正文抽取的第二个后端 | 否 |
+
+### 定时抓取
+
+界面上改，或调接口：
+
+```bash
+curl -X PUT http://127.0.0.1:8000/scheduler \
+     -H "Content-Type: application/json" \
+     -d "{\"enabled\": true, \"interval_minutes\": 30}"
+```
+
+---
+
+## 性能实测（本机）
+
+| 环节 | 数值 |
+|---|---|
+| 一次 RAG 问答（think=false） | 5.4 s |
+| 流式首字延迟 | 4.2 s |
+| 收录一篇 18 段的文章 | 35.6 s |
+| 38 段批量向量化 | 7.2 s |
+| 检索纯计算部分（39 条） | 8.3 ms |
+
+瓶颈在模型推理，不在检索算法。详见文档第 12 节。
+
+---
+
+## 已知限制
+
+| 限制 | 说明 |
+|---|---|
+| CSDN 文章页有验证码 | 已用「手动粘贴」兜底；配 `JINA_API_KEY` 可再自动一层 |
+| 检索是全表扫描 | chunk 到 1 万条以上才会明显变慢，届时再上索引 |
+| 调度是单进程 | 用 `--workers 2` 会重复抓取，目前只支持单进程 |
+| 只支持 .txt 上传 | PDF / docx 未支持 |
+| 无多轮对话 | 每次提问独立，不带上下文 |
+
+---
+
+## 接下来的计划
+
+| 优先级 | 事项 | 为什么要做 | 验收标准 |
+|---|---|---|---|
+| **P0** | **知识库页面**（列表 / 详情 / 删除） | 收录完的文档现在"看不见"，只能靠问答找回来 | 能浏览所有已收录文档，点开看笔记，能删 |
+| **P0** | 首页数据概览 | 不知道库里有多少东西 | 显示文档数、chunk 数、今日新增 |
+| P1 | 多轮对话 | RAG 追问需要上下文 | 同一个会话内能追问 |
+| P1 | 检索质量：混合检索 + 重排 | 纯向量召回对短查询不够准 | 关键词 + 向量双路召回，再重排 |
+| P2 | 定时任务多进程保护 | 上多 worker 会重复抓 | 文件锁，多 worker 下只跑一份 |
+| P2 | 数据导出 / 备份 | 本地数据要能带走 | 一键导出 JSON / Markdown |
+| P3 | 视频源（yt-dlp 字幕） | 视频内容也能进库 | YouTube 字幕 → 时间戳笔记 |
+| P3 | PDF / docx 解析 | 现有资料要能导入 | 上传即解析入库 |
+
+---
+
+## 开发约定
+
+1. **加源不改代码**：源是数据，一律进 `data/sources.json`
+2. **加平台只加适配器**：新平台 = 在 `adapters.BACKENDS` 注册一个函数
+3. **失败要可见**：适配器拿不到数据要 `raise`，不要静默返回空列表
+4. **外部依赖越少越好**：能用标准库就不加包
+5. **编码统一 UTF-8**：所有文件无 BOM；HTML 必须写 `<meta charset="UTF-8">`
+6. **每次改动更新文档**：`docs/项目框架.md` 的状态列要跟着改
+
+---
+
+## 环境对照
+
+| 项 | 版本 / 值 |
+|---|---|
+| Python | 3.13 |
+| 依赖 | fastapi / uvicorn / python-multipart / requests |
+| 对话模型 | qwen3:8b（Ollama） |
+| 向量模型 | bge-m3（1024 维） |
+| 后端端口 | 8000 |
+| 前端端口 | 5500 |
