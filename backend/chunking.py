@@ -5,14 +5,11 @@ def split_text(text, chunk_size=300, overlap=50):
     chunk_size：每个片段的最大字符数
     overlap：相邻片段重叠的字符数
     """
-    print("收到的文本长度：", len(text))
-    print("收到的文本内容：", repr(text[:100]))
     if chunk_size <= 0:
         raise ValueError("chunk_size 必须大于 0")
     if overlap < 0 or overlap >= chunk_size:
         raise ValueError("overlap 必须大于等于 0 且小于 chunk_size")
     chunks = []
-    print("开始切片，chunk_size：", chunk_size)
     start = 0
 
     while start < len(text):

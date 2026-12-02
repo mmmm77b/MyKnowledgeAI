@@ -1,5 +1,5 @@
 # 导入FastAPI核心组件、文件上传、异常类
-from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi import FastAPI, UploadFile, File, HTTPException, BackgroundTasks
 # Path 用于跨平台文件路径处理
 from pathlib import Path
 # 导入数据库连接、初始化函数
@@ -7,11 +7,26 @@ from backend.database import get_connection, init_db
 from backend.chunk_service import save_document_chunks
 from backend.retryeval import search_similar_chunks
 from backend.rag_sevice import answer_question
+from backend import hotspot
+from backend import sources_config
+from fastapi.middleware.cors import CORSMiddleware
+
 # 创建FastAPI应用实例
 app = FastAPI(
     title="MyKnowledgeAI",
     description="个人 AI 知识中枢",
     version="0.1.0"
+)
+origins = [
+    "http://127.0.0.1:5500",
+    "http://localhost:5500"
+]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins,      # 只允许这两个地址跨域（一般是 VSCode Live Server 前端）
+    allow_credentials=False,    # 不允许携带 Cookie、认证凭证
+    allow_methods=["*"],        # 允许全部请求方法：GET、POST 等
+    allow_headers=["*"],        # 允许全部请求头
 )
 
 # 定义上传文件存放目录
@@ -247,3 +262,126 @@ def chat(request: ChatRequest):
 
     # 直接返回结果，FastAPI 自动转为 JSON
     return result
+
+
+# ==================== AI 技术热点 ====================
+
+@app.get("/sources/health")
+def sources_health():
+    """每个采集源的配置 + 最近一次抓取结果（这块就是"健康检测"）。"""
+    return hotspot.list_source_health()
+
+
+@app.post("/hotspots/refresh")
+def refresh_hotspots(background_tasks: BackgroundTasks):
+    """手动触发一次抓取：后台跑，立刻返回，前端轮询状态。"""
+    current = hotspot.crawl_status()
+    if current["running"]:
+        return {"status": "running", "started_at": current["started_at"]}
+    background_tasks.add_task(hotspot.crawl_all)
+    return {"status": "started"}
+
+
+@app.get("/hotspots/refresh/status")
+def refresh_status():
+    """轮询抓取进度。"""
+    return hotspot.crawl_status()
+
+
+@app.get("/hotspots")
+def list_hotspots(hours: int = 24, limit: int = 20, per_source_cap: int = 0):
+    """按时间窗口聚合出热点榜，同一事件的多条记录合并成一条。
+
+    per_source_cap=0 表示用默认规则（每个源最多占 1/3）。
+    """
+    if hours < 1 or hours > 720:
+        raise HTTPException(status_code=400, detail="hours 必须在 1 到 720 之间")
+    if limit < 1 or limit > 100:
+        raise HTTPException(status_code=400, detail="limit 必须在 1 到 100 之间")
+    if per_source_cap < 0 or per_source_cap > 50:
+        raise HTTPException(status_code=400, detail="per_source_cap 必须在 0 到 50 之间")
+    return hotspot.list_hotspots(
+        hours=hours,
+        limit=limit,
+        per_source_cap=per_source_cap or None,
+    )
+
+
+@app.post("/hotspots/items/{item_id}/ingest")
+def ingest_hotspot(item_id: int):
+    """收录一条热点（后台跑，立刻返回，用下方 status 接口轮询）。"""
+    return hotspot.start_ingest(item_id)
+
+
+@app.get("/hotspots/items/{item_id}/ingest/status")
+def ingest_hotspot_status(item_id: int):
+    """轮询收录进度。"""
+    return hotspot.ingest_status(item_id)
+
+
+# ==================== 采集源配置（前端可改"抓什么"） ====================
+
+@app.get("/sources/config")
+def get_sources_config():
+    """完整配置：settings + 所有源。前端设置页读它。"""
+    return sources_config.load()
+
+
+@app.get("/sources/impls")
+def get_source_impls():
+    """可用的适配器清单 + 每种的新建模板，前端下拉框用。"""
+    return {
+        "impls": [
+            {"impl": name, "label": label, "template": sources_config.template(name)}
+            for name, label in sources_config.IMPLS.items()
+        ]
+    }
+
+
+@app.post("/sources")
+def create_source(payload: dict):
+    """新增一个源。"""
+    config = sources_config.load()
+    source_id = str(payload.get("id") or "").strip()
+    payload["id"] = source_id
+
+    if sources_config.find(config, source_id) is not None:
+        raise HTTPException(status_code=409, detail=f"源 id 已存在：{source_id}")
+
+    config.setdefault("sources", []).append(payload)
+    try:
+        sources_config.save(config)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"ok": True, "status": "created", "id": source_id}
+
+
+@app.put("/sources/{source_id}")
+def update_source(source_id: str, payload: dict):
+    """整体更新一个源（启用、权重、关键词、地址都在这里改）。"""
+    config = sources_config.load()
+    if sources_config.find(config, source_id) is None:
+        raise HTTPException(status_code=404, detail=f"源不存在：{source_id}")
+
+    payload["id"] = source_id
+    sources_config.upsert(config, payload)
+    try:
+        sources_config.save(config)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"ok": True, "status": "updated", "id": source_id}
+
+
+@app.delete("/sources/{source_id}")
+def remove_source(source_id: str):
+    """删除一个源（配置里删掉，历史 items 不动）。"""
+    config = sources_config.load()
+    if not sources_config.delete(config, source_id):
+        raise HTTPException(status_code=404, detail=f"源不存在：{source_id}")
+    if not config.get("sources"):
+        raise HTTPException(status_code=400, detail="至少要保留一个源")
+    try:
+        sources_config.save(config)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"ok": True, "status": "deleted", "id": source_id}

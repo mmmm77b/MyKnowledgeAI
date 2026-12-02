@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 技术热点 - MyKnowledgeAI</title>
+    <link rel="stylesheet" href="css/style.css">
+    <style>
+        .hotspot-page {
+            max-width: 900px;
+            margin: 0 auto;
+            padding: 32px 20px 80px;
+        }
+
+        .page-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            margin-bottom: 8px;
+        }
+
+        .page-head h1 {
+            font-size: 24px;
+        }
+
+        .page-head .sub {
+            color: #64748b;
+            font-size: 13px;
+            margin-top: 6px;
+        }
+
+        .toolbar {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin: 20px 0 24px;
+            flex-wrap: wrap;
+        }
+
+        .toolbar select,
+        .toolbar button {
+            font-size: 13px;
+            padding: 8px 14px;
+            border-radius: 8px;
+            border: 1px solid #dbe1e8;
+            background: #fff;
+            cursor: pointer;
+        }
+
+        .toolbar button.primary {
+            background: #2563eb;
+            border-color: #2563eb;
+            color: #fff;
+        }
+
+        .toolbar button:disabled {
+            opacity: .55;
+            cursor: not-allowed;
+        }
+
+        .status {
+            color: #64748b;
+            font-size: 12px;
+        }
+
+        .card {
+            background: #fff;
+            border: 1px solid #e5e7eb;
+            border-radius: 12px;
+            padding: 18px 20px;
+            margin-bottom: 14px;
+        }
+
+        .card-top {
+            display: flex;
+            gap: 14px;
+            align-items: flex-start;
+        }
+
+        .rank {
+            flex: none;
+            width: 34px;
+            height: 34px;
+            border-radius: 9px;
+            background: #eff6ff;
+            color: #2563eb;
+            font-weight: 700;
+            font-size: 14px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .card h2 {
+            font-size: 16px;
+            line-height: 1.5;
+            margin-bottom: 10px;
+        }
+
+        .card h2 a {
+            color: #1e293b;
+            text-decoration: none;
+        }
+
+        .card h2 a:hover {
+            color: #2563eb;
+        }
+
+        .meta {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+            align-items: center;
+            font-size: 12px;
+            color: #64748b;
+        }
+
+        .chip {
+            background: #f1f5f9;
+            border-radius: 6px;
+            padding: 3px 8px;
+        }
+
+        .chip.corro {
+            background: #fef3c7;
+            color: #92400e;
+        }
+
+        .score {
+            color: #2563eb;
+            font-weight: 600;
+        }
+
+        .note {
+            margin-top: 16px;
+            padding: 16px;
+            border-radius: 10px;
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            font-size: 14px;
+            line-height: 1.8;
+        }
+
+        .note h3 {
+            font-size: 14px;
+            margin-bottom: 8px;
+            color: #2563eb;
+        }
+
+        .note ul {
+            margin: 6px 0 12px 18px;
+        }
+
+        .empty {
+            text-align: center;
+            color: #94a3b8;
+            padding: 60px 0;
+            font-size: 14px;
+        }
+
+        .back {
+            font-size: 13px;
+            color: #64748b;
+            text-decoration: none;
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="hotspot-page">
+
+    <a class="back" href="index.html">← 返回问答</a>
+
+    <div class="page-head" style="margin-top:14px;">
+        <div>
+            <h1>AI 技术热点</h1>
+            <p class="sub">多源抓取 · 同一事件合并 · 按"多源佐证 + 互动量 + 时效"打分</p>
+        </div>
+    </div>
+
+    <div class="toolbar">
+        <select id="window">
+            <option value="24">最近 24 小时</option>
+            <option value="72">最近 3 天</option>
+            <option value="168">最近 7 天</option>
+        </select>
+        <button id="refresh" class="primary">立即抓取</button>
+        <button id="reload">重新加载</button>
+        <a class="back" href="sources.html" style="margin-left:auto;">抓取设置 →</a>
+        <span class="status" id="status"></span>
+    </div>
+
+    <div id="list"><div class="empty">加载中…</div></div>
+
+</div>
+
+<script src="js/hotspots.js"></script>
+
+</body>
+
+</html>

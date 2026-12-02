@@ -54,6 +54,60 @@ def init_db():
         if "embedding" not in columns:
             cursor.execute("ALTER TABLE chunks ADD COLUMN embedding TEXT")
             print("已为 chunks 表添加 embedding 字段")
+
+        # 热点采集用到的字段：文档来源、标题、结构化笔记
+        _ensure_column(conn, "documents", "source_url", "TEXT")
+        _ensure_column(conn, "documents", "title", "TEXT")
+        _ensure_column(conn, "documents", "summary", "TEXT")
+
+        # 采集源状态表：记录每个源最后用的后端、健康情况
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS sources (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                source_id TEXT NOT NULL UNIQUE,
+                name TEXT NOT NULL,
+                weight REAL DEFAULT 1.0,
+                backend TEXT,
+                ok INTEGER,
+                latency_ms INTEGER,
+                last_run_at TEXT,
+                last_error TEXT
+            )
+        """)
+
+        # 抓到的条目。同一篇文章可能出现在多个源，
+        # 所以 url_hash 不唯一，靠聚类做"多源佐证"。
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                source_id TEXT NOT NULL,
+                external_id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                url TEXT NOT NULL,
+                url_hash TEXT NOT NULL,
+                title_simhash TEXT,
+                summary TEXT,
+                published_at TEXT NOT NULL,
+                engagement REAL DEFAULT 0,
+                document_id INTEGER,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE (source_id, external_id)
+            )
+        """)
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_items_url_hash ON items(url_hash)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_items_published ON items(published_at)"
+        )
+
+
+def _ensure_column(conn, table, column, ddl):
+    """SQLite 没有 ADD COLUMN IF NOT EXISTS，自己查一下再补。"""
+    columns = [row["name"] for row in conn.execute(f"PRAGMA table_info({table})")]
+    if column not in columns:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+        print(f"已为 {table} 表添加 {column} 字段")
 # 直接运行本文件时执行建表
 if __name__ == "__main__":
     init_db()

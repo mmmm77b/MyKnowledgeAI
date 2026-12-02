@@ -1,0 +1,218 @@
+{
+  "settings": {
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+    "timeout_seconds": 12
+  },
+  "sources": [
+    {
+      "id": "hn",
+      "name": "Hacker News",
+      "weight": 1.0,
+      "enabled": true,
+      "backends": [
+        {
+          "impl": "hn_algolia",
+          "priority": 1,
+          "query": "AI",
+          "days": 3,
+          "hits": 80,
+          "keywords": [
+            "OpenAI",
+            "Anthropic",
+            "LLM",
+            "GPT",
+            "Gemini",
+            "Claude",
+            "DeepSeek",
+            "Qwen",
+            "Llama",
+            "Mistral",
+            "transformer",
+            "neural",
+            "RAG",
+            "AIGC",
+            "machine learning",
+            "deep learning",
+            "AI model",
+            "AI agent",
+            "artificial intelligence",
+            "diffusion",
+            "fine-tuning",
+            "multimodal"
+          ]
+        },
+        {
+          "impl": "rss",
+          "priority": 2,
+          "url": "https://hnrss.org/newest?points=50"
+        }
+      ]
+    },
+    {
+      "id": "arxiv",
+      "name": "arXiv cs.AI / cs.CL / cs.LG",
+      "weight": 1.5,
+      "enabled": true,
+      "backends": [
+        {
+          "impl": "arxiv_api",
+          "priority": 1,
+          "categories": [
+            "cs.AI",
+            "cs.CL",
+            "cs.LG"
+          ],
+          "max_results": 30
+        }
+      ]
+    },
+    {
+      "id": "leiphone",
+      "name": "雷锋网",
+      "weight": 1.3,
+      "enabled": true,
+      "backends": [
+        {
+          "impl": "rss",
+          "priority": 1,
+          "url": "https://www.leiphone.com/feed",
+          "keywords": [
+            "AI",
+            "人工智能",
+            "大模型",
+            "LLM",
+            "Agent",
+            "智能体",
+            "机器学习",
+            "深度学习",
+            "多模态",
+            "GPT",
+            "AIGC",
+            "算力",
+            "英伟达",
+            "OpenAI",
+            "DeepSeek",
+            "通义",
+            "豆包"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "jiqizhixin",
+      "name": "机器之心",
+      "weight": 1.3,
+      "enabled": false,
+      "note": "官方 RSS 已下线：/rss 返回 HTML 数据服务页，/rss/articles 是 404。等它恢复再把 enabled 改成 true",
+      "backends": [
+        {
+          "impl": "rss",
+          "priority": 1,
+          "url": "https://www.jiqizhixin.com/rss"
+        }
+      ]
+    },
+    {
+      "id": "qbitai",
+      "name": "量子位",
+      "weight": 1.3,
+      "enabled": true,
+      "backends": [
+        {
+          "impl": "rss",
+          "priority": 1,
+          "url": "https://www.qbitai.com/feed"
+        }
+      ]
+    },
+    {
+      "id": "csdn",
+      "name": "CSDN 热榜",
+      "weight": 1.1,
+      "enabled": true,
+      "backends": [
+        {
+          "impl": "csdn_hot",
+          "priority": 1,
+          "page_size": 25,
+          "pages": 2,
+          "keywords": [
+            "AI",
+            "人工智能",
+            "大模型",
+            "LLM",
+            "Agent",
+            "智能体",
+            "机器学习",
+            "深度学习",
+            "多模态",
+            "GPT",
+            "AIGC",
+            "RAG",
+            "OpenAI",
+            "DeepSeek",
+            "通义",
+            "豆包",
+            "神经网络",
+            "Transformer",
+            "Prompt",
+            "Codex",
+            "Claude",
+            "GPU",
+            "显存",
+            "微调",
+            "MoE",
+            "算力",
+            "ONNX",
+            "YOLO"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "twitter-ai",
+      "name": "X / 推特 AI 圈",
+      "weight": 0.9,
+      "enabled": false,
+      "note": "需要可用的 RSSHub 实例；公网 rsshub.app 当前 503/超时。把 list id 填上再改成 enabled: true",
+      "backends": [
+        {
+          "impl": "rss",
+          "priority": 1,
+          "url": "https://rsshub.app/twitter/list/REPLACE_WITH_LIST_ID"
+        }
+      ]
+    },
+    {
+      "id": "wechat-ai",
+      "name": "公众号（wechat2rss）",
+      "weight": 1.2,
+      "enabled": false,
+      "note": "wechat2rss 可达，但要先申请 feed id，填进来再启用",
+      "backends": [
+        {
+          "impl": "rss",
+          "priority": 1,
+          "url": "https://wechat2rss.xlab.app/feed/REPLACE_WITH_FEED_ID.xml"
+        }
+      ]
+    },
+    {
+      "id": "github-trending",
+      "name": "GitHub Trending",
+      "weight": 1.0,
+      "enabled": false,
+      "note": "当前网络到 github.com 超时；网络恢复后直接改 enabled: true",
+      "backends": [
+        {
+          "impl": "html_list",
+          "priority": 1,
+          "url": "https://github.com/trending?since=daily",
+          "link_contains": "github.com/",
+          "min_title_len": 4,
+          "limit": 25
+        }
+      ]
+    }
+  ]
+}
