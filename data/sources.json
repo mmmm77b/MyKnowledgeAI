@@ -16,7 +16,30 @@
           "query": "AI",
           "days": 3,
           "hits": 80,
-          "keywords": ["OpenAI", "Anthropic", "LLM", "GPT", "Gemini", "Claude", "DeepSeek", "Qwen", "Llama", "Mistral", "transformer", "neural", "RAG", "AIGC", "machine learning", "deep learning", "AI model", "AI agent", "artificial intelligence", "diffusion", "fine-tuning", "multimodal"]
+          "keywords": [
+            "OpenAI",
+            "Anthropic",
+            "LLM",
+            "GPT",
+            "Gemini",
+            "Claude",
+            "DeepSeek",
+            "Qwen",
+            "Llama",
+            "Mistral",
+            "transformer",
+            "neural",
+            "RAG",
+            "AIGC",
+            "machine learning",
+            "deep learning",
+            "AI model",
+            "AI agent",
+            "artificial intelligence",
+            "diffusion",
+            "fine-tuning",
+            "multimodal"
+          ]
         },
         {
           "impl": "rss",
@@ -34,7 +57,11 @@
         {
           "impl": "arxiv_api",
           "priority": 1,
-          "categories": ["cs.AI", "cs.CL", "cs.LG"],
+          "categories": [
+            "cs.AI",
+            "cs.CL",
+            "cs.LG"
+          ],
           "max_results": 30
         }
       ]
@@ -49,7 +76,25 @@
           "impl": "rss",
           "priority": 1,
           "url": "https://www.leiphone.com/feed",
-          "keywords": ["AI", "人工智能", "大模型", "LLM", "Agent", "智能体", "机器学习", "深度学习", "多模态", "GPT", "AIGC", "算力", "英伟达", "OpenAI", "DeepSeek", "通义", "豆包"]
+          "keywords": [
+            "AI",
+            "人工智能",
+            "大模型",
+            "LLM",
+            "Agent",
+            "智能体",
+            "机器学习",
+            "深度学习",
+            "多模态",
+            "GPT",
+            "AIGC",
+            "算力",
+            "英伟达",
+            "OpenAI",
+            "DeepSeek",
+            "通义",
+            "豆包"
+          ]
         }
       ]
     },
@@ -91,7 +136,36 @@
           "priority": 1,
           "page_size": 25,
           "pages": 2,
-          "keywords": ["AI", "人工智能", "大模型", "LLM", "Agent", "智能体", "机器学习", "深度学习", "多模态", "GPT", "AIGC", "RAG", "OpenAI", "DeepSeek", "通义", "豆包", "神经网络", "Transformer", "Prompt", "Codex", "Claude", "GPU", "显存", "微调", "MoE", "算力", "ONNX", "YOLO"]
+          "keywords": [
+            "AI",
+            "人工智能",
+            "大模型",
+            "LLM",
+            "Agent",
+            "智能体",
+            "机器学习",
+            "深度学习",
+            "多模态",
+            "GPT",
+            "AIGC",
+            "RAG",
+            "OpenAI",
+            "DeepSeek",
+            "通义",
+            "豆包",
+            "神经网络",
+            "Transformer",
+            "Prompt",
+            "Codex",
+            "Claude",
+            "GPU",
+            "显存",
+            "微调",
+            "MoE",
+            "算力",
+            "ONNX",
+            "YOLO"
+          ]
         }
       ]
     },

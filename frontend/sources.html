@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>抓取设置 - MyKnowledgeAI</title>
+    <link rel="stylesheet" href="css/style.css">
+    <style>
+        .cfg-page {
+            max-width: 920px;
+            margin: 0 auto;
+            padding: 32px 20px 100px;
+        }
+
+        .back {
+            font-size: 13px;
+            color: #64748b;
+            text-decoration: none;
+        }
+
+        .page-head {
+            display: flex;
+            align-items: flex-end;
+            justify-content: space-between;
+            gap: 16px;
+            margin: 14px 0 6px;
+        }
+
+        .page-head h1 {
+            font-size: 24px;
+        }
+
+        .sub {
+            color: #64748b;
+            font-size: 13px;
+            margin-top: 6px;
+            line-height: 1.7;
+        }
+
+        .toolbar {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            margin: 20px 0 22px;
+        }
+
+        .toolbar button {
+            font-size: 13px;
+            padding: 8px 16px;
+            border-radius: 8px;
+            border: 1px solid #dbe1e8;
+            background: #fff;
+            cursor: pointer;
+        }
+
+        .toolbar button.primary {
+            background: #2563eb;
+            border-color: #2563eb;
+            color: #fff;
+        }
+
+        .toolbar button:disabled {
+            opacity: .55;
+            cursor: not-allowed;
+        }
+
+        .card {
+            background: #fff;
+            border: 1px solid #e5e7eb;
+            border-radius: 12px;
+            padding: 18px 20px;
+            margin-bottom: 14px;
+        }
+
+        .card.draft {
+            border: 1px dashed #2563eb;
+            background: #f8fbff;
+        }
+
+        .row {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+
+        .row.head {
+            margin-bottom: 12px;
+        }
+
+        input[type="text"],
+        input[type="number"],
+        select,
+        textarea {
+            font-family: inherit;
+            font-size: 13px;
+            border: 1px solid #dbe1e8;
+            border-radius: 7px;
+            padding: 7px 9px;
+            color: #1e293b;
+            background: #fff;
+        }
+
+        input.name {
+            font-size: 15px;
+            font-weight: 600;
+            min-width: 200px;
+            flex: 1;
+        }
+
+        input.weight {
+            width: 76px;
+        }
+
+        .sid {
+            font-family: Consolas, monospace;
+            font-size: 12px;
+            color: #64748b;
+            background: #f1f5f9;
+            padding: 4px 8px;
+            border-radius: 6px;
+        }
+
+        .health {
+            font-size: 12px;
+            padding: 4px 9px;
+            border-radius: 6px;
+            background: #f1f5f9;
+            color: #64748b;
+        }
+
+        .health.ok {
+            background: #dcfce7;
+            color: #166534;
+        }
+
+        .health.bad {
+            background: #fee2e2;
+            color: #991b1b;
+        }
+
+        .lbl {
+            display: block;
+            font-size: 12px;
+            color: #475569;
+            margin: 12px 0 5px;
+        }
+
+        textarea.keywords {
+            width: 100%;
+            resize: vertical;
+        }
+
+        textarea.backends {
+            width: 100%;
+            resize: vertical;
+            font-family: Consolas, Consolas, monospace;
+            font-size: 12px;
+            line-height: 1.6;
+            background: #0f172a;
+            color: #e2e8f0;
+            border-color: #0f172a;
+        }
+
+        details {
+            margin-top: 12px;
+        }
+
+        summary {
+            font-size: 12px;
+            color: #2563eb;
+            cursor: pointer;
+            user-select: none;
+        }
+
+        .actions {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-top: 14px;
+        }
+
+        .actions button {
+            font-size: 13px;
+            padding: 7px 16px;
+            border-radius: 8px;
+            border: 1px solid #dbe1e8;
+            background: #fff;
+            cursor: pointer;
+        }
+
+        .actions button.primary {
+            background: #2563eb;
+            border-color: #2563eb;
+            color: #fff;
+        }
+
+        .actions button.del {
+            color: #b91c1c;
+            border-color: #fecaca;
+        }
+
+        .msg {
+            font-size: 12px;
+            color: #64748b;
+        }
+
+        .msg.ok {
+            color: #166534;
+        }
+
+        .msg.err {
+            color: #b91c1c;
+        }
+
+        .tip {
+            margin-top: 26px;
+            font-size: 12px;
+            color: #94a3b8;
+            line-height: 1.9;
+        }
+
+        .tip code {
+            background: #f1f5f9;
+            padding: 1px 5px;
+            border-radius: 4px;
+            color: #475569;
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="cfg-page">
+
+    <a class="back" href="hotspots.html">← 返回热点榜</a>
+
+    <div class="page-head">
+        <div>
+            <h1>抓取设置</h1>
+            <p class="sub">
+                改完点"保存"即可，<strong>下一次抓取立即生效</strong>，不用重启服务。<br>
+                配置写在 <code>data/sources.json</code>，保存前会自动备份为 <code>sources.json.bak</code>。
+            </p>
+        </div>
+    </div>
+
+    <div class="toolbar">
+        <button id="add" class="primary">+ 新增源</button>
+        <button id="reload">重新加载</button>
+        <span class="msg" id="globalMsg"></span>
+    </div>
+
+    <div id="list"></div>
+
+    <p class="tip">
+        <strong>关键词</strong>：留空表示不过滤（抓到什么都收）。多个词用逗号分隔，命中的才入库。<br>
+        <strong>权重</strong>：影响热点排名，1.0 是基准，1.5 更容易上榜，0.6 更容易被压下去。<br>
+        <strong>后端</strong>：一个源可以配多个后端，按 <code>priority</code> 从小到大依次尝试，前一个失败自动换下一个。
+    </p>
+
+</div>
+
+<script src="js/sources.js"></script>
+
+</body>
+
+</html>

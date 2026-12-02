@@ -8,6 +8,7 @@ from backend.chunk_service import save_document_chunks
 from backend.retryeval import search_similar_chunks
 from backend.rag_sevice import answer_question
 from backend import hotspot
+from backend import sources_config
 from fastapi.middleware.cors import CORSMiddleware
 
 # 创建FastAPI应用实例
@@ -316,3 +317,71 @@ def ingest_hotspot(item_id: int):
 def ingest_hotspot_status(item_id: int):
     """轮询收录进度。"""
     return hotspot.ingest_status(item_id)
+
+
+# ==================== 采集源配置（前端可改"抓什么"） ====================
+
+@app.get("/sources/config")
+def get_sources_config():
+    """完整配置：settings + 所有源。前端设置页读它。"""
+    return sources_config.load()
+
+
+@app.get("/sources/impls")
+def get_source_impls():
+    """可用的适配器清单 + 每种的新建模板，前端下拉框用。"""
+    return {
+        "impls": [
+            {"impl": name, "label": label, "template": sources_config.template(name)}
+            for name, label in sources_config.IMPLS.items()
+        ]
+    }
+
+
+@app.post("/sources")
+def create_source(payload: dict):
+    """新增一个源。"""
+    config = sources_config.load()
+    source_id = str(payload.get("id") or "").strip()
+    payload["id"] = source_id
+
+    if sources_config.find(config, source_id) is not None:
+        raise HTTPException(status_code=409, detail=f"源 id 已存在：{source_id}")
+
+    config.setdefault("sources", []).append(payload)
+    try:
+        sources_config.save(config)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"ok": True, "status": "created", "id": source_id}
+
+
+@app.put("/sources/{source_id}")
+def update_source(source_id: str, payload: dict):
+    """整体更新一个源（启用、权重、关键词、地址都在这里改）。"""
+    config = sources_config.load()
+    if sources_config.find(config, source_id) is None:
+        raise HTTPException(status_code=404, detail=f"源不存在：{source_id}")
+
+    payload["id"] = source_id
+    sources_config.upsert(config, payload)
+    try:
+        sources_config.save(config)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"ok": True, "status": "updated", "id": source_id}
+
+
+@app.delete("/sources/{source_id}")
+def remove_source(source_id: str):
+    """删除一个源（配置里删掉，历史 items 不动）。"""
+    config = sources_config.load()
+    if not sources_config.delete(config, source_id):
+        raise HTTPException(status_code=404, detail=f"源不存在：{source_id}")
+    if not config.get("sources"):
+        raise HTTPException(status_code=400, detail="至少要保留一个源")
+    try:
+        sources_config.save(config)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"ok": True, "status": "deleted", "id": source_id}

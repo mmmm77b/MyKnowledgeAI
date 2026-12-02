@@ -27,3 +27,7 @@ data/*.db-journal
 data/*.db-wal
 data/*.db-shm
 data/.cookies/
+
+# 采集源配置被前端改写时自动生成的备份
+data/sources.json.bak
+data/sources.json.tmp

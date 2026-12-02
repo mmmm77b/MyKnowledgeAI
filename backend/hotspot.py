@@ -18,10 +18,11 @@ from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 from backend import adapters, feeds
+from backend import sources_config
 from backend.database import get_connection
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-CONFIG_PATH = BASE_DIR / "data" / "sources.json"
+CONFIG_PATH = sources_config.CONFIG_PATH
 
 # URL 里这些参数是跟踪用的，去掉后同一篇文章才算同一条
 _TRACKING_PREFIXES = ("utm_", "spm", "fbclid", "gclid", "yclid", "mc_cid", "ref_src")
@@ -45,8 +46,8 @@ def now_iso():
 
 
 def load_config():
-    with open(CONFIG_PATH, "r", encoding="utf-8") as handle:
-        return json.load(handle)
+    """每次现读，前端改完配置下一次抓取立刻生效。"""
+    return sources_config.load()
 
 
 def normalize_url(url):
