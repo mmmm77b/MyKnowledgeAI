@@ -1,32 +1,42 @@
 # 导入 requests 库，用来发送 http 请求，和 Ollama 通信
+import json
+
 import requests
 # Ollama 对话接口地址，本地默认端口 11434
 OLLAMA_CHAT_URL = "http://localhost:11434/api/chat"
 # 指定使用的模型名称，要和 ollama pull 拉取的名字一致
 CHAT_MODEL = "qwen3:8b"
-def chat_with_llm(prompt: str) -> str:
+# 让模型常驻，避免每次冷启动（实测卸载后首次调用要 20 秒以上）
+KEEP_ALIVE = "24h"
+def chat_with_llm(prompt: str, think=None) -> str:
     """
     调用 Ollama 本地对话模型生成回答
     参数 prompt：用户提问的文字
+    参数 think：True 开思考模式；False 直接回答；None 用模型默认
     返回：模型输出的回答字符串
     """
+    payload = {
+        "model": CHAT_MODEL,
+        "messages": [
+            {
+                "role": "user",   # 消息角色：用户
+                "content": prompt # 用户提问内容
+            }
+        ],
+        "stream": False,  # 关闭流式输出，一次性返回完整结果
+        "keep_alive": KEEP_ALIVE,
+        "options": {
+            "temperature": 0.2  # 温度，越低回答越稳定、确定性强
+        }
+    }
+    if think is not None:
+        payload["think"] = think
+
     # 发送 POST 请求给 Ollama
     response = requests.post(
         OLLAMA_CHAT_URL,   # 请求地址
-        json={             # 请求体，自动转成 json
-            "model": CHAT_MODEL,
-            "messages": [
-                {
-                    "role": "user",   # 消息角色：用户
-                    "content": prompt # 用户提问内容
-                }
-            ],
-            "stream": False,  # 关闭流式输出，一次性返回完整结果
-            "options": {
-                "temperature": 0.2  # 温度，越低回答越稳定、确定性强
-            }
-        },
-        timeout=180  # 超时时间，最多等待 180 秒
+        json=payload,      # 请求体，自动转成 json
+        timeout=300  # 超时时间，最多等待 300 秒
     )
     # 如果 http 状态码是 4xx、5xx，直接抛出异常
     response.raise_for_status()
@@ -34,6 +44,54 @@ def chat_with_llm(prompt: str) -> str:
     data = response.json()
     # 取出模型返回的回答内容并返回
     return data["message"]["content"]
+
+
+def chat_with_llm_stream(prompt: str, think=None):
+    """流式生成：边生成边 yield 文本片段。
+
+    Ollama 的 stream 模式返回 NDJSON，一行一个 JSON。
+    这样前端能在 1 秒内看到第一个字，而不是干等 10 多秒。
+
+    think=False 很重要：qwen3:8b 默认会先吐 600 多个思考 token，
+    实测首字要 8.2 秒；关掉之后 2.2 秒就能出正文。
+    """
+    payload = {
+        "model": CHAT_MODEL,
+        "messages": [{"role": "user", "content": prompt}],
+        "stream": True,
+        "keep_alive": KEEP_ALIVE,
+        "options": {"temperature": 0.2},
+    }
+    if think is not None:
+        payload["think"] = think
+
+    with requests.post(
+        OLLAMA_CHAT_URL,
+        json=payload,
+        stream=True,
+        timeout=(15, 300),   # (连接超时, 读取超时)
+    ) as response:
+        response.raise_for_status()
+
+        for line in response.iter_lines():
+            if not line:
+                continue
+            try:
+                data = json.loads(line.decode("utf-8"))
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                continue
+
+            if data.get("error"):
+                raise RuntimeError(str(data["error"]))
+
+            piece = (data.get("message") or {}).get("content") or ""
+            if piece:
+                yield piece
+
+            if data.get("done"):
+                break
+
+
 # 直接运行这个文件时执行下面测试代码
 if __name__ == "__main__":
     answer = chat_with_llm(

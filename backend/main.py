@@ -1,12 +1,15 @@
 # 导入FastAPI核心组件、文件上传、异常类
+import json
+
 from fastapi import FastAPI, UploadFile, File, HTTPException, BackgroundTasks
+from fastapi.responses import StreamingResponse
 # Path 用于跨平台文件路径处理
 from pathlib import Path
 # 导入数据库连接、初始化函数
 from backend.database import get_connection, init_db
 from backend.chunk_service import save_document_chunks
 from backend.retryeval import search_similar_chunks
-from backend.rag_sevice import answer_question
+from backend.rag_sevice import answer_question, answer_question_stream
 from backend import hotspot
 from backend import scheduler
 from backend import sources_config
@@ -242,6 +245,7 @@ from pydantic import BaseModel
 class ChatRequest(BaseModel):
     question: str   # 必须传字符串：用户提问
     top_k: int = 3  # 可选，默认值 3，返回几条检索片段
+    think: bool = False  # 是否让 qwen3 先思考；开了首字要等 8 秒
 
 # 注册 POST 接口，地址 /chat
 @app.post("/chat")
@@ -264,11 +268,50 @@ def chat(request: ChatRequest):
     # 调用我们写好的 RAG 问答函数
     result = answer_question(
         question=request.question,
-        top_k=request.top_k
+        top_k=request.top_k,
+        think=request.think,
     )
 
     # 直接返回结果，FastAPI 自动转为 JSON
     return result
+
+
+@app.post("/chat/stream")
+def chat_stream(request: ChatRequest):
+    """流式问答（SSE）。
+
+    先推引用来源，再逐字推回答。前端要用 fetch + ReadableStream 读，
+    不能用 EventSource —— 它只支持 GET，而我们需要 POST 传 JSON。
+    """
+    if not request.question.strip():
+        raise HTTPException(status_code=400, detail="问题不能为空")
+    if request.top_k < 1 or request.top_k > 20:
+        raise HTTPException(status_code=400, detail="top_k 必须在 1 到 20 之间")
+
+    def event_stream():
+        try:
+            for event in answer_question_stream(
+                question=request.question,
+                top_k=request.top_k,
+                think=request.think,
+            ):
+                yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+        except Exception as exc:
+            payload = {
+                "type": "error",
+                "message": f"{type(exc).__name__}: {exc}",
+            }
+            yield f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",   # 关掉 nginx 之类的缓冲
+        },
+    )
 
 
 # ==================== AI 技术热点 ====================
