@@ -1,5 +1,6 @@
 // 后端 API 地址
-const API_URL = "http://127.0.0.1:8000/chat";
+const API_BASE = "http://127.0.0.1:8000";
+const CHAT_STREAM_URL = API_BASE + "/chat/stream";
 
 // 获取网页元素
 const questionInput = document.getElementById("question-input");
@@ -38,7 +39,31 @@ function addMessage(role, content) {
 }
 
 
-// 发送问题给后端
+// 渲染引用来源
+function renderSources(container, sources) {
+    container.innerHTML = "";
+    if (!sources || sources.length === 0) return;
+
+    const sourcesDiv = document.createElement("div");
+    sourcesDiv.className = "sources";
+
+    const sourceTitle = document.createElement("strong");
+    sourceTitle.textContent = "📚 参考知识片段";
+    sourcesDiv.appendChild(sourceTitle);
+
+    sources.forEach(function (source, index) {
+        const sourceItem = document.createElement("div");
+        sourceItem.className = "source-item";
+        sourceItem.textContent =
+            `片段 ${index + 1}（相似度：${Number(source.score).toFixed(4)}）：${source.content}`;
+        sourcesDiv.appendChild(sourceItem);
+    });
+
+    container.appendChild(sourcesDiv);
+}
+
+
+// 发送问题给后端（流式：边生成边显示）
 async function sendMessage() {
     const question = questionInput.value.trim();
 
@@ -59,70 +84,84 @@ async function sendMessage() {
 
     // 禁用按钮，避免重复发送
     sendBtn.disabled = true;
-    sendBtn.textContent = "思考中...";
+    sendBtn.textContent = "检索中...";
 
-    // 添加加载提示
-    const loadingMessage = addMessage("ai", "正在检索知识库并生成回答，请稍候...");
+    // 先建一个空气泡，后面往里逐字填
+    const answerMessage = addMessage("ai", "");
+    const contentEl = answerMessage.querySelector(".message-content");
+    const sourcesSlot = document.createElement("div");
+    answerMessage.appendChild(sourcesSlot);
+
+    const startedAt = performance.now();
+    let firstTokenAt = null;
+    let text = "";
 
     try {
-        // 调用 FastAPI
-        const response = await fetch(API_URL, {
+        const response = await fetch(CHAT_STREAM_URL, {
             method: "POST",
-
             headers: {
                 "Content-Type": "application/json"
             },
-
             body: JSON.stringify({
                 question: question,
                 top_k: 3
             })
         });
 
-        if (!response.ok) {
+        if (!response.ok || !response.body) {
             throw new Error(`请求失败，状态码：${response.status}`);
         }
 
-        const data = await response.json();
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder("utf-8");
+        let buffer = "";
 
-        // 删除加载提示
-        loadingMessage.remove();
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
 
-        // 显示 AI 回答
-        const answerMessage = addMessage("ai", data.answer);
+            buffer += decoder.decode(value, { stream: true });
 
-        // 显示知识来源
-        if (data.sources && data.sources.length > 0) {
-            const sourcesDiv = document.createElement("div");
-            sourcesDiv.className = "sources";
+            // SSE 以空行分隔事件；最后一段可能不完整，留到下一轮
+            const chunks = buffer.split("\n\n");
+            buffer = chunks.pop();
 
-            const sourceTitle = document.createElement("strong");
-            sourceTitle.textContent = "📚 参考知识片段";
+            for (const chunk of chunks) {
+                const line = chunk.trim();
+                if (!line.startsWith("data:")) continue;
 
-            sourcesDiv.appendChild(sourceTitle);
+                let event;
+                try {
+                    event = JSON.parse(line.slice(5).trim());
+                } catch (error) {
+                    continue;
+                }
 
-            data.sources.forEach((source, index) => {
-                const sourceItem = document.createElement("div");
-                sourceItem.className = "source-item";
-
-                sourceItem.textContent =
-                    `片段 ${index + 1}（相似度：${Number(source.score).toFixed(4)}）：${source.content}`;
-
-                sourcesDiv.appendChild(sourceItem);
-            });
-
-            answerMessage.appendChild(sourcesDiv);
+                if (event.type === "sources") {
+                    renderSources(sourcesSlot, event.sources || []);
+                    sendBtn.textContent = "生成中...";
+                } else if (event.type === "token") {
+                    if (firstTokenAt === null) {
+                        firstTokenAt = (performance.now() - startedAt) / 1000;
+                        console.log(`首字延迟：${firstTokenAt.toFixed(2)}s`);
+                    }
+                    text += event.text;
+                    contentEl.textContent = text;
+                    answerMessage.scrollIntoView({ behavior: "smooth", block: "end" });
+                } else if (event.type === "error") {
+                    throw new Error(event.message);
+                }
+            }
         }
 
+        if (!text) {
+            contentEl.textContent = "（没有生成内容）";
+        }
     } catch (error) {
-        // 删除加载提示
-        loadingMessage.remove();
-
-        addMessage(
-            "ai",
+        contentEl.textContent =
+            (text ? text + "\n\n" : "") +
             "请求失败：" + error.message +
-            "\n请检查 FastAPI 服务是否正常运行。"
-        );
+            "\n请检查 FastAPI 服务是否正常运行。";
 
         console.error("聊天请求错误：", error);
 
