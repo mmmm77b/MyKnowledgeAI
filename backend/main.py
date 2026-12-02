@@ -357,10 +357,20 @@ def list_hotspots(hours: int = 24, limit: int = 20, per_source_cap: int = 0):
     )
 
 
+class IngestRequest(BaseModel):
+    """可选：用户手动粘贴的正文。抓不到页面时前端用它补。"""
+    text: str = ""
+
+
 @app.post("/hotspots/items/{item_id}/ingest")
-def ingest_hotspot(item_id: int):
-    """收录一条热点（后台跑，立刻返回，用下方 status 接口轮询）。"""
-    return hotspot.start_ingest(item_id)
+def ingest_hotspot(item_id: int, request: IngestRequest = None):
+    """收录一条热点（后台跑，立刻返回，用下方 status 接口轮询）。
+
+    自动抓取失败时，状态会返回 needs_text=true，
+    前端弹框让用户粘贴正文，再带上 text 调一次这个接口。
+    """
+    manual_text = request.text if request else ""
+    return hotspot.start_ingest(item_id, manual_text=manual_text)
 
 
 @app.get("/hotspots/items/{item_id}/ingest/status")

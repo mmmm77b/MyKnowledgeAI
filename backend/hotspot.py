@@ -18,6 +18,7 @@ from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 from backend import adapters, feeds
+from backend import extract as extract_text
 from backend import sources_config
 from backend.database import get_connection
 
@@ -462,29 +463,8 @@ def list_source_health():
 # ---------------------------------------------------------------- 收录
 
 def fetch_article_text(url, fallback=""):
-    """抓正文，返回 (正文, 错误信息)。
-
-    很多站点的 WAF 要求带 Referer，所以固定补上同源地址。
-    抓不到或太短就退回 RSS 里自带的摘要，并带回错误原因方便排查。
-    """
-    parsed = urlparse(url)
-    referer = f"{parsed.scheme}://{parsed.netloc}/" if parsed.netloc else None
-
-    text = ""
-    last_error = ""
-    for attempt in range(2):
-        try:
-            response = feeds.http_get(url, timeout=12, referer=referer)
-            text = feeds.html_to_text(response.text)
-            if len(text) >= 200:
-                return text, ""
-        except Exception as exc:
-            last_error = f"{type(exc).__name__}: {exc}"
-        time.sleep(1.0)
-
-    if fallback and len(fallback) > len(text):
-        text = fallback
-    return text or "", last_error
+    """兼容旧调用：只走本地抓取。完整后端链见 backend/extract.py。"""
+    return extract_text.extract_local(url, fallback)
 
 
 _ingest_lock = threading.Lock()
@@ -493,11 +473,13 @@ _ingest_states = {}
 _ingest_worker = threading.Lock()
 
 
-def start_ingest(item_id):
+def start_ingest(item_id, manual_text=""):
     """后台收录：立刻返回，前端轮询状态。
 
     实测一条 9000 字的文章要 130 秒左右（38 个 chunk 要逐个算向量），
     同步接口必然超时，所以必须丢到线程里跑。
+
+    manual_text：用户手动粘贴的正文，给了就跳过自动抓取。
     """
     with _ingest_lock:
         state = _ingest_states.get(item_id)
@@ -509,24 +491,42 @@ def start_ingest(item_id):
             "chunks": 0,
             "note": None,
             "error": "",
+            "needs_text": False,
+            "reason": "",
+            "extract_backend": "",
             "started_at": now_iso(),
             "finished_at": None,
         }
 
-    threading.Thread(target=_run_ingest, args=(item_id,), daemon=True).start()
+    threading.Thread(
+        target=_run_ingest,
+        args=(item_id, manual_text),
+        daemon=True,
+    ).start()
     return {"status": "started", "item_id": item_id}
 
 
-def _run_ingest(item_id):
+def _run_ingest(item_id, manual_text=""):
     try:
         with _ingest_worker:
-            result = ingest_item(item_id)
+            result = ingest_item(item_id, manual_text=manual_text)
         with _ingest_lock:
             _ingest_states[item_id].update(
                 running=False,
                 document_id=result["document_id"],
                 chunks=result["chunks"],
                 note=result["note"],
+                extract_backend=result["extract_backend"],
+                finished_at=now_iso(),
+            )
+    except extract_text.ExtractFailed as exc:
+        # 抓不到正文，但不是错误：前端弹"粘贴正文"让用户补
+        with _ingest_lock:
+            _ingest_states[item_id].update(
+                running=False,
+                needs_text=True,
+                reason=exc.reason,
+                error="",
                 finished_at=now_iso(),
             )
     except Exception as exc:
@@ -546,8 +546,12 @@ def ingest_status(item_id):
         return {"item_id": item_id, **state}
 
 
-def ingest_item(item_id):
-    """把一条热点真正收录进知识库：抓正文 -> 切片向量 -> 生成笔记。"""
+def ingest_item(item_id, manual_text=""):
+    """把一条热点真正收录进知识库：抓正文 -> 切片向量 -> 生成笔记。
+
+    manual_text 非空时直接用它（用户在界面上粘贴的正文），
+    否则按 extract.py 的后端链自动抓。
+    """
     conn = get_connection()
     try:
         row = conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
@@ -559,15 +563,14 @@ def ingest_item(item_id):
     if row["document_id"]:
         raise ValueError("这条已经收录过了")
 
-    text, fetch_error = fetch_article_text(row["url"], row["summary"])
-    if len(text) < 80:
-        hint = ""
-        if fetch_error:
-            if "521" in fetch_error:
-                hint = "（该站 WAF 返回 521，需要浏览器渲染，当前不支持）"
-            else:
-                hint = f"（抓取失败：{fetch_error[:80]}）"
-        raise ValueError("正文太短，可能是需要 JS 渲染或被 WAF 拦截的页面" + hint)
+    manual_text = (manual_text or "").strip()
+    if len(manual_text) >= extract_text.MIN_TEXT_LENGTH:
+        text, extract_backend = manual_text, "manual"
+    else:
+        # 抓不到会抛 ExtractFailed，由 _run_ingest 转成"需要粘贴正文"
+        text, extract_backend = extract_text.extract_article(
+            row["url"], row["summary"]
+        )
 
     from backend.chunk_service import save_document_chunks
     from backend.summarize import build_note
@@ -603,4 +606,9 @@ def ingest_item(item_id):
     finally:
         conn.close()
 
-    return {"document_id": document_id, "chunks": total_chunks, "note": note}
+    return {
+        "document_id": document_id,
+        "chunks": total_chunks,
+        "note": note,
+        "extract_backend": extract_backend,
+    }

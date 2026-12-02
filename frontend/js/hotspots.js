@@ -93,7 +93,7 @@ function renderCard(hotspot, index) {
 
 
 // 收录完成后把笔记卡片插到列表下面
-function renderNote(container, note) {
+function renderNote(container, note, extractBackend) {
     const box = document.createElement("div");
     box.className = "note";
 
@@ -128,6 +128,15 @@ function renderNote(container, note) {
         lecture.textContent = note.lecture;
         box.appendChild(lecture);
     }
+
+    const backendNames = { local: "自动抓取", jina: "Jina 渲染", manual: "手动粘贴" };
+    if (extractBackend && backendNames[extractBackend]) {
+        const source = document.createElement("div");
+        source.style.cssText = "margin-top:10px;font-size:11px;color:#94a3b8;";
+        source.textContent = "正文来源：" + backendNames[extractBackend];
+        box.appendChild(source);
+    }
+
     container.appendChild(box);
 }
 
@@ -209,22 +218,36 @@ function poll() {
 }
 
 
-async function ingest(itemId, button, container) {
+async function ingest(itemId, button, container, manualText) {
     button.disabled = true;
-    button.textContent = "收录中…";
+    button.textContent = manualText ? "提交中…" : "收录中…";
     const startedAt = Date.now();
 
     try {
         const response = await fetch(
             API + "/hotspots/items/" + itemId + "/ingest",
-            { method: "POST" }
+            {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ text: manualText || "" })
+            }
         );
         if (!response.ok) throw new Error("HTTP " + response.status);
-        await pollIngest(itemId, button, container, startedAt);
+
+        const state = await pollIngest(itemId, button, container, startedAt);
+
+        // 自动抓取失败：不报错，弹框让用户粘贴正文
+        if (state.needs_text) {
+            button.disabled = false;
+            button.textContent = "等待粘贴正文";
+            renderPasteBox(container, itemId, state.reason, button);
+            return;
+        }
 
         button.textContent = "已收录";
         button.style.borderColor = "#166534";
         button.style.color = "#166534";
+        renderNote(container, state.note, state.extract_backend);
     } catch (error) {
         button.disabled = false;
         button.textContent = "重试收录";
@@ -233,6 +256,70 @@ async function ingest(itemId, button, container) {
         fail.textContent = "收录失败：" + error.message;
         container.appendChild(fail);
     }
+}
+
+
+// 抓不到正文时的兜底：让用户把正文粘进来
+function renderPasteBox(container, itemId, reason, button) {
+    const old = container.querySelector(".paste-box");
+    if (old) old.remove();
+
+    const box = document.createElement("div");
+    box.className = "note paste-box";
+
+    const title = document.createElement("h3");
+    title.textContent = "自动抓取失败了，请手动粘贴正文";
+    box.appendChild(title);
+
+    if (reason) {
+        const hint = document.createElement("p");
+        hint.textContent = reason;
+        hint.style.cssText = "color:#94a3b8;font-size:12px;margin-bottom:8px;";
+        box.appendChild(hint);
+    }
+
+    const tip = document.createElement("p");
+    tip.textContent = "打开原文 → Ctrl+A 全选 → Ctrl+C → 粘贴到下面";
+    tip.style.cssText = "color:#64748b;font-size:13px;margin-bottom:8px;";
+    box.appendChild(tip);
+
+    const textarea = document.createElement("textarea");
+    textarea.rows = 8;
+    textarea.placeholder = "把文章正文粘贴到这里（至少 80 字）";
+    textarea.style.cssText =
+        "width:100%;font-family:inherit;font-size:13px;line-height:1.7;" +
+        "border:1px solid #dbe1e8;border-radius:8px;padding:10px;margin-bottom:10px;";
+    box.appendChild(textarea);
+
+    const row = document.createElement("div");
+    row.style.cssText = "display:flex;gap:10px;align-items:center;";
+
+    const submit = document.createElement("button");
+    submit.textContent = "提交并收录";
+    submit.style.cssText =
+        "font-size:13px;padding:7px 16px;border-radius:8px;" +
+        "border:1px solid #2563eb;background:#2563eb;color:#fff;cursor:pointer;";
+
+    const msg = document.createElement("span");
+    msg.style.cssText = "font-size:12px;color:#64748b;";
+
+    submit.addEventListener("click", function () {
+        const text = textarea.value.trim();
+        if (text.length < 80) {
+            msg.textContent = "正文太短（至少 80 字）";
+            msg.style.color = "#b91c1c";
+            return;
+        }
+        box.remove();
+        ingest(itemId, button, container, text);
+    });
+
+    row.appendChild(submit);
+    row.appendChild(msg);
+    box.appendChild(row);
+
+    container.appendChild(box);
+    textarea.focus();
 }
 
 
@@ -259,11 +346,16 @@ function pollIngest(itemId, button, container, startedAt) {
                 }
 
                 clearInterval(timer);
+
+                if (state.needs_text) {
+                    resolve(state);
+                    return;
+                }
                 if (state.error) {
                     reject(new Error(state.error));
                     return;
                 }
-                renderNote(container, state.note);
+
                 resolve(state);
             } catch (error) {
                 clearInterval(timer);
