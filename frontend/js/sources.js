@@ -338,8 +338,90 @@ document.getElementById("add").addEventListener("click", function () {
 
 document.getElementById("reload").addEventListener("click", loadConfig);
 
+
+// ---------------------------------------------------------------- 定时调度
+
+const schedEnabled = document.getElementById("schedEnabled");
+const schedInterval = document.getElementById("schedInterval");
+const schedInfo = document.getElementById("schedInfo");
+const schedMsg = document.getElementById("schedMsg");
+const schedSave = document.getElementById("schedSave");
+
+
+function formatMoment(iso) {
+    if (!iso) return "从未";
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return "—";
+    const pad = function (n) { return String(n).padStart(2, "0"); };
+    return pad(date.getHours()) + ":" + pad(date.getMinutes());
+}
+
+
+async function loadScheduler() {
+    try {
+        const response = await fetch(API + "/scheduler");
+        const state = await response.json();
+
+        schedEnabled.checked = Boolean(state.enabled);
+        schedInterval.value = state.interval_minutes;
+
+        const parts = [];
+        parts.push("上次：" + formatMoment(state.last_run_at));
+
+        if (state.enabled) {
+            parts.push("下次：" + formatMoment(state.next_run_at));
+            if (state.seconds_until_next !== null && state.seconds_until_next !== undefined) {
+                const minutes = Math.round(state.seconds_until_next / 60);
+                parts.push(minutes <= 0 ? "即将触发" : "还有 " + minutes + " 分钟");
+            }
+        } else {
+            parts.push("自动抓取已关闭");
+        }
+
+        if (state.running) parts.push("正在抓取…");
+        if (state.last_error) parts.push("上次错误：" + state.last_error);
+        if (state.loop_active === false) parts.push("⚠ 调度循环未运行");
+
+        schedInfo.textContent = parts.join(" · ");
+    } catch (error) {
+        schedInfo.textContent = "读取失败：" + error.message;
+    }
+}
+
+
+async function saveScheduler() {
+    schedSave.disabled = true;
+    setMsg(schedMsg, "保存中…");
+    try {
+        const response = await fetch(API + "/scheduler", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                enabled: schedEnabled.checked,
+                interval_minutes: Number(schedInterval.value)
+            })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "HTTP " + response.status);
+        setMsg(schedMsg, "已保存，最多 20 秒生效", "ok");
+        await loadScheduler();
+    } catch (error) {
+        setMsg(schedMsg, "失败：" + error.message, "err");
+    } finally {
+        schedSave.disabled = false;
+    }
+}
+
+
+schedSave.addEventListener("click", saveScheduler);
+
+// 每 30 秒刷新状态行，能看到倒计时在走
+setInterval(loadScheduler, 30000);
+
+
 loadImpls()
     .then(loadConfig)
+    .then(loadScheduler)
     .catch(function (error) {
         listEl.innerHTML = '<div class="card">初始化失败：' + error.message + "</div>";
     });
