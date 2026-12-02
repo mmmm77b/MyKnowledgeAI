@@ -252,6 +252,21 @@
         <span class="msg" id="globalMsg"></span>
     </div>
 
+    <div class="card" id="schedCard">
+        <div class="row head">
+            <strong style="font-size:15px;">自动抓取</strong>
+            <label><input type="checkbox" id="schedEnabled"> 启用</label>
+            <label>每 <input type="number" id="schedInterval" min="5" max="1440" step="5"
+                            style="width:84px;"> 分钟</label>
+            <button id="schedSave" class="primary"
+                    style="font-size:13px;padding:7px 16px;border-radius:8px;border:1px solid #2563eb;cursor:pointer;">
+                保存
+            </button>
+            <span class="msg" id="schedMsg"></span>
+        </div>
+        <div class="sub" id="schedInfo">读取中…</div>
+    </div>
+
     <div id="list"></div>
 
     <p class="tip">

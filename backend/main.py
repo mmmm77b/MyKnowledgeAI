@@ -8,6 +8,7 @@ from backend.chunk_service import save_document_chunks
 from backend.retryeval import search_similar_chunks
 from backend.rag_sevice import answer_question
 from backend import hotspot
+from backend import scheduler
 from backend import sources_config
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -36,10 +37,16 @@ UPLOAD_DIR = BASE_DIR / "data" / "uploads"
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 
-# 服务启动事件：启动时自动初始化数据库建表
+# 服务启动事件：初始化数据库 + 启动定时抓取
 @app.on_event("startup")
-def startup():
+async def startup():
     init_db()
+    scheduler.start()
+
+
+@app.on_event("shutdown")
+async def shutdown():
+    scheduler.stop()
 
 
 # 根路径测试接口
@@ -385,3 +392,33 @@ def remove_source(source_id: str):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return {"ok": True, "status": "deleted", "id": source_id}
+
+
+# ==================== 定时调度 ====================
+
+@app.get("/scheduler")
+def get_scheduler():
+    """定时抓取的开关、间隔、上次/下次运行时间。"""
+    return scheduler.get_state()
+
+
+@app.put("/scheduler")
+def update_scheduler(payload: dict):
+    """改开关或间隔，最多 20 秒生效。"""
+    try:
+        return scheduler.update_settings(
+            enabled=payload.get("enabled"),
+            interval_minutes=payload.get("interval_minutes"),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/scheduler/run-now")
+def scheduler_run_now(background_tasks: BackgroundTasks):
+    """立刻抓一次（不改变定时节奏）。"""
+    current = hotspot.crawl_status()
+    if current["running"]:
+        return {"status": "running", "started_at": current["started_at"]}
+    background_tasks.add_task(hotspot.crawl_all)
+    return {"status": "started"}
