@@ -1,5 +1,7 @@
 # MyKnowledgeAI
 
+[![tests](https://github.com/mmmm77b/MyKnowledgeAI/actions/workflows/test.yml/badge.svg)](https://github.com/mmmm77b/MyKnowledgeAI/actions/workflows/test.yml)
+
 > 本地优先的 **AI 技术热点采集 + 个人知识库**。
 > 自动从多个源抓取 AI 热点，值得看的收录进来，AI 先替你读一遍、讲一遍，之后随时提问。
 
@@ -103,6 +105,8 @@ python -m http.server 5500 --directory frontend
 ```
 
 34 个用例，不依赖网络和 Ollama（完全离线）。改了后端代码建议先跑一遍。
+
+推送到 `main` 或提 PR 时，GitHub Actions 会自动跑同一套检查（`.github/workflows/test.yml`）：pytest + 后端编译 + 前端 JS 语法。
 
 ---
 
