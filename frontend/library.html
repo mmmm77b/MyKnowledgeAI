@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>知识库 - MyKnowledgeAI</title>
+    <link rel="stylesheet" href="css/style.css">
+    <style>
+        .lib-page {
+            max-width: 920px;
+            margin: 0 auto;
+            padding: 32px 20px 100px;
+        }
+
+        .back {
+            font-size: 13px;
+            color: #64748b;
+            text-decoration: none;
+        }
+
+        .page-head {
+            margin: 14px 0 20px;
+        }
+
+        .page-head h1 {
+            font-size: 24px;
+        }
+
+        .page-head .sub {
+            color: #64748b;
+            font-size: 13px;
+            margin-top: 6px;
+        }
+
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 12px;
+            margin-bottom: 22px;
+        }
+
+        .stat {
+            background: #fff;
+            border: 1px solid #e5e7eb;
+            border-radius: 12px;
+            padding: 14px 16px;
+        }
+
+        .stat .num {
+            font-size: 24px;
+            font-weight: 700;
+            color: #2563eb;
+        }
+
+        .stat .lbl {
+            font-size: 12px;
+            color: #64748b;
+            margin-top: 4px;
+        }
+
+        .toolbar {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            margin-bottom: 18px;
+        }
+
+        .toolbar input {
+            flex: 1;
+            font-size: 13px;
+            padding: 9px 12px;
+            border: 1px solid #dbe1e8;
+            border-radius: 8px;
+            font-family: inherit;
+        }
+
+        .toolbar button,
+        .toolbar a {
+            font-size: 13px;
+            padding: 9px 14px;
+            border-radius: 8px;
+            border: 1px solid #dbe1e8;
+            background: #fff;
+            cursor: pointer;
+            text-decoration: none;
+            color: #1e293b;
+            white-space: nowrap;
+        }
+
+        .card {
+            background: #fff;
+            border: 1px solid #e5e7eb;
+            border-radius: 12px;
+            padding: 16px 20px;
+            margin-bottom: 12px;
+            cursor: pointer;
+        }
+
+        .card:hover {
+            border-color: #bfdbfe;
+        }
+
+        .card h2 {
+            font-size: 15px;
+            line-height: 1.6;
+            margin-bottom: 8px;
+            color: #1e293b;
+        }
+
+        .tldr {
+            font-size: 13px;
+            color: #475569;
+            line-height: 1.7;
+            margin-bottom: 10px;
+        }
+
+        .meta {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+            align-items: center;
+            font-size: 12px;
+            color: #64748b;
+        }
+
+        .chip {
+            background: #f1f5f9;
+            border-radius: 6px;
+            padding: 3px 8px;
+        }
+
+        .chip.tag {
+            background: #eff6ff;
+            color: #2563eb;
+        }
+
+        .detail {
+            margin-top: 16px;
+            padding-top: 16px;
+            border-top: 1px solid #eef2f7;
+            cursor: default;
+        }
+
+        .note-block h3 {
+            font-size: 14px;
+            color: #2563eb;
+            margin-bottom: 8px;
+        }
+
+        .note-block ul {
+            margin: 8px 0 12px 18px;
+            font-size: 13px;
+            line-height: 1.9;
+            color: #334155;
+        }
+
+        .note-block .lecture {
+            font-size: 13px;
+            line-height: 1.9;
+            color: #334155;
+            white-space: pre-wrap;
+            margin-bottom: 12px;
+        }
+
+        .problem {
+            font-size: 13px;
+            color: #475569;
+            margin-bottom: 10px;
+        }
+
+        details.raw {
+            margin: 12px 0;
+        }
+
+        details.raw summary {
+            font-size: 12px;
+            color: #2563eb;
+            cursor: pointer;
+        }
+
+        details.raw pre {
+            font-size: 12px;
+            line-height: 1.8;
+            color: #475569;
+            white-space: pre-wrap;
+            word-break: break-word;
+            background: #f8fafc;
+            border: 1px solid #eef2f7;
+            border-radius: 8px;
+            padding: 12px;
+            max-height: 420px;
+            overflow-y: auto;
+            margin-top: 8px;
+            font-family: inherit;
+        }
+
+        .actions {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            margin-top: 12px;
+        }
+
+        .actions a {
+            font-size: 12px;
+            color: #2563eb;
+            text-decoration: none;
+        }
+
+        .actions button {
+            font-size: 12px;
+            padding: 6px 12px;
+            border-radius: 7px;
+            border: 1px solid #fecaca;
+            background: #fff;
+            color: #b91c1c;
+            cursor: pointer;
+        }
+
+        .msg {
+            font-size: 12px;
+            color: #64748b;
+        }
+
+        .empty {
+            text-align: center;
+            color: #94a3b8;
+            padding: 60px 0;
+            font-size: 14px;
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="lib-page">
+
+    <a class="back" href="index.html">← 返回问答</a>
+
+    <div class="page-head">
+        <h1>知识库</h1>
+        <p class="sub">你收录过的内容都在这里。点开任意一篇看 AI 笔记，不再需要去问答页碰运气。</p>
+    </div>
+
+    <div class="stats" id="stats"></div>
+
+    <div class="toolbar">
+        <input id="q" type="text" placeholder="搜索标题 / 标签 / 摘要">
+        <button id="reload">刷新</button>
+        <a href="hotspots.html">去热点榜 →</a>
+    </div>
+
+    <div id="list"><div class="empty">加载中…</div></div>
+
+</div>
+
+<script src="js/library.js"></script>
+
+</body>
+
+</html>

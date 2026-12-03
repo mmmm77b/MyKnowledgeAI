@@ -1,0 +1,332 @@
+// 知识库页：概览 + 列表 + 详情 + 删除
+const API = "http://127.0.0.1:8000";
+
+const statsEl = document.getElementById("stats");
+const listEl = document.getElementById("list");
+const qEl = document.getElementById("q");
+
+let DOCS = [];
+
+
+// ---------------------------------------------------------------- 工具
+
+function hostOf(url) {
+    if (!url) return "手动上传";
+    const parts = url.split("/");
+    return parts.length > 2 ? parts[2].replace("www.", "") : url;
+}
+
+
+function formatTime(value) {
+    if (!value) return "";
+    // SQLite 的 CURRENT_TIMESTAMP 是 "YYYY-MM-DD HH:MM:SS"（UTC）
+    const date = new Date(value.includes("T") ? value : value.replace(" ", "T") + "Z");
+    if (Number.isNaN(date.getTime())) return "";
+    const minutes = Math.floor((Date.now() - date.getTime()) / 60000);
+    if (minutes < 1) return "刚刚";
+    if (minutes < 60) return minutes + " 分钟前";
+    if (minutes < 1440) return Math.floor(minutes / 60) + " 小时前";
+    if (minutes < 1440 * 30) return Math.floor(minutes / 1440) + " 天前";
+    return date.toLocaleDateString();
+}
+
+
+// ---------------------------------------------------------------- 概览
+
+async function loadStats() {
+    try {
+        const response = await fetch(API + "/stats");
+        const data = await response.json();
+
+        const cards = [
+            { num: data.documents, lbl: "已收录文档" },
+            { num: data.chunks, lbl: "知识片段" },
+            { num: data.today_new, lbl: "今日新增" },
+            { num: data.ingested_items + " / " + data.items, lbl: "热点已收录 / 总数" }
+        ];
+
+        statsEl.innerHTML = "";
+        cards.forEach(function (card) {
+            const box = document.createElement("div");
+            box.className = "stat";
+
+            const num = document.createElement("div");
+            num.className = "num";
+            num.textContent = card.num;
+
+            const lbl = document.createElement("div");
+            lbl.className = "lbl";
+            lbl.textContent = card.lbl;
+
+            box.appendChild(num);
+            box.appendChild(lbl);
+            statsEl.appendChild(box);
+        });
+    } catch (error) {
+        statsEl.innerHTML = "";
+    }
+}
+
+
+// ---------------------------------------------------------------- 列表
+
+function matches(doc, keyword) {
+    if (!keyword) return true;
+    const blob = (
+        (doc.title || "") + " " +
+        (doc.tldr || "") + " " +
+        (doc.tags || []).join(" ")
+    ).toLowerCase();
+    return blob.includes(keyword.toLowerCase());
+}
+
+
+function renderList() {
+    const keyword = qEl.value.trim();
+    const visible = DOCS.filter(function (doc) { return matches(doc, keyword); });
+
+    listEl.innerHTML = "";
+
+    if (!visible.length) {
+        listEl.innerHTML = '<div class="empty">' +
+            (DOCS.length ? "没有匹配的内容" : "知识库还是空的。去热点榜收录几篇试试。") +
+            "</div>";
+        return;
+    }
+
+    visible.forEach(function (doc) {
+        listEl.appendChild(renderCard(doc));
+    });
+}
+
+
+function renderCard(doc) {
+    const card = document.createElement("div");
+    card.className = "card";
+
+    const title = document.createElement("h2");
+    title.textContent = doc.title || "（无标题）";
+    card.appendChild(title);
+
+    if (doc.tldr) {
+        const tldr = document.createElement("div");
+        tldr.className = "tldr";
+        tldr.textContent = doc.tldr;
+        card.appendChild(tldr);
+    }
+
+    const meta = document.createElement("div");
+    meta.className = "meta";
+
+    (doc.tags || []).slice(0, 4).forEach(function (tag) {
+        const chip = document.createElement("span");
+        chip.className = "chip tag";
+        chip.textContent = tag;
+        meta.appendChild(chip);
+    });
+
+    [
+        hostOf(doc.source_url),
+        doc.chunk_count + " 个片段",
+        formatTime(doc.created_at),
+        doc.has_note ? "" : "无笔记"
+    ].filter(Boolean).forEach(function (text) {
+        const chip = document.createElement("span");
+        chip.className = "chip";
+        chip.textContent = text;
+        meta.appendChild(chip);
+    });
+
+    card.appendChild(meta);
+
+    card.addEventListener("click", function () {
+        toggleDetail(doc, card);
+    });
+
+    return card;
+}
+
+
+// ---------------------------------------------------------------- 详情
+
+async function toggleDetail(doc, card) {
+    const existing = card.querySelector(".detail");
+    if (existing) {
+        existing.remove();
+        return;
+    }
+
+    const detail = document.createElement("div");
+    detail.className = "detail";
+    detail.textContent = "加载中…";
+    card.appendChild(detail);
+
+    // 点详情里的链接/按钮不要触发卡片折叠
+    detail.addEventListener("click", function (event) {
+        event.stopPropagation();
+    });
+
+    try {
+        const response = await fetch(API + "/documents/" + doc.id);
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        const data = await response.json();
+
+        detail.innerHTML = "";
+        renderNote(detail, data);
+        renderRaw(detail, data);
+        renderActions(detail, data, card);
+    } catch (error) {
+        detail.textContent = "加载失败：" + error.message;
+    }
+}
+
+
+function renderNote(container, data) {
+    const note = data.note;
+    if (!note) {
+        const empty = document.createElement("p");
+        empty.className = "msg";
+        empty.textContent = "这篇没有 AI 笔记（可能是早期上传的）。";
+        container.appendChild(empty);
+        return;
+    }
+
+    const block = document.createElement("div");
+    block.className = "note-block";
+
+    if (note.problem) {
+        const p = document.createElement("p");
+        p.className = "problem";
+        p.textContent = "解决的问题：" + note.problem;
+        block.appendChild(p);
+    }
+
+    if (Array.isArray(note.points) && note.points.length) {
+        const heading = document.createElement("h3");
+        heading.textContent = "核心知识点";
+        block.appendChild(heading);
+
+        const ul = document.createElement("ul");
+        note.points.forEach(function (point) {
+            const li = document.createElement("li");
+            li.textContent = point;
+            ul.appendChild(li);
+        });
+        block.appendChild(ul);
+    }
+
+    if (note.lecture) {
+        const heading = document.createElement("h3");
+        heading.textContent = "讲解";
+        block.appendChild(heading);
+
+        const lecture = document.createElement("div");
+        lecture.className = "lecture";
+        lecture.textContent = note.lecture;
+        block.appendChild(lecture);
+    }
+
+    container.appendChild(block);
+}
+
+
+// 原文折叠：默认收起，几千字不该盖过笔记
+function renderRaw(container, data) {
+    if (!data.content) return;
+
+    const details = document.createElement("details");
+    details.className = "raw";
+
+    const summary = document.createElement("summary");
+    summary.textContent = "查看原文（" + data.content.length + " 字）";
+    details.appendChild(summary);
+
+    const pre = document.createElement("pre");
+    pre.textContent = data.content;
+    details.appendChild(pre);
+
+    container.appendChild(details);
+}
+
+
+function renderActions(container, data, card) {
+    const actions = document.createElement("div");
+    actions.className = "actions";
+
+    if (data.source_url) {
+        const link = document.createElement("a");
+        link.href = data.source_url;
+        link.target = "_blank";
+        link.rel = "noreferrer";
+        link.textContent = "打开原文链接 ↗";
+        actions.appendChild(link);
+    }
+
+    const del = document.createElement("button");
+    del.textContent = "删除这篇";
+    del.addEventListener("click", function () {
+        removeDocument(data, card, del);
+    });
+    actions.appendChild(del);
+
+    const msg = document.createElement("span");
+    msg.className = "msg";
+    actions.appendChild(msg);
+
+    container.appendChild(actions);
+}
+
+
+// ---------------------------------------------------------------- 删除
+
+async function removeDocument(data, card, button) {
+    const ok = confirm(
+        "确定删除「" + (data.title || data.filename) + "」？\n" +
+        "会同时删掉它的全部知识片段，不可恢复。"
+    );
+    if (!ok) return;
+
+    button.disabled = true;
+    button.textContent = "删除中…";
+
+    try {
+        const response = await fetch(API + "/documents/" + data.id, { method: "DELETE" });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail || "HTTP " + response.status);
+
+        DOCS = DOCS.filter(function (doc) { return doc.id !== data.id; });
+        renderList();
+        loadStats();
+    } catch (error) {
+        button.disabled = false;
+        button.textContent = "删除这篇";
+        alert("删除失败：" + error.message);
+    }
+}
+
+
+// ---------------------------------------------------------------- 加载
+
+async function load() {
+    listEl.innerHTML = '<div class="empty">加载中…</div>';
+    try {
+        const response = await fetch(API + "/documents");
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        const data = await response.json();
+        DOCS = data.documents || [];
+        renderList();
+    } catch (error) {
+        listEl.innerHTML = '<div class="empty">加载失败：' + error.message +
+            "<br>确认后端已启动（uvicorn backend.main:app --reload）</div>";
+    }
+}
+
+
+qEl.addEventListener("input", renderList);
+document.getElementById("reload").addEventListener("click", function () {
+    load();
+    loadStats();
+});
+
+load();
+loadStats();
