@@ -115,20 +115,50 @@ async def upload_document(file: UploadFile = File(...)):
         "total_chunks": total_chunks
     }
 
+def _parse_note(summary):
+    """documents.summary 存的是笔记 JSON 字符串，这里转成 dict。"""
+    if not summary:
+        return None
+    try:
+        data = json.loads(summary)
+    except (json.JSONDecodeError, TypeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
 @app.get("/documents")
 def list_documents():
+    """知识库列表：带笔记摘要、标签、片段数，前端直接渲染。"""
     with get_connection() as conn:
         rows = conn.execute(
             """
-            SELECT id, filename, created_at
-            FROM documents
-            ORDER BY id DESC
+            SELECT d.id, d.title, d.filename, d.source_url, d.created_at, d.summary,
+                   COUNT(c.id) AS chunk_count
+            FROM documents d
+            LEFT JOIN chunks c ON c.document_id = d.id
+            GROUP BY d.id
+            ORDER BY d.id DESC
             """
         ).fetchall()
 
+    documents = []
+    for row in rows:
+        note = _parse_note(row["summary"]) or {}
+        documents.append({
+            "id": row["id"],
+            "title": row["title"] or row["filename"],
+            "source_url": row["source_url"],
+            "created_at": row["created_at"],
+            "chunk_count": row["chunk_count"],
+            # 列表只给摘要，点进去再拿全文，避免一次返回几 MB
+            "tldr": note.get("tldr", ""),
+            "tags": note.get("tags") or [],
+            "has_note": bool(note),
+        })
+
     return {
-        "total": len(rows),
-        "documents": [dict(row) for row in rows]
+        "total": len(documents),
+        "documents": documents
     }
 
 
@@ -138,7 +168,7 @@ def get_document(document_id: int):
     with get_connection() as conn:
         row = conn.execute(
             """
-            SELECT id, filename, content, created_at
+            SELECT id, filename, title, content, source_url, summary, created_at
             FROM documents
             WHERE id = ?
             """,
@@ -151,7 +181,76 @@ def get_document(document_id: int):
             detail="文档不存在"
         )
 
-    return dict(row)
+    data = dict(row)
+    # 笔记单独给一份解析好的，前端不用自己 JSON.parse
+    data["note"] = _parse_note(data.get("summary"))
+    return data
+
+
+@app.delete("/documents/{document_id}")
+def delete_document(document_id: int):
+    """硬删：文档和它的片段一起删。
+
+    items（热点条目）保留，只把 document_id 置空，之后想收录还能再收录。
+    SQLite 默认不开外键约束，所以 chunks 要手动删，不能指望 CASCADE。
+    """
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT id FROM documents WHERE id = ?", (document_id,)
+        ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="文档不存在")
+
+        conn.execute("DELETE FROM chunks WHERE document_id = ?", (document_id,))
+        conn.execute("DELETE FROM documents WHERE id = ?", (document_id,))
+        conn.execute(
+            "UPDATE items SET document_id = NULL WHERE document_id = ?",
+            (document_id,)
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    return {"ok": True, "deleted": document_id}
+
+
+@app.get("/stats")
+def library_stats():
+    """知识库概览数字：顶部那一排卡片用。"""
+    with get_connection() as conn:
+        documents = conn.execute("SELECT COUNT(*) c FROM documents").fetchone()["c"]
+        chunks = conn.execute("SELECT COUNT(*) c FROM chunks").fetchone()["c"]
+        items = conn.execute("SELECT COUNT(*) c FROM items").fetchone()["c"]
+        ingested = conn.execute(
+            "SELECT COUNT(*) c FROM items WHERE document_id IS NOT NULL"
+        ).fetchone()["c"]
+        # documents.created_at 是 UTC 的 CURRENT_TIMESTAMP
+        today = conn.execute(
+            "SELECT COUNT(*) c FROM documents WHERE date(created_at) = date('now')"
+        ).fetchone()["c"]
+        urls = conn.execute("SELECT source_url FROM documents").fetchall()
+
+    hosts = {}
+    for row in urls:
+        url = row["source_url"]
+        if not url:
+            host = "手动上传"
+        else:
+            parts = url.split("/")
+            host = parts[2].replace("www.", "") if len(parts) > 2 else url
+        hosts[host] = hosts.get(host, 0) + 1
+
+    top_hosts = sorted(hosts.items(), key=lambda kv: kv[1], reverse=True)[:5]
+
+    return {
+        "documents": documents,
+        "chunks": chunks,
+        "items": items,
+        "ingested_items": ingested,
+        "today_new": today,
+        "top_sources": [{"host": h, "count": c} for h, c in top_hosts],
+    }
 # 查询指定文档的所有知识片段
 @app.get("/documents/{document_id}/chunks")
 def list_document_chunks(document_id: int):
