@@ -37,10 +37,15 @@ class RawItem:
 def keyword_match(text, keywords):
     """标题/摘要里是否出现关键词。
 
+    空关键词 = 不做过滤 = 全部命中（调用方就不用再自己判断一次）。
+
     短英文词（AI/LLM/GPT）必须不挨着别的英文字母，否则 "said" 里也含 "ai"。
     注意不能用 \\b：Python 把中文也算 \\w，导致 "AI技术" 里 AI 后面没有词边界，
     会被误判成不匹配。所以这里只禁止紧挨着 [A-Za-z0-9]。
     """
+    if not keywords:
+        return True
+
     blob = (text or "").lower()
     for word in keywords:
         word = word.lower()
