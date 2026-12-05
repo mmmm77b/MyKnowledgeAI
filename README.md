@@ -114,6 +114,15 @@ python -m http.server 5500 --directory frontend
 
 推送到 `main` 或提 PR 时，GitHub Actions 会自动跑同一套检查（`.github/workflows/test.yml`）：pytest + 后端编译 + 前端 JS 语法。
 
+### 6. 环境体检（跑不起来先跑这个）
+
+```bash
+.venv\Scripts\python.exe scripts\doctor.py
+```
+
+逐项检查 Python / 虚拟环境 / 依赖 / Ollama / 模型 / 采集源配置 / 数据库 / 端口，
+每项给出「通过 / 警告 / 失败」，失败项会附上具体怎么修。退出码 0 = 没有失败项。
+
 ---
 
 ## 一次完整的使用流程
