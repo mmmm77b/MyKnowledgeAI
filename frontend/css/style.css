@@ -64,7 +64,7 @@ body {
 .session-list {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 8px;
     margin-bottom: 20px;
     max-height: 40vh;
     overflow-y: auto;
@@ -74,10 +74,10 @@ body {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 10px 12px;
+    padding: 13px 12px;
     border-radius: 8px;
     color: #cbd5e1;
-    font-size: 13px;
+    font-size: 14px;
     cursor: pointer;
     white-space: nowrap;
     overflow: hidden;
