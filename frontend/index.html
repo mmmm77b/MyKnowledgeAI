@@ -21,11 +21,11 @@
             <p>个人 AI 知识中枢</p>
         </div>
 
-        <button class="new-chat-btn">
+        <button class="new-chat-btn" id="new-chat-btn">
             + 新建对话
         </button>
 
-        <div class="sidebar-menu">
+        <div class="sidebar-menu" id="session-list">
             <div class="menu-item active">
                 💬 AI 知识问答
             </div>
@@ -109,7 +109,8 @@
 
 </div>
 
-<!-- 引入 JavaScript -->
+<!-- 引入 JavaScript：api.js 提供公共 API_BASE 和请求封装，必须在 app.js 之前 -->
+<script src="js/api.js"></script>
 <script src="js/app.js"></script>
 
 </body>

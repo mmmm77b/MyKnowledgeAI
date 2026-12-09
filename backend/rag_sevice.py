@@ -3,12 +3,14 @@
 提供两个入口：
 - answer_question()        一次性返回完整回答（老接口用）
 - answer_question_stream() 流式返回事件：先给引用来源，再逐字吐回答
+
+支持多轮对话：传入 session_id / history，会把最近几轮历史拼进 prompt。
+检索默认用混合检索（关键词 + 向量 RRF 融合），比纯向量更稳。
 """
 
-# 导入检索函数：从向量库找出和问题相似的文本块
-from backend.retryeval import search_similar_chunks
-# 导入调用大模型的函数（普通 + 流式）
+from backend.hybrid_search import hybrid_search
 from backend.llm import chat_with_llm, chat_with_llm_stream
+from backend import session_store
 
 
 PROMPT_TEMPLATE = """你是一个个人知识库 AI 助手。
@@ -20,6 +22,10 @@ PROMPT_TEMPLATE = """你是一个个人知识库 AI 助手。
 2. 不要编造资料中没有的信息。
 3. 如果资料不足以回答，请明确说明知识库信息不足。
 4. 使用清晰、自然的中文回答。
+5. 如果存在对话历史，请结合上下文理解用户的追问（比如"那第二种呢"）。
+
+【对话历史】
+{history}
 
 【知识库资料】
 {context}
@@ -37,30 +43,35 @@ def _build_context(results):
     """把检索出来的多条文本拼成一段上下文。"""
     return "\n\n".join(
         [
-            # 给每一条片段加上编号
             f"资料片段 {index + 1}：\n{item['content']}"
             for index, item in enumerate(results)
         ]
     )
 
 
-def _build_prompt(question, results):
+def _build_history(history):
+    """把 [{'role','content'}, ...] 拼成对话文本。"""
+    if not history:
+        return "（无）"
+    lines = []
+    for msg in history:
+        who = "用户" if msg["role"] == "user" else "助手"
+        lines.append(f"{who}：{msg['content']}")
+    return "\n".join(lines)
+
+
+def _build_prompt(question, results, history=None):
     return PROMPT_TEMPLATE.format(
+        history=_build_history(history),
         context=_build_context(results),
         question=question,
     )
 
 
-def answer_question(question: str, top_k: int = 3, think: bool = False):
-    """
-    RAG 问答：
-    1. 检索知识库
-    2. 组装上下文
-    3. 调用大模型回答
-
-    think=False：关掉 qwen3 的思考模式，否则首字要等 8 秒。
-    """
-    results = search_similar_chunks(query=question, top_k=top_k)
+def answer_question(question: str, top_k: int = 3, think: bool = False,
+                    history=None):
+    """RAG 问答（一次性返回）。history 可选，多轮时传最近几轮。"""
+    results = hybrid_search(query=question, top_k=top_k)
 
     if not results:
         return {
@@ -69,7 +80,7 @@ def answer_question(question: str, top_k: int = 3, think: bool = False):
             "sources": []
         }
 
-    answer = chat_with_llm(_build_prompt(question, results), think=think)
+    answer = chat_with_llm(_build_prompt(question, results, history), think=think)
 
     return {
         "question": question,
@@ -78,14 +89,15 @@ def answer_question(question: str, top_k: int = 3, think: bool = False):
     }
 
 
-def answer_question_stream(question: str, top_k: int = 3, think: bool = False):
+def answer_question_stream(question: str, top_k: int = 3, think: bool = False,
+                           history=None):
     """流式版本，yield 事件字典：
 
     {"type": "sources", "sources": [...]}   先告诉前端引用了哪些片段
     {"type": "token",   "text": "..."}      一段一段的回答文字
     {"type": "done"}                        结束
     """
-    results = search_similar_chunks(query=question, top_k=top_k)
+    results = hybrid_search(query=question, top_k=top_k)
 
     # 先把来源推给前端，用户能立刻看到"引用了哪几条"
     yield {"type": "sources", "sources": results}
@@ -95,7 +107,7 @@ def answer_question_stream(question: str, top_k: int = 3, think: bool = False):
         yield {"type": "done"}
         return
 
-    for piece in chat_with_llm_stream(_build_prompt(question, results), think=think):
+    for piece in chat_with_llm_stream(_build_prompt(question, results, history), think=think):
         yield {"type": "token", "text": piece}
 
     yield {"type": "done"}

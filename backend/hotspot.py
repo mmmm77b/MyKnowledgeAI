@@ -467,10 +467,89 @@ def fetch_article_text(url, fallback=""):
     return extract_text.extract_local(url, fallback)
 
 
-_ingest_lock = threading.Lock()
-_ingest_states = {}
 # 同一时间只跑一个收录：本地 Ollama 并发反而更慢，还会拖垮 embedding
 _ingest_worker = threading.Lock()
+
+
+def _task_row_to_dict(row):
+    """把 ingest_tasks 一行转成前端兼容的字典（note 反序列化、0/1 转 bool）。"""
+    if row is None:
+        return None
+    note = None
+    if row["note"]:
+        try:
+            note = json.loads(row["note"])
+        except (json.JSONDecodeError, TypeError):
+            note = None
+    return {
+        "running": bool(row["running"]),
+        "document_id": row["document_id"],
+        "chunks": row["chunks"],
+        "note": note,
+        "error": row["error"] or "",
+        "needs_text": bool(row["needs_text"]),
+        "reason": row["reason"] or "",
+        "extract_backend": row["extract_backend"] or "",
+        "started_at": row["started_at"],
+        "finished_at": row["finished_at"],
+    }
+
+
+def _write_task(item_id, **fields):
+    """UPSERT 一条收录任务状态。note 自动 JSON 化，bool 自动转 0/1。
+
+    用 INSERT ... ON CONFLICT DO UPDATE，多 worker 下也安全（原子写）。
+    """
+    if "note" in fields:
+        note = fields["note"]
+        fields["note"] = json.dumps(note, ensure_ascii=False) if note is not None else None
+    for bool_key in ("running", "needs_text"):
+        if bool_key in fields and isinstance(fields[bool_key], bool):
+            fields[bool_key] = int(fields[bool_key])
+
+    columns = ", ".join(fields.keys())
+    placeholders = ", ".join("?" for _ in fields)
+    updates = ", ".join(f"{k} = excluded.{k}" for k in fields)
+    sql = (
+        f"INSERT INTO ingest_tasks (item_id, {columns}) "
+        f"VALUES (?, {placeholders}) "
+        f"ON CONFLICT(item_id) DO UPDATE SET {updates}"
+    )
+    conn = get_connection()
+    try:
+        conn.execute(sql, (item_id, *fields.values()))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _read_task(item_id):
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT * FROM ingest_tasks WHERE item_id = ?", (item_id,)
+        ).fetchone()
+    finally:
+        conn.close()
+    return _task_row_to_dict(row)
+
+
+def recover_ingest_tasks():
+    """启动时调用：把上次进程崩溃残留的 running=1 任务标成未完成。
+
+    返回清理掉的数量（调试可打印）。
+    """
+    conn = get_connection()
+    try:
+        cursor = conn.execute(
+            "UPDATE ingest_tasks SET running = 0, "
+            "error = '进程重启，任务未完成' WHERE running = 1"
+        )
+        n = cursor.rowcount
+        conn.commit()
+    finally:
+        conn.close()
+    return n
 
 
 def start_ingest(item_id, manual_text=""):
@@ -481,22 +560,23 @@ def start_ingest(item_id, manual_text=""):
 
     manual_text：用户手动粘贴的正文，给了就跳过自动抓取。
     """
-    with _ingest_lock:
-        state = _ingest_states.get(item_id)
-        if state and state["running"]:
-            return {"status": "running", "item_id": item_id}
-        _ingest_states[item_id] = {
-            "running": True,
-            "document_id": None,
-            "chunks": 0,
-            "note": None,
-            "error": "",
-            "needs_text": False,
-            "reason": "",
-            "extract_backend": "",
-            "started_at": now_iso(),
-            "finished_at": None,
-        }
+    state = _read_task(item_id)
+    if state and state["running"]:
+        return {"status": "running", "item_id": item_id}
+
+    _write_task(
+        item_id,
+        running=True,
+        document_id=None,
+        chunks=0,
+        note=None,
+        error="",
+        needs_text=False,
+        reason="",
+        extract_backend="",
+        started_at=now_iso(),
+        finished_at=None,
+    )
 
     threading.Thread(
         target=_run_ingest,
@@ -510,40 +590,39 @@ def _run_ingest(item_id, manual_text=""):
     try:
         with _ingest_worker:
             result = ingest_item(item_id, manual_text=manual_text)
-        with _ingest_lock:
-            _ingest_states[item_id].update(
-                running=False,
-                document_id=result["document_id"],
-                chunks=result["chunks"],
-                note=result["note"],
-                extract_backend=result["extract_backend"],
-                finished_at=now_iso(),
-            )
+        _write_task(
+            item_id,
+            running=False,
+            document_id=result["document_id"],
+            chunks=result["chunks"],
+            note=result["note"],
+            extract_backend=result["extract_backend"],
+            finished_at=now_iso(),
+        )
     except extract_text.ExtractFailed as exc:
         # 抓不到正文，但不是错误：前端弹"粘贴正文"让用户补
-        with _ingest_lock:
-            _ingest_states[item_id].update(
-                running=False,
-                needs_text=True,
-                reason=exc.reason,
-                error="",
-                finished_at=now_iso(),
-            )
+        _write_task(
+            item_id,
+            running=False,
+            needs_text=True,
+            reason=exc.reason,
+            error="",
+            finished_at=now_iso(),
+        )
     except Exception as exc:
-        with _ingest_lock:
-            _ingest_states[item_id].update(
-                running=False,
-                error=str(exc),
-                finished_at=now_iso(),
-            )
+        _write_task(
+            item_id,
+            running=False,
+            error=str(exc),
+            finished_at=now_iso(),
+        )
 
 
 def ingest_status(item_id):
-    with _ingest_lock:
-        state = _ingest_states.get(item_id)
-        if state is None:
-            return {"item_id": item_id, "running": False, "unknown": True}
-        return {"item_id": item_id, **state}
+    state = _read_task(item_id)
+    if state is None:
+        return {"item_id": item_id, "running": False, "unknown": True}
+    return {"item_id": item_id, **state}
 
 
 def ingest_item(item_id, manual_text=""):

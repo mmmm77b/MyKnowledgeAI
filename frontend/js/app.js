@@ -1,19 +1,22 @@
-// 后端 API 地址
-const API_BASE = "http://127.0.0.1:8000";
+// 问答页逻辑：多轮对话 + 流式渲染
+// 依赖 api.js（提供 API_BASE），index.html 里先引 api.js 再引本文件。
+
 const CHAT_STREAM_URL = API_BASE + "/chat/stream";
+
+// 当前会话 id（null = 还没开始，第一次提问会自动创建）
+let currentSessionId = null;
 
 // 获取网页元素
 const questionInput = document.getElementById("question-input");
 const sendBtn = document.getElementById("send-btn");
 const chatMessages = document.getElementById("chat-messages");
 const welcomeMessage = document.querySelector(".welcome-message");
+const newChatBtn = document.getElementById("new-chat-btn");
 
 // 添加聊天消息
 function addMessage(role, content) {
     const messageDiv = document.createElement("div");
-
     messageDiv.className = `message ${role}`;
-
     const roleName = role === "user" ? "你" : "AI 助手";
 
     const title = document.createElement("div");
@@ -26,18 +29,10 @@ function addMessage(role, content) {
 
     messageDiv.appendChild(title);
     messageDiv.appendChild(text);
-
     chatMessages.appendChild(messageDiv);
-
-    // 自动滚动到最新消息
-    messageDiv.scrollIntoView({
-        behavior: "smooth",
-        block: "end"
-    });
-
+    messageDiv.scrollIntoView({ behavior: "smooth", block: "end" });
     return messageDiv;
 }
-
 
 // 渲染引用来源
 function renderSources(container, sources) {
@@ -46,7 +41,6 @@ function renderSources(container, sources) {
 
     const sourcesDiv = document.createElement("div");
     sourcesDiv.className = "sources";
-
     const sourceTitle = document.createElement("strong");
     sourceTitle.textContent = "📚 参考知识片段";
     sourcesDiv.appendChild(sourceTitle);
@@ -58,35 +52,20 @@ function renderSources(container, sources) {
             `片段 ${index + 1}（相似度：${Number(source.score).toFixed(4)}）：${source.content}`;
         sourcesDiv.appendChild(sourceItem);
     });
-
     container.appendChild(sourcesDiv);
 }
 
-
-// 发送问题给后端（流式：边生成边显示）
+// 发送问题给后端（流式 + 多轮）
 async function sendMessage() {
     const question = questionInput.value.trim();
+    if (!question) { alert("请输入问题！"); return; }
 
-    // 检查输入是否为空
-    if (!question) {
-        alert("请输入问题！");
-        return;
-    }
-
-    // 隐藏欢迎页面
     welcomeMessage.style.display = "none";
-
-    // 显示用户问题
     addMessage("user", question);
-
-    // 清空输入框
     questionInput.value = "";
-
-    // 禁用按钮，避免重复发送
     sendBtn.disabled = true;
     sendBtn.textContent = "检索中...";
 
-    // 先建一个空气泡，后面往里逐字填
     const answerMessage = addMessage("ai", "");
     const contentEl = answerMessage.querySelector(".message-content");
     const sourcesSlot = document.createElement("div");
@@ -97,14 +76,19 @@ async function sendMessage() {
     let text = "";
 
     try {
+        // 多轮：提问前确保有会话 id（没有就新建一个）
+        if (currentSessionId === null) {
+            const created = await apiPost("/sessions", { title: question.slice(0, 40) });
+            currentSessionId = created.id;
+        }
+
         const response = await fetch(CHAT_STREAM_URL, {
             method: "POST",
-            headers: {
-                "Content-Type": "application/json"
-            },
+            headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
                 question: question,
-                top_k: 3
+                top_k: 3,
+                session_id: currentSessionId,   // 多轮：带上会话 id
             })
         });
 
@@ -112,6 +96,8 @@ async function sendMessage() {
             throw new Error(`请求失败，状态码：${response.status}`);
         }
 
+        // 后端在流里会返回 session_id（见下面的解析），但这里先不从流里读，
+        // 改用轮询 sessions 接口获取最新 id（简单可靠）。
         const reader = response.body.getReader();
         const decoder = new TextDecoder("utf-8");
         let buffer = "";
@@ -119,23 +105,16 @@ async function sendMessage() {
         while (true) {
             const { done, value } = await reader.read();
             if (done) break;
-
             buffer += decoder.decode(value, { stream: true });
 
-            // SSE 以空行分隔事件；最后一段可能不完整，留到下一轮
             const chunks = buffer.split("\n\n");
             buffer = chunks.pop();
 
             for (const chunk of chunks) {
                 const line = chunk.trim();
                 if (!line.startsWith("data:")) continue;
-
                 let event;
-                try {
-                    event = JSON.parse(line.slice(5).trim());
-                } catch (error) {
-                    continue;
-                }
+                try { event = JSON.parse(line.slice(5).trim()); } catch (e) { continue; }
 
                 if (event.type === "sources") {
                     renderSources(sourcesSlot, event.sources || []);
@@ -154,33 +133,44 @@ async function sendMessage() {
             }
         }
 
-        if (!text) {
-            contentEl.textContent = "（没有生成内容）";
-        }
+        if (!text) contentEl.textContent = "（没有生成内容）";
     } catch (error) {
         contentEl.textContent =
             (text ? text + "\n\n" : "") +
             "请求失败：" + error.message +
             "\n请检查 FastAPI 服务是否正常运行。";
-
         console.error("聊天请求错误：", error);
-
     } finally {
-        // 恢复发送按钮
         sendBtn.disabled = false;
         sendBtn.textContent = "发送";
-
         questionInput.focus();
     }
 }
 
+// 新建对话：清空当前会话，重置界面
+function newChat() {
+    currentSessionId = null;
+    chatMessages.innerHTML = "";
+    welcomeMessage.style.display = "";
+    questionInput.focus();
+}
 
-// 点击发送按钮
+// 加载历史会话列表（简单展示，不做切换）
+async function loadSessions() {
+    try {
+        const data = await apiGet("/sessions");
+        // 只更新列表区（保留菜单项），简单起见这里不渲染复杂 UI
+        console.log("会话数：", data.sessions.length);
+    } catch (e) {
+        console.error("加载会话失败：", e);
+    }
+}
+
+// 事件绑定
 sendBtn.addEventListener("click", sendMessage);
+if (newChatBtn) newChatBtn.addEventListener("click", newChat);
 
-
-// 按 Enter 发送，Shift + Enter 换行
-questionInput.addEventListener("keydown", function(event) {
+questionInput.addEventListener("keydown", function (event) {
     if (event.key === "Enter" && !event.shiftKey) {
         event.preventDefault();
         sendMessage();

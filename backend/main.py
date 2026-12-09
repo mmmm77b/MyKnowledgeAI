@@ -13,7 +13,11 @@ from backend.rag_sevice import answer_question, answer_question_stream
 from backend import hotspot
 from backend import scheduler
 from backend import sources_config
+from backend import session_store
+from backend.logging_utils import get_logger
 from fastapi.middleware.cors import CORSMiddleware
+
+log = get_logger("main")
 
 # 创建FastAPI应用实例
 app = FastAPI(
@@ -44,6 +48,9 @@ UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 @app.on_event("startup")
 async def startup():
     init_db()
+    recovered = hotspot.recover_ingest_tasks()
+    if recovered:
+        log.info("启动时清理了 %s 个未完成的收录任务", recovered)
     scheduler.start()
 
 
@@ -345,6 +352,7 @@ class ChatRequest(BaseModel):
     question: str   # 必须传字符串：用户提问
     top_k: int = 3  # 可选，默认值 3，返回几条检索片段
     think: bool = False  # 是否让 qwen3 先思考；开了首字要等 8 秒
+    session_id: int = None  # 可选：多轮对话的会话 id，不传则单轮
 
 # 注册 POST 接口，地址 /chat
 @app.post("/chat")
@@ -377,24 +385,39 @@ def chat(request: ChatRequest):
 
 @app.post("/chat/stream")
 def chat_stream(request: ChatRequest):
-    """流式问答（SSE）。
+    """流式问答（SSE），支持多轮对话。
 
     先推引用来源，再逐字推回答。前端要用 fetch + ReadableStream 读，
     不能用 EventSource —— 它只支持 GET，而我们需要 POST 传 JSON。
+
+    多轮：传 session_id 会带最近几轮历史进 prompt，并在结束时把本轮
+    问答写入 messages（崩溃也不影响，消息在回答完成后才落库）。
+    不传 session_id 则单轮，不落库。
     """
     if not request.question.strip():
         raise HTTPException(status_code=400, detail="问题不能为空")
     if request.top_k < 1 or request.top_k > 20:
         raise HTTPException(status_code=400, detail="top_k 必须在 1 到 20 之间")
 
+    session_id = request.session_id
+    history = session_store.get_history(session_id) if session_id else []
+    if session_id:
+        session_store.add_message(session_id, "user", request.question)
+
     def event_stream():
+        full_answer = []
         try:
             for event in answer_question_stream(
                 question=request.question,
                 top_k=request.top_k,
                 think=request.think,
+                history=history,
             ):
+                if event.get("type") == "token":
+                    full_answer.append(event.get("text", ""))
                 yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+            if session_id:
+                session_store.add_message(session_id, "assistant", "".join(full_answer))
         except Exception as exc:
             payload = {
                 "type": "error",
@@ -574,3 +597,65 @@ def scheduler_run_now(background_tasks: BackgroundTasks):
         return {"status": "running", "started_at": current["started_at"]}
     background_tasks.add_task(hotspot.crawl_all)
     return {"status": "started"}
+
+
+# ==================== 会话（多轮对话） ====================
+
+@app.get("/sessions")
+def list_sessions():
+    """会话列表：前端侧边栏显示历史对话。"""
+    return {"sessions": session_store.list_sessions()}
+
+
+@app.post("/sessions")
+def new_session(payload: dict = None):
+    """新建一个会话，返回 id。前端开始多轮前调一次。"""
+    title = (payload or {}).get("title")
+    session_id = session_store.create_session(title=title)
+    return {"id": session_id, "title": title}
+
+
+@app.delete("/sessions/{session_id}")
+def remove_session(session_id: int):
+    """删除会话（含消息）。"""
+    if not session_store.delete_session(session_id):
+        raise HTTPException(status_code=404, detail="会话不存在")
+    return {"ok": True, "deleted": session_id}
+
+
+@app.get("/sessions/{session_id}/messages")
+def session_messages(session_id: int):
+    """某会话的消息历史（前端恢复上下文用）。"""
+    return {"messages": session_store.get_history(session_id, limit=1000)}
+
+
+# ==================== Agent（ReAct 工具调用） ====================
+
+class AgentRequest(BaseModel):
+    question: str
+    session_id: int = None
+    max_steps: int = 5
+
+
+@app.post("/agent")
+def run_agent(request: AgentRequest):
+    """手写 ReAct Agent：模型自己决定调 search_kb / fetch_url / summarize。
+
+    一次性返回（不流式），带 steps 轨迹方便调试/展示。
+    """
+    if not request.question.strip():
+        raise HTTPException(status_code=400, detail="问题不能为空")
+    if request.max_steps < 1 or request.max_steps > 10:
+        raise HTTPException(status_code=400, detail="max_steps 必须在 1 到 10 之间")
+
+    from backend import agent
+
+    history = session_store.get_history(request.session_id) if request.session_id else None
+    # 历史转成 messages 格式
+    messages = (
+        [{"role": m["role"], "content": m["content"]} for m in history]
+        if history else None
+    )
+
+    result = agent.run_agent(request.question, max_steps=request.max_steps, history=messages)
+    return result

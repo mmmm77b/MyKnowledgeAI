@@ -101,6 +101,47 @@ def init_db():
             "CREATE INDEX IF NOT EXISTS idx_items_published ON items(published_at)"
         )
 
+        # 收录任务状态表：把原来放在进程内字典的状态落库。
+        # 好处：多 worker 共享、进程重启不丢（配合启动时的崩溃恢复）。
+        # note 存 JSON 文本；running/needs_text 用 0/1（SQLite 无布尔）。
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS ingest_tasks (
+                item_id INTEGER PRIMARY KEY,
+                running INTEGER DEFAULT 0,
+                document_id INTEGER,
+                chunks INTEGER DEFAULT 0,
+                note TEXT,
+                error TEXT,
+                needs_text INTEGER DEFAULT 0,
+                reason TEXT,
+                extract_backend TEXT,
+                started_at TEXT,
+                finished_at TEXT
+            )
+        """)
+
+        # 会话记忆表（多轮对话）：一个 session 对应多轮消息。
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS sessions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id INTEGER NOT NULL,
+                role TEXT NOT NULL,
+                content TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
+            )
+        """)
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id)"
+        )
+
 
 def _ensure_column(conn, table, column, ddl):
     """SQLite 没有 ADD COLUMN IF NOT EXISTS，自己查一下再补。"""

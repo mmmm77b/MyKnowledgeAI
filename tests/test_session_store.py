@@ -1,0 +1,40 @@
+"""会话记忆（多轮对话）的读写测试，全部离线（用 tmp 库）。"""
+
+from backend import session_store
+
+
+def test_create_and_history_ordered(test_db):
+    sid = session_store.create_session("测试会话")
+    assert sid is not None
+
+    session_store.add_message(sid, "user", "你好")
+    session_store.add_message(sid, "assistant", "你好！")
+
+    history = session_store.get_history(sid)
+    assert [m["role"] for m in history] == ["user", "assistant"]
+    assert history[0]["content"] == "你好"
+
+
+def test_get_history_limits_to_recent(test_db):
+    sid = session_store.create_session()
+    for i in range(20):
+        session_store.add_message(sid, "user", f"m{i}")
+
+    history = session_store.get_history(sid, limit=5)
+    assert len(history) == 5
+    # 保留的是最近 5 条，且按时间正序
+    assert history[0]["content"] == "m15"
+    assert history[-1]["content"] == "m19"
+
+
+def test_delete_session_cleans_messages(test_db):
+    sid = session_store.create_session()
+    session_store.add_message(sid, "user", "x")
+
+    assert session_store.delete_session(sid) is True
+    assert session_store.delete_session(sid) is False  # 第二次删不存在
+    assert session_store.get_history(sid) == []
+
+
+def test_get_history_missing_session_is_empty(test_db):
+    assert session_store.get_history(999999) == []

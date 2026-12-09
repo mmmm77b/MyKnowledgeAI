@@ -46,6 +46,32 @@ def chat_with_llm(prompt: str, think=None) -> str:
     return data["message"]["content"]
 
 
+def chat_with_messages(messages: list, think=None) -> str:
+    """多轮消息对话（Agent / 多轮问答用）。
+
+    messages：完整的消息列表，形如
+        [{"role": "system", "content": "..."},
+         {"role": "user", "content": "..."},
+         {"role": "assistant", "content": "..."}]
+
+    预留：以后接 LangGraph / function calling 也复用这个入口。
+    """
+    payload = {
+        "model": CHAT_MODEL,
+        "messages": messages,
+        "stream": False,
+        "keep_alive": KEEP_ALIVE,
+        "options": {"temperature": 0.2},
+    }
+    if think is not None:
+        payload["think"] = think
+
+    response = requests.post(OLLAMA_CHAT_URL, json=payload, timeout=300)
+    response.raise_for_status()
+    data = response.json()
+    return data["message"]["content"]
+
+
 def chat_with_llm_stream(prompt: str, think=None):
     """流式生成：边生成边 yield 文本片段。
 

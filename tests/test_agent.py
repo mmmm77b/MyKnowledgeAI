@@ -1,0 +1,31 @@
+"""ReAct Agent 的解析逻辑测试（不碰模型）。"""
+
+from backend import agent
+
+
+def test_parse_final_answer():
+    parsed = agent._parse("Final Answer: 这是最终答案")
+    assert parsed["final"] == "这是最终答案"
+
+
+def test_parse_action_with_args():
+    text = 'Thought: 需要先查知识库\nAction: search_kb\nAction Input: {"query": "RAG"}'
+    parsed = agent._parse(text)
+    assert parsed["action"] == "search_kb"
+    assert parsed["args"] == {"query": "RAG"}
+    assert parsed["thought"] == "需要先查知识库"
+
+
+def test_parse_unparseable_output():
+    parsed = agent._parse("随便说点完全不符合格式的话")
+    assert "unparseable" in parsed
+
+
+def test_parse_action_without_input():
+    parsed = agent._parse("Action: summarize")
+    assert parsed["action"] == "summarize"
+    assert parsed["args"] == {}
+
+
+def test_tools_registered():
+    assert set(agent.TOOLS) == {"search_kb", "fetch_url", "summarize"}
