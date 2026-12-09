@@ -13,8 +13,8 @@ const chatMessages = document.getElementById("chat-messages");
 const welcomeMessage = document.querySelector(".welcome-message");
 const newChatBtn = document.getElementById("new-chat-btn");
 
-// 添加聊天消息
-function addMessage(role, content) {
+// 添加聊天消息（scroll=false 时批量渲染历史不逐条滚动）
+function addMessage(role, content, scroll = true) {
     const messageDiv = document.createElement("div");
     messageDiv.className = `message ${role}`;
     const roleName = role === "user" ? "你" : "AI 助手";
@@ -30,7 +30,9 @@ function addMessage(role, content) {
     messageDiv.appendChild(title);
     messageDiv.appendChild(text);
     chatMessages.appendChild(messageDiv);
-    messageDiv.scrollIntoView({ behavior: "smooth", block: "end" });
+    if (scroll) {
+        messageDiv.scrollIntoView({ behavior: "smooth", block: "end" });
+    }
     return messageDiv;
 }
 
@@ -80,6 +82,7 @@ async function sendMessage() {
         if (currentSessionId === null) {
             const created = await apiPost("/sessions", { title: question.slice(0, 40) });
             currentSessionId = created.id;
+            renderSessionList();   // 新会话立即出现在侧边栏
         }
 
         const response = await fetch(CHAT_STREAM_URL, {
@@ -147,23 +150,122 @@ async function sendMessage() {
     }
 }
 
-// 新建对话：清空当前会话，重置界面
+// 新建对话：清空当前会话、聊天区，取消所有高亮
 function newChat() {
     currentSessionId = null;
     chatMessages.innerHTML = "";
     welcomeMessage.style.display = "";
+    highlightSession(null);
     questionInput.focus();
 }
 
-// 加载历史会话列表（简单展示，不做切换）
-async function loadSessions() {
+// 高亮指定会话（null 表示无选中）
+function highlightSession(sessionId) {
+    document.querySelectorAll(".session-item").forEach(function (item) {
+        if (item.dataset.id === String(sessionId)) {
+            item.classList.add("active");
+        } else {
+            item.classList.remove("active");
+        }
+    });
+}
+
+// 渲染历史会话列表
+async function renderSessionList() {
+    const container = document.getElementById("session-list");
+    if (!container) return;
+
+    let sessions = [];
     try {
         const data = await apiGet("/sessions");
-        // 只更新列表区（保留菜单项），简单起见这里不渲染复杂 UI
-        console.log("会话数：", data.sessions.length);
+        sessions = data.sessions || [];
     } catch (e) {
-        console.error("加载会话失败：", e);
+        console.error("加载会话列表失败：", e);
+        return;
     }
+
+    container.innerHTML = "";
+    if (sessions.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "session-empty";
+        empty.textContent = "暂无历史对话";
+        container.appendChild(empty);
+        return;
+    }
+
+    sessions.forEach(function (s) {
+        const item = document.createElement("div");
+        item.className = "session-item";
+        item.dataset.id = s.id;
+
+        const title = document.createElement("span");
+        title.className = "session-title";
+        title.textContent = s.title || `对话 ${s.id}`;
+        title.title = s.title || "";   // 悬停看完整标题
+
+        const del = document.createElement("button");
+        del.className = "session-delete";
+        del.textContent = "✕";
+        del.title = "删除会话";
+        del.addEventListener("click", function (e) {
+            e.stopPropagation();       // 不触发行点击
+            deleteSession(s.id);
+        });
+
+        item.appendChild(title);
+        item.appendChild(del);
+        item.addEventListener("click", function () {
+            switchSession(s.id);
+        });
+
+        container.appendChild(item);
+    });
+
+    highlightSession(currentSessionId);
+}
+
+// 切到某个历史会话：加载消息并渲染
+async function switchSession(sessionId) {
+    currentSessionId = sessionId;
+    highlightSession(sessionId);
+
+    chatMessages.innerHTML = "";
+    welcomeMessage.style.display = "none";
+
+    try {
+        const data = await apiGet(`/sessions/${sessionId}/messages`);
+        const messages = data.messages || [];
+        messages.forEach(function (m) {
+            if (m.role === "user" || m.role === "assistant") {
+                addMessage(m.role, m.content, false);
+            }
+        });
+        // 渲染完统一滚到底
+        if (chatMessages.lastElementChild) {
+            chatMessages.lastElementChild.scrollIntoView({ block: "end" });
+        }
+    } catch (e) {
+        console.error("加载会话消息失败：", e);
+    }
+}
+
+// 删除会话：如果删的是当前会话，重置界面
+async function deleteSession(sessionId) {
+    try {
+        await apiDelete(`/sessions/${sessionId}`);
+        if (currentSessionId === sessionId) {
+            newChat();
+        }
+        await renderSessionList();
+    } catch (e) {
+        console.error("删除会话失败：", e);
+        alert("删除失败：" + e.message);
+    }
+}
+
+// 加载历史会话列表（页面初始化时调用）
+async function loadSessions() {
+    await renderSessionList();
 }
 
 // 事件绑定
@@ -176,3 +278,6 @@ questionInput.addEventListener("keydown", function (event) {
         sendMessage();
     }
 });
+
+// 页面加载时拉一次历史会话列表
+loadSessions();

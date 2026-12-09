@@ -60,6 +60,69 @@ body {
     background: #2563eb;
 }
 
+/* 历史会话列表 */
+.session-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-bottom: 20px;
+    max-height: 40vh;
+    overflow-y: auto;
+}
+
+.session-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 12px;
+    border-radius: 8px;
+    color: #cbd5e1;
+    font-size: 13px;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+}
+
+.session-item:hover {
+    background: #344256;
+}
+
+.session-item.active {
+    background: #344256;
+    color: white;
+}
+
+.session-item .session-title {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.session-item .session-delete {
+    display: none;
+    margin-left: 8px;
+    color: #94a3b8;
+    font-size: 14px;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    padding: 0 4px;
+}
+
+.session-item:hover .session-delete {
+    display: inline;
+}
+
+.session-item .session-delete:hover {
+    color: #f87171;
+}
+
+.session-empty {
+    padding: 8px 12px;
+    color: #64748b;
+    font-size: 12px;
+}
+
 /* 侧边栏菜单 */
 .sidebar-menu {
     display: flex;
