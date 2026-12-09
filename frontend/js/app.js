@@ -47,11 +47,17 @@ function renderSources(container, sources) {
     sourceTitle.textContent = "📚 参考知识片段";
     sourcesDiv.appendChild(sourceTitle);
 
+    const MAX_PREVIEW = 160;   // 每条片段最多显示的字数
     sources.forEach(function (source, index) {
         const sourceItem = document.createElement("div");
         sourceItem.className = "source-item";
+        // 压缩空白（老数据切片里可能有大量网页噪音换行）+ 截断
+        let text = (source.content || "")
+            .replace(/\s+/g, " ")
+            .trim();
+        if (text.length > MAX_PREVIEW) text = text.slice(0, MAX_PREVIEW) + "…";
         sourceItem.textContent =
-            `片段 ${index + 1}（相似度：${Number(source.score).toFixed(4)}）：${source.content}`;
+            `片段 ${index + 1}（相似度：${Number(source.score).toFixed(4)}）：${text}`;
         sourcesDiv.appendChild(sourceItem);
     });
     container.appendChild(sourcesDiv);

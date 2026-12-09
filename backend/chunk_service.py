@@ -1,8 +1,28 @@
 import json
+import re
 
 from backend.database import get_connection
 from backend.chunking import split_text
 from backend.embedding import BATCH_SIZE, get_embeddings
+
+
+def clean_text(text: str) -> str:
+    """清洗网页抓来的正文：去掉连续空行和行内多余空白。
+
+    网页布局会产生大量「\\n \\n\\n」式的噪音换行（实测一个 300 字的
+    chunk 里最多有 62 个空行），不清洗会导致：
+    1. 前端引用片段显示成大片空白
+    2. 切片把 token 浪费在空白上，检索质量下降
+    """
+    if not text:
+        return ""
+    # 统一换行符 -> 去掉每行首尾空白 -> 丢掉纯空白行 -> 压缩连续空行
+    lines = [line.strip() for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
+    lines = [line for line in lines if line]
+    cleaned = "\n".join(lines)
+    # 行内连续空格压成一个
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+    return cleaned.strip()
 
 
 def save_document_chunks(document_id: int, text: str):
@@ -12,7 +32,7 @@ def save_document_chunks(document_id: int, text: str):
     改成按 BATCH_SIZE 分批后，同样 38 段只需几秒。
     """
 
-    chunks = split_text(text)
+    chunks = split_text(clean_text(text))
 
     conn = get_connection()
     cursor = conn.cursor()
