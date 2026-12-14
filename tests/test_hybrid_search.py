@@ -30,3 +30,31 @@ def test_rrf_combines_two_rankings():
 def test_rerank_is_identity_by_default():
     data = [{"chunk_id": 1, "content": "x"}]
     assert hybrid_search.rerank(data, "q") == data
+
+
+def test_keyword_search_returns_chunk_id(test_db):
+    """回归：keyword_search 的字段名必须和 vector_search 一致（都是 chunk_id）。
+
+    曾经 keyword_search 返回的是 `id`，导致 _rrf_fuse 里 r["chunk_id"] 报 KeyError。
+    """
+    from backend.database import get_connection
+    conn = get_connection()
+    try:
+        conn.execute(
+            "INSERT INTO chunks (document_id, chunk_index, content) VALUES (1, 0, 'RAG 检索增强生成')"
+        )
+        conn.execute(
+            "INSERT INTO chunks (document_id, chunk_index, content) VALUES (1, 1, '完全无关的内容')"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    results = hybrid_search.keyword_search("RAG", top_k=5)
+
+    assert results, "应该至少命中一条"
+    # 关键断言：每条结果都有 chunk_id 字段，且能用于 RRF 融合
+    for r in results:
+        assert "chunk_id" in r
+    # 能直接喂给 _rrf_fuse 而不报 KeyError
+    hybrid_search._rrf_fuse(results, [], top_k=3)

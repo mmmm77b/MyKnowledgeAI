@@ -1,5 +1,6 @@
 # 导入FastAPI核心组件、文件上传、异常类
 import json
+import queue
 import threading
 
 from fastapi import FastAPI, UploadFile, File, HTTPException, BackgroundTasks
@@ -407,15 +408,14 @@ def _generate_title(session_id, question, answer):
 
 @app.post("/chat/stream")
 def chat_stream(request: ChatRequest):
-    """流式问答（SSE），支持多轮对话。
+    """流式问答（SSE），支持多轮对话 + 前端断开后继续后台生成。
+
+    关键设计：生成在独立后台线程里跑，结果先进队列，前端只是「订阅」队列。
+    好处：前端断开（新建对话/切换会话/关闭页面）时，后台线程继续把答案
+    生成完并存进 messages —— 用户切回该会话能看到完整答案，而不是丢一半。
 
     先推引用来源，再逐字推回答。前端要用 fetch + ReadableStream 读，
     不能用 EventSource —— 它只支持 GET，而我们需要 POST 传 JSON。
-
-    多轮：传 session_id 会带最近几轮历史进 prompt，并在结束时把本轮
-    问答写入 messages（崩溃也不影响，消息在回答完成后才落库）。
-    第一轮问答完成后，后台线程用 AI 总结一个短标题替换「首问截断」。
-    不传 session_id 则单轮，不落库。
     """
     if not request.question.strip():
         raise HTTPException(status_code=400, detail="问题不能为空")
@@ -429,7 +429,11 @@ def chat_stream(request: ChatRequest):
     if session_id:
         session_store.add_message(session_id, "user", request.question)
 
-    def event_stream():
+    event_queue = queue.Queue()
+    _END = object()  # 结束哨兵，区别于事件 dict
+
+    def _generate():
+        """后台线程：生成事件入队，完成后存库。不依赖前端的连接。"""
         full_answer = []
         try:
             for event in answer_question_stream(
@@ -440,23 +444,33 @@ def chat_stream(request: ChatRequest):
             ):
                 if event.get("type") == "token":
                     full_answer.append(event.get("text", ""))
-                yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
-            if session_id:
+                event_queue.put(event)
+        except Exception as exc:
+            event_queue.put({
+                "type": "error",
+                "message": f"{type(exc).__name__}: {exc}",
+            })
+        finally:
+            # 无论前端是否断开、生成是否出错，都把已生成的答案存库
+            if session_id and full_answer:
                 answer_text = "".join(full_answer)
                 session_store.add_message(session_id, "assistant", answer_text)
-                # 第一轮：后台生成标题，不阻塞流结束
                 if is_first_turn:
                     threading.Thread(
                         target=_generate_title,
                         args=(session_id, request.question, answer_text),
                         daemon=True,
                     ).start()
-        except Exception as exc:
-            payload = {
-                "type": "error",
-                "message": f"{type(exc).__name__}: {exc}",
-            }
-            yield f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+            event_queue.put(_END)
+
+    threading.Thread(target=_generate, daemon=True).start()
+
+    def event_stream():
+        while True:
+            event = event_queue.get()
+            if event is _END:
+                break
+            yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
 
     return StreamingResponse(
         event_stream(),

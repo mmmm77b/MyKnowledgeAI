@@ -72,7 +72,13 @@ def keyword_search(query, top_k=5):
             idf = math.log((n_docs - df.get(qt, 0) + 0.5) / (df.get(qt, 0) + 0.5) + 1.0)
             score += (1 + math.log(1 + tf)) * idf
         if score > 0:
-            scored.append({**ch, "score": score, "content": ch["content"]})
+            scored.append({
+                "chunk_id": ch["id"],
+                "document_id": ch["document_id"],
+                "chunk_index": ch["chunk_index"],
+                "content": ch["content"],
+                "score": score,
+            })
 
     scored.sort(key=lambda x: x["score"], reverse=True)
     return scored[:top_k]
