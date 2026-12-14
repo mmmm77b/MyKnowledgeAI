@@ -106,7 +106,9 @@ async function sendMessage() {
             const created = await apiPost("/sessions", { title: question.slice(0, 40) });
             currentSessionId = created.id;
             setStoredSessionId(created.id);   // 持久化，刷新后续上
-            renderSessionList();   // 新会话立即出现在侧边栏
+            renderSessionList();   // 先显示占位标题（首问截断）
+            // 后端会后台用 AI 总结标题（约 2 秒），之后再刷一次拿到新标题
+            setTimeout(() => renderSessionList(), 2500);
         }
 
         const response = await fetch(CHAT_STREAM_URL, {

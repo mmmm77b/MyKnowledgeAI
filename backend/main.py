@@ -1,5 +1,6 @@
 # 导入FastAPI核心组件、文件上传、异常类
 import json
+import threading
 
 from fastapi import FastAPI, UploadFile, File, HTTPException, BackgroundTasks
 from fastapi.responses import StreamingResponse
@@ -383,6 +384,27 @@ def chat(request: ChatRequest):
     return result
 
 
+def _generate_title(session_id, question, answer):
+    """后台线程：用 AI 把第一轮问答总结成短标题（≤15 字）。
+
+    失败静默——标题生成是锦上添花，不能因为模型出错影响主流程。
+    """
+    try:
+        from backend.llm import chat_with_llm
+        prompt = (
+            "用不超过 15 个字概括这段对话的主题。"
+            "只输出标题本身，不要引号、不要标点、不要任何解释。\n\n"
+            f"用户：{question[:100]}\n助手：{answer[:200]}"
+        )
+        title = chat_with_llm(prompt).strip()
+        title = title.strip('"\'“”‘’《》').strip()
+        if title:
+            session_store.update_title(session_id, title[:30])
+            log.info("会话 %s 标题已生成：%s", session_id, title)
+    except Exception as exc:
+        log.warning("会话 %s 标题生成失败：%s", session_id, exc)
+
+
 @app.post("/chat/stream")
 def chat_stream(request: ChatRequest):
     """流式问答（SSE），支持多轮对话。
@@ -392,6 +414,7 @@ def chat_stream(request: ChatRequest):
 
     多轮：传 session_id 会带最近几轮历史进 prompt，并在结束时把本轮
     问答写入 messages（崩溃也不影响，消息在回答完成后才落库）。
+    第一轮问答完成后，后台线程用 AI 总结一个短标题替换「首问截断」。
     不传 session_id 则单轮，不落库。
     """
     if not request.question.strip():
@@ -401,6 +424,8 @@ def chat_stream(request: ChatRequest):
 
     session_id = request.session_id
     history = session_store.get_history(session_id) if session_id else []
+    # 第一轮 = 历史里还没有 assistant 消息，此时需要生成标题
+    is_first_turn = not any(m["role"] == "assistant" for m in history)
     if session_id:
         session_store.add_message(session_id, "user", request.question)
 
@@ -417,7 +442,15 @@ def chat_stream(request: ChatRequest):
                     full_answer.append(event.get("text", ""))
                 yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
             if session_id:
-                session_store.add_message(session_id, "assistant", "".join(full_answer))
+                answer_text = "".join(full_answer)
+                session_store.add_message(session_id, "assistant", answer_text)
+                # 第一轮：后台生成标题，不阻塞流结束
+                if is_first_turn:
+                    threading.Thread(
+                        target=_generate_title,
+                        args=(session_id, request.question, answer_text),
+                        daemon=True,
+                    ).start()
         except Exception as exc:
             payload = {
                 "type": "error",

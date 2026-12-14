@@ -78,6 +78,18 @@ def list_sessions():
     return [dict(row) for row in rows]
 
 
+def update_title(session_id, title):
+    """更新会话标题（AI 总结的短标题）。失败静默，不影响主流程。"""
+    conn = get_connection()
+    try:
+        conn.execute(
+            "UPDATE sessions SET title = ? WHERE id = ?", (title, session_id)
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def delete_session(session_id):
     conn = get_connection()
     try:
