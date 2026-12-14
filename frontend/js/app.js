@@ -3,8 +3,25 @@
 
 const CHAT_STREAM_URL = API_BASE + "/chat/stream";
 
-// 当前会话 id（null = 还没开始，第一次提问会自动创建）
-let currentSessionId = null;
+// 会话 id 持久化：刷新页面后能续上同一段对话，而不是新建一堆单轮会话
+function getStoredSessionId() {
+    try {
+        const v = localStorage.getItem("mkai_session_id");
+        return v ? Number(v) : null;
+    } catch (e) { return null; }
+}
+function setStoredSessionId(id) {
+    try {
+        if (id === null || id === undefined) {
+            localStorage.removeItem("mkai_session_id");
+        } else {
+            localStorage.setItem("mkai_session_id", String(id));
+        }
+    } catch (e) { /* 隐私模式等场景忽略 */ }
+}
+
+// 当前会话 id（从 localStorage 恢复；null = 还没开始）
+let currentSessionId = getStoredSessionId();
 
 // 获取网页元素
 const questionInput = document.getElementById("question-input");
@@ -88,6 +105,7 @@ async function sendMessage() {
         if (currentSessionId === null) {
             const created = await apiPost("/sessions", { title: question.slice(0, 40) });
             currentSessionId = created.id;
+            setStoredSessionId(created.id);   // 持久化，刷新后续上
             renderSessionList();   // 新会话立即出现在侧边栏
         }
 
@@ -159,6 +177,7 @@ async function sendMessage() {
 // 新建对话：清空当前会话、聊天区，取消所有高亮
 function newChat() {
     currentSessionId = null;
+    setStoredSessionId(null);   // 清掉持久化，下次提问才建新会话
     chatMessages.innerHTML = "";
     welcomeMessage.style.display = "";
     highlightSession(null);
@@ -233,6 +252,7 @@ async function renderSessionList() {
 // 切到某个历史会话：加载消息并渲染
 async function switchSession(sessionId) {
     currentSessionId = sessionId;
+    setStoredSessionId(sessionId);   // 持久化，刷新后回到这个会话
     highlightSession(sessionId);
 
     chatMessages.innerHTML = "";
@@ -260,7 +280,7 @@ async function deleteSession(sessionId) {
     try {
         await apiDelete(`/sessions/${sessionId}`);
         if (currentSessionId === sessionId) {
-            newChat();
+            newChat();   // 内部会清掉持久化
         }
         await renderSessionList();
     } catch (e) {
@@ -272,6 +292,10 @@ async function deleteSession(sessionId) {
 // 加载历史会话列表（页面初始化时调用）
 async function loadSessions() {
     await renderSessionList();
+    // 刷新后自动续上上次的会话：有持久化 id 就恢复它的消息
+    if (currentSessionId !== null) {
+        await switchSession(currentSessionId);
+    }
 }
 
 // 事件绑定
