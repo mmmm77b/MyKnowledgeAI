@@ -23,6 +23,9 @@ function setStoredSessionId(id) {
 // 当前会话 id（从 localStorage 恢复；null = 还没开始）
 let currentSessionId = getStoredSessionId();
 
+// 当前正在进行的流式请求（用于生成中切换会话/新建对话时中断旧请求）
+let activeController = null;
+
 // 获取网页元素
 const questionInput = document.getElementById("question-input");
 const sendBtn = document.getElementById("send-btn");
@@ -85,6 +88,13 @@ async function sendMessage() {
     const question = questionInput.value.trim();
     if (!question) { alert("请输入问题！"); return; }
 
+    // 中断上一个仍在进行的请求（快速连发 / 上一轮没结束就发新的）
+    if (activeController) {
+        activeController.abort();
+    }
+    const controller = new AbortController();
+    activeController = controller;
+
     welcomeMessage.style.display = "none";
     addMessage("user", question);
     questionInput.value = "";
@@ -118,7 +128,8 @@ async function sendMessage() {
                 question: question,
                 top_k: 3,
                 session_id: currentSessionId,   // 多轮：带上会话 id
-            })
+            }),
+            signal: controller.signal,   // 允许中断
         });
 
         if (!response.ok || !response.body) {
@@ -164,20 +175,36 @@ async function sendMessage() {
 
         if (!text) contentEl.textContent = "（没有生成内容）";
     } catch (error) {
+        // 用户主动中断（新建对话/切换会话/连发）：静默返回，不显示错误
+        if (error.name === "AbortError") {
+            return;
+        }
         contentEl.textContent =
             (text ? text + "\n\n" : "") +
             "请求失败：" + error.message +
             "\n请检查 FastAPI 服务是否正常运行。";
         console.error("聊天请求错误：", error);
     } finally {
-        sendBtn.disabled = false;
-        sendBtn.textContent = "发送";
-        questionInput.focus();
+        // 只有自己还是活跃请求时才恢复按钮（否则会把新请求的按钮误改）
+        if (activeController === controller) {
+            activeController = null;
+            sendBtn.disabled = false;
+            sendBtn.textContent = "发送";
+            questionInput.focus();
+        }
     }
 }
 
 // 新建对话：清空当前会话、聊天区，取消所有高亮
 function newChat() {
+    // 中断正在进行的生成，避免它的结果污染新对话界面
+    if (activeController) {
+        activeController.abort();
+        activeController = null;
+    }
+    sendBtn.disabled = false;
+    sendBtn.textContent = "发送";
+
     currentSessionId = null;
     setStoredSessionId(null);   // 清掉持久化，下次提问才建新会话
     chatMessages.innerHTML = "";
@@ -253,6 +280,14 @@ async function renderSessionList() {
 
 // 切到某个历史会话：加载消息并渲染
 async function switchSession(sessionId) {
+    // 中断正在进行的生成，避免污染要切到的会话界面
+    if (activeController) {
+        activeController.abort();
+        activeController = null;
+    }
+    sendBtn.disabled = false;
+    sendBtn.textContent = "发送";
+
     currentSessionId = sessionId;
     setStoredSessionId(sessionId);   // 持久化，刷新后回到这个会话
     highlightSession(sessionId);
