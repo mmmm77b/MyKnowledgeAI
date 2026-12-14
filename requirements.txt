@@ -1,5 +1,6 @@
-fastapi
+﻿fastapi
 uvicorn[standard]
 python-multipart
 requests
 pytest
+sqlite-vec

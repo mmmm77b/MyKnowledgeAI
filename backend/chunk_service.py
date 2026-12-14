@@ -1,9 +1,15 @@
 import json
 import re
 
-from backend.database import get_connection
+from backend.database import get_connection, vec_available
 from backend.chunking import split_text
 from backend.embedding import BATCH_SIZE, get_embeddings
+
+
+def _serialize_vector(vector):
+    """把 Python 列表编成 sqlite-vec 要的 float32 二进制。"""
+    import sqlite_vec
+    return sqlite_vec.serialize_float32(list(vector))
 
 
 def clean_text(text: str) -> str:
@@ -36,9 +42,17 @@ def save_document_chunks(document_id: int, text: str):
 
     conn = get_connection()
     cursor = conn.cursor()
+    use_vec = bool(vec_available())
 
     try:
         # 删除该文档以前的知识片段
+        # 先删 chunk_vec（用 chunk_id 关联），再删 chunks
+        if use_vec:
+            cursor.execute(
+                "DELETE FROM chunk_vec WHERE chunk_id IN "
+                "(SELECT id FROM chunks WHERE document_id = ?)",
+                (document_id,)
+            )
         cursor.execute(
             "DELETE FROM chunks WHERE document_id = ?",
             (document_id,)
@@ -57,6 +71,12 @@ def save_document_chunks(document_id: int, text: str):
                     """,
                     (document_id, start + offset, chunk, json.dumps(vector))
                 )
+                chunk_id = cursor.lastrowid
+                if use_vec:
+                    cursor.execute(
+                        "INSERT INTO chunk_vec (chunk_id, embedding) VALUES (?, ?)",
+                        (chunk_id, _serialize_vector(vector)),
+                    )
 
         conn.commit()
         return len(chunks)

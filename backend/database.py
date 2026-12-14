@@ -10,12 +10,55 @@ DATA_DIR = BASE_DIR / "data"
 DATA_DIR.mkdir(exist_ok=True)
 # sqlite数据库文件完整路径
 DB_PATH = DATA_DIR / "knowledge.db"
+
+# bge-m3 的向量维度（chunk_vec 虚表按这个建）
+VECTOR_DIMENSION = 1024
+
+# sqlite-vec 扩展是否可用（不可用时检索退回全表扫描）
+_vec_available = None
+
+
+def _load_vec(conn):
+    """给连接加载 sqlite-vec 扩展（vec0 虚表 / 向量函数要用）。
+
+    返回 True/False。没装 sqlite-vec 时静默返回 False —— 主流程不受影响。
+    """
+    global _vec_available
+    try:
+        import sqlite_vec
+        conn.enable_load_extension(True)
+        sqlite_vec.load(conn)
+        conn.enable_load_extension(False)
+        _vec_available = True
+        return True
+    except Exception:
+        try:
+            conn.enable_load_extension(False)
+        except Exception:
+            pass
+        _vec_available = False
+        return False
+
+
+def vec_available():
+    """sqlite-vec 是否可用。还没探测过就现在探一次。"""
+    global _vec_available
+    if _vec_available is None:
+        conn = sqlite3.connect(DB_PATH)
+        try:
+            _load_vec(conn)
+        finally:
+            conn.close()
+    return bool(_vec_available)
+
+
 def get_connection():
     """获取数据库连接
     row_factory=sqlite3.Row：支持通过字段名读取数据，类似字典
     """
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
+    _load_vec(conn)
     return conn
 def init_db():
     """初始化数据库"""
@@ -141,6 +184,19 @@ def init_db():
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id)"
         )
+
+        # 向量索引虚表（sqlite-vec）：chunk_id 对应 chunks.id，cosine 距离
+        # 没装 sqlite-vec 就跳过（检索会退回全表扫描）
+        if _vec_available:
+            try:
+                conn.execute(f"""
+                    CREATE VIRTUAL TABLE IF NOT EXISTS chunk_vec USING vec0(
+                        chunk_id integer primary key,
+                        embedding float[{VECTOR_DIMENSION}] distance_metric=cosine
+                    )
+                """)
+            except Exception as exc:
+                print("创建 chunk_vec 失败：", exc)
 
 
 def _ensure_column(conn, table, column, ddl):

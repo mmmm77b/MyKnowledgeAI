@@ -276,7 +276,7 @@ curl -X PUT http://127.0.0.1:8000/scheduler \
 | 限制 | 说明 |
 |---|---|
 | CSDN 文章页有验证码 | 已用「手动粘贴」兜底；配 `JINA_API_KEY` 可再自动一层 |
-| 检索是全表扫描 | chunk 到 1 万条以上才会明显变慢，届时再上索引 |
+| 向量索引 | sqlite-vec（`chunk_vec` 虚表，cosine KNN）；没装扩展自动回退全表扫描 |
 | 调度是单进程 | 用 `--workers 2` 会重复抓取，目前只支持单进程 |
 | 只支持 .txt 上传 | PDF / docx 未支持 |
 | 无多轮对话 | 每次提问独立，不带上下文 |
@@ -298,7 +298,7 @@ curl -X PUT http://127.0.0.1:8000/scheduler \
 | ✅ | 混合检索 | 已上线：BM25 + 向量 RRF 融合 | 关键词 + 向量双路召回 |
 | ✅ | ReAct Agent | 已上线：`backend/agent.py`（3 个工具） | 模型能调 search_kb / fetch_url / summarize |
 | ✅ | 重排（rerank） | 已上线：qwen3:8b listwise 重排（`MKAI_RERANK=0` 可关） | 混合检索的第二步，排序更准 |
-| **P1** | sqlite-vec 向量索引 | 现在还是全表扫描，chunk 上万后会慢 | 万级 chunk 查询 < 200ms |
+| ✅ | sqlite-vec 向量索引 | 已上线：`chunk_vec` 虚表 + KNN | 万级 chunk 查询 < 200ms |
 | P2 | 定时任务多进程保护 | 上多 worker 会重复抓 | 文件锁，多 worker 下只跑一份 |
 | P2 | 数据导出 / 备份 | 本地数据要能带走 | 一键导出 JSON / Markdown |
 | P3 | 视频源（yt-dlp 字幕） | 视频内容也能进库 | YouTube 字幕 → 时间戳笔记 |
