@@ -23,6 +23,14 @@ function setStoredSessionId(id) {
 // 当前会话 id（从 localStorage 恢复；null = 还没开始）
 let currentSessionId = getStoredSessionId();
 
+// 最近一次提问（用于「重问上次问题」）
+function getLastQuestion() {
+    try { return localStorage.getItem("mkai_last_question"); } catch (e) { return null; }
+}
+function setLastQuestion(q) {
+    try { localStorage.setItem("mkai_last_question", q); } catch (e) { /* 忽略 */ }
+}
+
 // 当前正在进行的流式请求（用于生成中切换会话/新建对话时中断旧请求）
 let activeController = null;
 
@@ -87,6 +95,8 @@ function renderSources(container, sources) {
 async function sendMessage() {
     const question = questionInput.value.trim();
     if (!question) { alert("请输入问题！"); return; }
+
+    setLastQuestion(question);   // 记录，供「重问上次问题」使用
 
     // 中断上一个仍在进行的请求（快速连发 / 上一轮没结束就发新的）
     if (activeController) {
@@ -210,7 +220,32 @@ function newChat() {
     chatMessages.innerHTML = "";
     welcomeMessage.style.display = "";
     highlightSession(null);
+    showReask();   // 有上次问题就显示「重问」按钮
     questionInput.focus();
+}
+
+// 根据「上次问题」显示或隐藏重问区域
+function showReask() {
+    const area = document.getElementById("reask-area");
+    const q = getLastQuestion();
+    if (area && q) {
+        document.getElementById("reask-question").textContent = q;
+        area.style.display = "";
+    } else if (area) {
+        area.style.display = "none";
+    }
+}
+
+// 重新提问上次的问题
+function reask(direct) {
+    const q = getLastQuestion();
+    if (!q) return;
+    questionInput.value = q;
+    if (direct) {
+        sendMessage();          // 直接重问（填入 + 立即发送）
+    } else {
+        questionInput.focus();  // 只填入，让用户确认/编辑
+    }
 }
 
 // 高亮指定会话（null 表示无选中）
@@ -338,6 +373,11 @@ async function loadSessions() {
 // 事件绑定
 sendBtn.addEventListener("click", sendMessage);
 if (newChatBtn) newChatBtn.addEventListener("click", newChat);
+
+const reaskFillBtn = document.getElementById("reask-fill-btn");
+const reaskSendBtn = document.getElementById("reask-send-btn");
+if (reaskFillBtn) reaskFillBtn.addEventListener("click", () => reask(false));
+if (reaskSendBtn) reaskSendBtn.addEventListener("click", () => reask(true));
 
 questionInput.addEventListener("keydown", function (event) {
     if (event.key === "Enter" && !event.shiftKey) {

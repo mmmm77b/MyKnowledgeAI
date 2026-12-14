@@ -7,7 +7,7 @@
     <title>MyKnowledgeAI - 个人 AI 知识中枢</title>
 
     <!-- 引入 CSS 样式（?v= 版本号：改样式后改这里，强制浏览器拉新文件） -->
-    <link rel="stylesheet" href="css/style.css?v=6">
+    <link rel="stylesheet" href="css/style.css?v=7">
 </head>
 
 <body>
@@ -77,6 +77,15 @@
                     你的个人 AI 知识中枢。
                     有什么知识问题想要探索？
                 </p>
+
+                <!-- 重问上次问题（有历史提问时才显示） -->
+                <div class="reask-area" id="reask-area" style="display:none;">
+                    <div class="reask-question" id="reask-question"></div>
+                    <div class="reask-buttons">
+                        <button class="reask-btn" id="reask-fill-btn">↻ 填入输入框</button>
+                        <button class="reask-btn reask-btn-primary" id="reask-send-btn">▶ 直接重问</button>
+                    </div>
+                </div>
             </div>
 
             <div id="chat-messages" class="chat-messages">
@@ -113,8 +122,8 @@
 </div>
 
 <!-- 引入 JavaScript：api.js 提供公共 API_BASE 和请求封装，必须在 app.js 之前 -->
-<script src="js/api.js?v=6"></script>
-<script src="js/app.js?v=6"></script>
+<script src="js/api.js?v=7"></script>
+<script src="js/app.js?v=7"></script>
 
 </body>
 

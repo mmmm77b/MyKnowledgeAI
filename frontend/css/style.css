@@ -123,6 +123,52 @@ body {
     font-size: 12px;
 }
 
+/* 重问上次问题 */
+.reask-area {
+    margin-top: 20px;
+    padding: 16px;
+    background: #1e293b;
+    border-radius: 10px;
+    text-align: left;
+}
+
+.reask-question {
+    color: #cbd5e1;
+    font-size: 14px;
+    margin-bottom: 12px;
+    line-height: 1.5;
+    word-break: break-word;
+}
+
+.reask-buttons {
+    display: flex;
+    gap: 10px;
+}
+
+.reask-btn {
+    padding: 8px 16px;
+    border-radius: 8px;
+    border: 1px solid #475569;
+    background: transparent;
+    color: #cbd5e1;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.reask-btn:hover {
+    background: #344256;
+}
+
+.reask-btn-primary {
+    background: #3b82f6;
+    border-color: #3b82f6;
+    color: white;
+}
+
+.reask-btn-primary:hover {
+    background: #2563eb;
+}
+
 /* 侧边栏菜单 */
 .sidebar-menu {
     display: flex;
