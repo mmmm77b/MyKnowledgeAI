@@ -1,4 +1,4 @@
-// AI 技术热点页：列表 / 抓取 / 收录
+﻿// AI 技术热点页：列表 / 抓取 / 收录
 const API = "http://127.0.0.1:8000";
 
 const listEl = document.getElementById("list");
@@ -76,7 +76,7 @@ function renderCard(hotspot, index) {
         btn.textContent = "收录到知识库";
         btn.style.cssText =
             "margin-left:auto;font-size:12px;padding:5px 12px;border-radius:6px;" +
-            "border:1px solid #2563eb;background:#fff;color:#2563eb;cursor:pointer";
+            "border:1px solid #1f2328;background:#fff;color:#1f2328;cursor:pointer";
         btn.addEventListener("click", function () {
             ingest(item.id, btn, body);
         });
@@ -288,7 +288,7 @@ function renderPasteBox(container, itemId, reason, button) {
     textarea.placeholder = "把文章正文粘贴到这里（至少 80 字）";
     textarea.style.cssText =
         "width:100%;font-family:inherit;font-size:13px;line-height:1.7;" +
-        "border:1px solid #dbe1e8;border-radius:8px;padding:10px;margin-bottom:10px;";
+        "border:1px solid #d0d7de;border-radius:8px;padding:10px;margin-bottom:10px;";
     box.appendChild(textarea);
 
     const row = document.createElement("div");
@@ -298,7 +298,7 @@ function renderPasteBox(container, itemId, reason, button) {
     submit.textContent = "提交并收录";
     submit.style.cssText =
         "font-size:13px;padding:7px 16px;border-radius:8px;" +
-        "border:1px solid #2563eb;background:#2563eb;color:#fff;cursor:pointer;";
+        "border:1px solid #1f2328;background:#1f2328;color:#fff;cursor:pointer;";
 
     const msg = document.createElement("span");
     msg.style.cssText = "font-size:12px;color:#64748b;";

@@ -1,4 +1,4 @@
-/* 全局基础样式 */
+﻿/* 全局基础样式 */
 * {
     margin: 0;
     padding: 0;
@@ -7,8 +7,8 @@
 
 body {
     font-family: "Microsoft YaHei", Arial, sans-serif;
-    background: #f5f6fa;
-    color: #333;
+    background: #f6f8fa;
+    color: #1f2328;
 }
 
 /* 整体布局 */
@@ -23,11 +23,12 @@ body {
 .sidebar {
     width: 250px;
     min-width: 250px;
-    background: #202938;
-    color: white;
+    background: #ffffff;
+    color: #1f2328;
     display: flex;
     flex-direction: column;
     padding: 25px 18px;
+    border-right: 1px solid #e5e7eb;
 }
 
 .logo {
@@ -37,27 +38,28 @@ body {
 .logo h2 {
     font-size: 21px;
     margin-bottom: 8px;
+    color: #1f2328;
 }
 
 .logo p {
     font-size: 12px;
-    color: #aab4c3;
+    color: #8b949e;
 }
 
 .new-chat-btn {
     width: 100%;
     padding: 12px;
-    background: #3b82f6;
+    background: #1f2328;
     color: white;
     border: none;
-    border-radius: 8px;
+    border-radius: 10px;
     font-size: 14px;
     cursor: pointer;
     margin-bottom: 25px;
 }
 
 .new-chat-btn:hover {
-    background: #2563eb;
+    background: #32383f;
 }
 
 /* 历史会话列表 */
@@ -76,7 +78,7 @@ body {
     justify-content: space-between;
     padding: 13px 12px;
     border-radius: 8px;
-    color: #cbd5e1;
+    color: #1f2328;
     font-size: 14px;
     cursor: pointer;
     white-space: nowrap;
@@ -84,12 +86,12 @@ body {
 }
 
 .session-item:hover {
-    background: #344256;
+    background: #f3f4f6;
 }
 
 .session-item.active {
-    background: #344256;
-    color: white;
+    background: #eef0f3;
+    color: #1f2328;
 }
 
 .session-item .session-title {
@@ -101,7 +103,7 @@ body {
 .session-item .session-delete {
     display: none;
     margin-left: 8px;
-    color: #94a3b8;
+    color: #9ca3af;
     font-size: 14px;
     border: none;
     background: transparent;
@@ -114,12 +116,12 @@ body {
 }
 
 .session-item .session-delete:hover {
-    color: #f87171;
+    color: #cf222e;
 }
 
 .session-empty {
     padding: 8px 12px;
-    color: #64748b;
+    color: #8b949e;
     font-size: 12px;
 }
 
@@ -133,24 +135,24 @@ body {
 .menu-item {
     padding: 13px;
     border-radius: 8px;
-    color: #cbd5e1;
+    color: #1f2328;
     font-size: 14px;
     cursor: pointer;
 }
 
 .menu-item:hover {
-    background: #344256;
+    background: #f3f4f6;
 }
 
 .menu-item.active {
-    background: #344256;
-    color: white;
+    background: #eef0f3;
+    color: #1f2328;
 }
 
 .sidebar-footer {
     margin-top: auto;
     font-size: 12px;
-    color: #94a3b8;
+    color: #9ca3af;
     text-align: center;
     padding-top: 20px;
 }
@@ -161,15 +163,15 @@ body {
     display: flex;
     flex-direction: column;
     min-width: 0;
-    background: #f8fafc;
+    background: #ffffff;
 }
 
 /* 顶部导航 */
 .top-header {
     height: 65px;
     min-height: 65px;
-    background: white;
-    border-bottom: 1px solid #e5e7eb;
+    background: #ffffff;
+    border-bottom: 1px solid #eef0f3;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -182,8 +184,8 @@ body {
 
 .top-header span {
     font-size: 12px;
-    color: #2563eb;
-    background: #eff6ff;
+    color: #656d76;
+    background: #f3f4f6;
     padding: 7px 12px;
     border-radius: 20px;
 }
@@ -206,7 +208,7 @@ body {
 }
 
 .welcome-message p {
-    color: #64748b;
+    color: #656d76;
     font-size: 14px;
 }
 
@@ -217,9 +219,9 @@ body {
 
 /* 底部输入区域 */
 .input-area {
-    padding: 20px 30px;
-    background: white;
-    border-top: 1px solid #e5e7eb;
+    padding: 16px 30px 22px;
+    background: #ffffff;
+    border-top: 1px solid #eef0f3;
 }
 
 .input-wrapper {
@@ -229,8 +231,8 @@ body {
     align-items: flex-end;
     gap: 12px;
     padding: 12px;
-    border: 1px solid #dbe1e8;
-    border-radius: 12px;
+    border: 1px solid #d0d7de;
+    border-radius: 16px;
     background: #fff;
 }
 
@@ -248,22 +250,22 @@ body {
 
 .input-wrapper button {
     border: none;
-    background: #2563eb;
+    background: #1f2328;
     color: white;
     padding: 11px 22px;
-    border-radius: 8px;
+    border-radius: 10px;
     cursor: pointer;
     font-size: 14px;
 }
 
 .input-wrapper button:hover {
-    background: #1d4ed8;
+    background: #32383f;
 }
 
 .input-tip {
     max-width: 850px;
     margin: 10px auto 0;
-    color: #94a3b8;
+    color: #8b949e;
     font-size: 11px;
     text-align: center;
 }
@@ -335,14 +337,14 @@ body {
 
 /* 用户发的消息气泡 */
 .message.user {
-    background: #eaf2ff;
-    border: 1px solid #d5e5ff; /* 浅蓝边框 */
+    background: #f6f8fa;
+    border: 1px solid #e5e7eb;
 }
 
 /* AI 返回的消息气泡 */
 .message.ai {
     background: white;
-    border: 1px solid #e5e7eb; /* 浅灰边框 */
+    border: 1px solid #e5e7eb;
 }
 
 /* 角色标题：你 / AI 助手 */
@@ -350,12 +352,12 @@ body {
     font-weight: bold;
     font-size: 13px;
     margin-bottom: 10px;
-    color: #2563eb; /* 蓝色文字 */
+    color: #656d76;
 }
 
 /* 消息正文内容 */
 .message-content {
-    color: #334155;
+    color: #1f2328;
     white-space: pre-wrap; /* 保留换行、空格，适合大模型返回带换行的文本 */
 }
 
@@ -363,8 +365,8 @@ body {
 .sources {
     margin-top: 18px;
     padding: 15px;
-    background: #f8fafc;
-    border: 1px solid #e2e8f0;
+    background: #f6f8fa;
+    border: 1px solid #e5e7eb;
     border-radius: 8px;
     font-size: 12px;
 }
@@ -372,7 +374,7 @@ body {
 .sources strong {
     display: block;
     margin-bottom: 12px;
-    color: #475569;
+    color: #656d76;
 }
 
 /* 单条来源片段 */
@@ -382,14 +384,14 @@ body {
     background: white;
     border-radius: 6px;
     border: 1px solid #e5e7eb;
-    color: #64748b;
+    color: #656d76;
     line-height: 1.7;
     white-space: pre-wrap;
 }
 
 /* 发送按钮禁用状态（正在加载、等待AI回复时） */
 .input-wrapper button:disabled {
-    background: #94a3b8;
+    background: #8b949e;
     cursor: not-allowed; /* 鼠标放上去变成禁止图标 */
 }
 
