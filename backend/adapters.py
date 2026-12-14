@@ -286,6 +286,7 @@ def backend_html_list(options, settings):
     options:
       url            列表页地址
       link_contains  只保留包含这个子串的链接（过滤导航）
+      title_contains 只保留标题包含这个子串的链接（更精确的过滤，如 GitHub trending 的 " / "）
       min_title_len  标题最少字数
     """
     resp = http_get(
@@ -294,6 +295,7 @@ def backend_html_list(options, settings):
         ua=settings.get("user_agent", DEFAULT_UA),
     )
     contains = options.get("link_contains", "")
+    title_contains = options.get("title_contains", "")
     min_len = options.get("min_title_len", 8)
     limit = options.get("limit", 30)
 
@@ -304,6 +306,8 @@ def backend_html_list(options, settings):
             continue
         full = urljoin(options["url"], href)
         if contains and contains not in full:
+            continue
+        if title_contains and title_contains not in text:
             continue
         if len(text) < min_len or len(text) > 120:
             continue
@@ -325,6 +329,121 @@ def backend_html_list(options, settings):
     return items
 
 
+# ---------------------------------------------------------------- GitHub Trending
+
+# 从 GitHub Trending 页面里切出 article.Box-row 卡片
+_TRENDING_CARD_RE = re.compile(
+    r'<article[^>]*class="[^"]*Box-row[^"]*"[^>]*>(.*?)</article>',
+    re.S,
+)
+_TRENDING_H2_RE = re.compile(r"<h2[^>]*>(.*?)</h2>", re.S)
+_TRENDING_A_RE = re.compile(r'<a[^>]*href="([^"]+)"[^>]*>(.*?)</a>', re.S)
+_TRENDING_P_RE = re.compile(r"<p(?:\s[^>]*)?>(.*?)</p>", re.S)
+_TRENDING_LANG_RE = re.compile(
+    r'itemprop="programmingLanguage"[^>]*>(.*?)</span>', re.S
+)
+_TRENDING_TODAY_RE = re.compile(r"([\d,]+)\s*stars today", re.I)
+
+
+def _text(raw):
+    """把一段 HTML 片段抽成纯文本（去掉标签、压空白）。"""
+    return " ".join(html_to_text(raw or "").split())
+
+
+def backend_github_trending(options, settings):
+    """GitHub Trending 专用适配器：精确解析 article.Box-row 卡片的仓库。
+
+    比通用 html_list 强的地方：
+    - 直接按卡片结构解析（不靠标题里碰运气的 " / " 过滤）
+    - 额外拿到 description 当 summary、stars today 当 engagement
+    - 拿 language / stars total 拼进 summary，让笔记更有料
+
+    这是参考 GitHub 上 gh-trending-rss 一类项目的做法：用 article.Box-row
+    作为锚点，逐卡片取 h2 链接、描述、语言、star 数。
+    """
+    url = options.get("url") or "https://github.com/trending"
+    resp = http_get(
+        url,
+        timeout=settings.get("timeout_seconds", 10),
+        ua=settings.get("user_agent", DEFAULT_UA),
+    )
+
+    items = []
+    seen = set()
+    for card in _TRENDING_CARD_RE.findall(resp.text):
+        h2_match = _TRENDING_H2_RE.search(card)
+        if not h2_match:
+            continue
+        link_match = _TRENDING_A_RE.search(h2_match.group(1))
+        if not link_match:
+            continue
+
+        href = link_match.group(1).strip()
+        if not href.startswith("/"):
+            continue
+        repo_path = href.strip("/")          # owner/repo
+        if "/" not in repo_path:
+            continue
+        repo_url = urljoin(url, href)
+        if repo_url in seen:
+            continue
+        seen.add(repo_url)
+
+        # 仓库名：h2 里 a 的文本是 "owner / repo"（带空格）
+        repo_name = _text(link_match.group(2)).replace(" / ", "/").replace(" ", "")
+
+        desc = ""
+        p_match = _TRENDING_P_RE.search(card)
+        if p_match:
+            desc = _text(p_match.group(1))
+
+        language = ""
+        lang_match = _TRENDING_LANG_RE.search(card)
+        if lang_match:
+            language = _text(lang_match.group(1))
+
+        stars_total = 0
+        forks = 0
+        for a_href, a_text in _TRENDING_A_RE.findall(card):
+            if a_href.endswith("/stargazers"):
+                stars_total = _to_number(_text(a_text))
+            elif a_href.endswith("/forks"):
+                forks = _to_number(_text(a_text))
+
+        stars_today = 0
+        today_match = _TRENDING_TODAY_RE.search(card)
+        if today_match:
+            stars_today = _to_number(today_match.group(1))
+
+        summary_bits = []
+        if desc:
+            summary_bits.append(desc)
+        meta = []
+        if language:
+            meta.append(language)
+        if stars_total:
+            meta.append(f"⭐ {int(stars_total)}")
+        if stars_today:
+            meta.append(f"今日 +{int(stars_today)}")
+        if meta:
+            summary_bits.append(" · ".join(meta))
+
+        items.append(
+            RawItem(
+                external_id=repo_url,
+                title=repo_name,
+                url=repo_url,
+                published_at=None,
+                engagement=float(stars_today),
+                summary="\n".join(summary_bits),
+            )
+        )
+        if len(items) >= options.get("limit", 25):
+            break
+
+    return items
+
+
 # 实现注册表：配置里写 impl 名字就能用
 BACKENDS = {
     "rss": backend_rss,
@@ -332,4 +451,5 @@ BACKENDS = {
     "csdn_hot": backend_csdn_hot,
     "arxiv_api": backend_arxiv_api,
     "html_list": backend_html_list,
+    "github_trending": backend_github_trending,
 }

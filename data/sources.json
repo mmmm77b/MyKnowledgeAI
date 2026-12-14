@@ -170,46 +170,16 @@
       ]
     },
     {
-      "id": "twitter-ai",
-      "name": "X / 推特 AI 圈",
-      "weight": 0.9,
-      "enabled": false,
-      "note": "需要可用的 RSSHub 实例；公网 rsshub.app 当前 503/超时。把 list id 填上再改成 enabled: true",
-      "backends": [
-        {
-          "impl": "rss",
-          "priority": 1,
-          "url": "https://rsshub.app/twitter/list/REPLACE_WITH_LIST_ID"
-        }
-      ]
-    },
-    {
-      "id": "wechat-ai",
-      "name": "公众号（wechat2rss）",
-      "weight": 1.2,
-      "enabled": false,
-      "note": "wechat2rss 可达，但要先申请 feed id，填进来再启用",
-      "backends": [
-        {
-          "impl": "rss",
-          "priority": 1,
-          "url": "https://wechat2rss.xlab.app/feed/REPLACE_WITH_FEED_ID.xml"
-        }
-      ]
-    },
-    {
       "id": "github-trending",
       "name": "GitHub Trending",
       "weight": 1.0,
-      "enabled": false,
-      "note": "当前网络到 github.com 超时；网络恢复后直接改 enabled: true",
+      "enabled": true,
+      "note": "github_trending 专用适配器：按 article.Box-row 卡片解析，带 description/stars today",
       "backends": [
         {
-          "impl": "html_list",
+          "impl": "github_trending",
           "priority": 1,
           "url": "https://github.com/trending?since=daily",
-          "link_contains": "github.com/",
-          "min_title_len": 4,
           "limit": 25
         }
       ]
