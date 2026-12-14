@@ -27,9 +27,56 @@ def test_rrf_combines_two_rankings():
     assert len(fused) == 2
 
 
-def test_rerank_is_identity_by_default():
-    data = [{"chunk_id": 1, "content": "x"}]
+def test_parse_order_from_llm_reply():
+    assert hybrid_search._parse_order("3,1,2", 3) == [2, 0, 1]
+    assert hybrid_search._parse_order("2", 3) == [1]
+    # 越界/重复会被忽略
+    assert hybrid_search._parse_order("9,99", 3) == []
+    assert hybrid_search._parse_order("abc", 3) == []
+    assert hybrid_search._parse_order("1,1,2", 3) == [0, 1]
+
+
+def test_rerank_reorders_by_llm(monkeypatch):
+    """rerank 按 LLM 给的编号顺序重排。"""
+    data = [
+        {"chunk_id": 1, "content": "关于猫的介绍"},
+        {"chunk_id": 2, "content": "关于狗的讲解"},
+        {"chunk_id": 3, "content": "关于兔子的文章"},
+    ]
+    # 让模型回复"编号 3,1,2"：chunk3 排最前
+    monkeypatch.setattr(hybrid_search, "chat_with_llm", lambda prompt, think=None: "3,1,2")
+
+    out = hybrid_search.rerank(data, "兔子")
+
+    assert [item["chunk_id"] for item in out] == [3, 1, 2]
+
+
+def test_rerank_falls_back_to_original_when_llm_breaks(monkeypatch):
+    """LLM 挂了/输出解析不了 -> 原样返回，不丢结果。"""
+    data = [{"chunk_id": 1, "content": "a"}, {"chunk_id": 2, "content": "b"}]
+
+    def boom(prompt, think=None):
+        raise RuntimeError("模型不可用")
+
+    monkeypatch.setattr(hybrid_search, "chat_with_llm", boom)
     assert hybrid_search.rerank(data, "q") == data
+
+    monkeypatch.setattr(hybrid_search, "chat_with_llm", lambda prompt, think=None: "胡言乱语")
+    assert hybrid_search.rerank(data, "q") == data
+
+
+def test_rerank_single_result_no_llm_call(monkeypatch):
+    """只有 1 条结果时不调 LLM。"""
+    called = []
+
+    def fake(prompt, think=None):
+        called.append(1)
+        return "1"
+
+    monkeypatch.setattr(hybrid_search, "chat_with_llm", fake)
+    data = [{"chunk_id": 1, "content": "x"}]
+    hybrid_search.rerank(data, "q")
+    assert called == []
 
 
 def test_keyword_search_returns_chunk_id(test_db):

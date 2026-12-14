@@ -10,7 +10,7 @@ from pathlib import Path
 # 导入数据库连接、初始化函数
 from backend.database import get_connection, init_db
 from backend.chunk_service import save_document_chunks
-from backend.retryeval import search_similar_chunks
+from backend.hybrid_search import hybrid_search
 from backend.rag_sevice import answer_question, answer_question_stream
 from backend import hotspot
 from backend import scheduler
@@ -334,9 +334,10 @@ def search_knowledge(
             detail="top_k 必须在 1 到 20 之间"
         )
 
-    results = search_similar_chunks(
+    results = hybrid_search(
         query=query,
-        top_k=top_k
+        top_k=top_k,
+        use_rerank=True,
     )
 
     return {

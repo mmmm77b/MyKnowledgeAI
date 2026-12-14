@@ -1,10 +1,13 @@
-"""混合检索：关键词 + 向量 双路召回，RRF 融合，预留重排接口。
+"""混合检索：关键词 + 向量 双路召回，RRF 融合，LLM 重排。
 
 设计（简单能跑 + 预留升级）：
 - keyword_search：不引第三方库，用 Python 侧简化 BM25（词频 + 逆文档频率）。
 - vector_search：复用 retryeval 的全表余弦。
-- hybrid_search：两路各召回 top_k*2，用 RRF（Reciprocal Rank Fusion）合并排序。
-- rerank：预留接口，现在直接返回输入，以后接 bge-reranker 或 sqlite-vec 只改这里。
+- hybrid_search：两路各召回，用 RRF（Reciprocal Rank Fusion）合并排序；
+  开了 use_rerank 就让 qwen3 对候选再排一次。
+- rerank：listwise LLM 重排（qwen3:8b）。Ollama 没有 rerank API，
+  bge-reranker 模型也拉不下来，所以用现有 chat 模型做；以后换上
+  bge-reranker / cross-encoder 只需改这一个函数。
 
 为什么混合：纯向量对"专有名词/短查询"不灵（bge-m3 对英文缩写、新词向量不稳定），
 关键词检索能兜住；反过来关键词不懂同义改写，向量能兜。两者互补。
@@ -15,6 +18,7 @@ import re
 
 from backend import retryeval
 from backend.database import get_connection
+from backend.llm import chat_with_llm
 
 # 中英文分词：英文按词，中文按连续串（再切 2-gram）
 _TOKEN_RE = re.compile(r"[a-zA-Z0-9]+|[\u4e00-\u9fff]+")
@@ -122,30 +126,80 @@ def _rrf_fuse(keyword_results, vector_results, top_k, k=60):
     return out
 
 
-def rerank(results, query):
-    """重排接口：预留。现在原样返回，以后接 cross-encoder / bge-reranker。
+_RERANK_PROMPT = """你是一个检索结果的相关性排序器。
 
-    返回结构不变，调用方无需感知是否真的重排了。
+用户问题：{query}
+
+候选片段（编号，共 {n} 条）：
+{snippets}
+
+请只输出一行：按与用户问题的相关性，从高到低排列的编号，用英文逗号分隔。
+不要解释，不要输出其他文字。例如：3,1,5,2,4
+"""
+
+
+def _parse_order(raw, n):
+    """从模型回复里抠出编号序列，返回 0-based 的索引列表（无效则返回 []）。"""
+    nums = []
+    for m in re.finditer(r"\d+", raw or ""):
+        k = int(m.group())
+        if 1 <= k <= n and k not in nums:
+            nums.append(k)
+    return [k - 1 for k in nums]
+
+
+def rerank(results, query):
+    """用 qwen3:8b 做 listwise 重排。
+
+    把 query + 候选片段（编号）发给模型，让它按相关性从高到低输出编号序列，
+    按这个顺序重排。解析失败就原样返回（保守，绝不因为重排失败而丢结果）。
+    返回结构不变（仍是 [{'chunk_id', content, score', ...}]），顺序变。
     """
-    return results
+    if not results or len(results) < 2:
+        return results
+
+    n = len(results)
+    snippets = "\n".join(
+        f"[{i + 1}] {item.get('content', '')[:200].replace(chr(10), ' ')}"
+        for i, item in enumerate(results)
+    )
+    prompt = _RERANK_PROMPT.format(query=query, n=n, snippets=snippets)
+
+    try:
+        raw = chat_with_llm(prompt, think=False)
+    except Exception:
+        return results
+
+    order = _parse_order(raw, n)
+    if not order:
+        return results
+
+    # 没被点到的片段按原顺序补在最后
+    rest = [i for i in range(n) if i not in order]
+    ranked = [results[i] for i in order] + [results[i] for i in rest]
+    return ranked
 
 
 def hybrid_search(query, top_k=3, use_rerank=False):
-    """双路召回 + RRF 融合 + （可选）重排。"""
+    """双路召回 + RRF 融合 +（可选）LLM 重排。
+
+    开了 use_rerank 时：多召回一些候选 -> RRF 融合 -> LLM 重排 -> 截 top_k。
+    """
     if not (query or "").strip():
         raise ValueError("搜索问题不能为空")
 
-    # 多召回一点，融合后裁剪，避免某一路太窄
-    fetch_k = max(top_k * 2, 5)
+    # 开了重排就多召回一点候选（重排要从更大候选集里挑）
+    candidate_k = max(top_k * 3, 10) if use_rerank else max(top_k * 2, 5)
 
-    keyword_results = keyword_search(query, top_k=fetch_k)
-    vector_results = vector_search(query, top_k=fetch_k)
+    keyword_results = keyword_search(query, top_k=candidate_k)
+    vector_results = vector_search(query, top_k=candidate_k)
 
-    fused = _rrf_fuse(keyword_results, vector_results, top_k)
+    fused = _rrf_fuse(keyword_results, vector_results, candidate_k)
 
     if use_rerank:
         fused = rerank(fused, query)
-    return fused
+
+    return fused[:top_k]
 
 
 if __name__ == "__main__":

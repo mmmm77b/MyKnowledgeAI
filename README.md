@@ -47,7 +47,7 @@
 | **知识库浏览 / 删除** | ✅ | 列表带笔记摘要和标签，点开看笔记，原文折叠，硬删级联清片段 |
 | 流式输出 | ✅ | 边生成边显示，首字约 4 秒 |
 | 上传 .txt | ✅ | 仅 UTF-8 |
-| **混合检索** | ✅ | 关键词 + 向量双路召回，RRF 融合，预留重排接口 |
+| **混合检索** | ✅ | 关键词 + 向量双路召回，RRF 融合 + LLM 重排（`MKAI_RERANK=0` 可关） |
 | **多轮对话** | ✅ | 会话记忆（sessions/messages），能追问上下文 |
 | **Agent 工具调用** | ✅ | 手写 ReAct，可调 search_kb / fetch_url / summarize |
 | **收录状态落库** | ✅ | 状态存 DB，多 worker 不丢、重启可恢复 |
@@ -115,7 +115,7 @@ python -m http.server 5500 --directory frontend
 .venv\Scripts\python.exe -m pytest tests -q
 ```
 
-34 个用例，不依赖网络和 Ollama（完全离线）。改了后端代码建议先跑一遍。
+56 个用例，不依赖网络和 Ollama（完全离线）。改了后端代码建议先跑一遍。
 
 推送到 `main` 或提 PR 时，GitHub Actions 会自动跑同一套检查（`.github/workflows/test.yml`）：pytest + 后端编译 + 前端 JS 语法。
 
@@ -280,7 +280,7 @@ curl -X PUT http://127.0.0.1:8000/scheduler \
 | 调度是单进程 | 用 `--workers 2` 会重复抓取，目前只支持单进程 |
 | 只支持 .txt 上传 | PDF / docx 未支持 |
 | 无多轮对话 | 每次提问独立，不带上下文 |
-| 测试覆盖有限 | 已有 34 个 pytest 用例，但没有 CI；scheduler / summarize / HTTP 层未覆盖 |
+| 测试覆盖有限 | 已有 56 个 pytest 用例，但没有 CI；scheduler / summarize / HTTP 层未覆盖 |
 | 无认证 | 接口完全开放，只适合本机 / 内网使用 |
 
 ---
@@ -297,7 +297,7 @@ curl -X PUT http://127.0.0.1:8000/scheduler \
 | ✅ | 多轮对话 | 已上线：sessions/messages + 会话持久化 | 同一个会话内能追问 |
 | ✅ | 混合检索 | 已上线：BM25 + 向量 RRF 融合 | 关键词 + 向量双路召回 |
 | ✅ | ReAct Agent | 已上线：`backend/agent.py`（3 个工具） | 模型能调 search_kb / fetch_url / summarize |
-| **P1** | 重排（rerank 占位） | 混合检索的第二步，排序还能更准 | 接 bge-reranker / cross-encoder |
+| ✅ | 重排（rerank） | 已上线：qwen3:8b listwise 重排（`MKAI_RERANK=0` 可关） | 混合检索的第二步，排序更准 |
 | **P1** | sqlite-vec 向量索引 | 现在还是全表扫描，chunk 上万后会慢 | 万级 chunk 查询 < 200ms |
 | P2 | 定时任务多进程保护 | 上多 worker 会重复抓 | 文件锁，多 worker 下只跑一份 |
 | P2 | 数据导出 / 备份 | 本地数据要能带走 | 一键导出 JSON / Markdown |

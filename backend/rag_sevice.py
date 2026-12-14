@@ -11,6 +11,10 @@
 from backend.hybrid_search import hybrid_search
 from backend.llm import chat_with_llm, chat_with_llm_stream
 from backend import session_store
+import os
+
+# 是否开启 LLM 重排（默认开；MKAI_RERANK=0 可关，调试/省时间用）
+USE_RERANK = os.environ.get("MKAI_RERANK", "1") != "0"
 
 
 PROMPT_TEMPLATE = """你是一个个人知识库 AI 助手。
@@ -71,7 +75,7 @@ def _build_prompt(question, results, history=None):
 def answer_question(question: str, top_k: int = 3, think: bool = False,
                     history=None):
     """RAG 问答（一次性返回）。history 可选，多轮时传最近几轮。"""
-    results = hybrid_search(query=question, top_k=top_k)
+    results = hybrid_search(query=question, top_k=top_k, use_rerank=USE_RERANK)
 
     if not results:
         return {
@@ -97,7 +101,7 @@ def answer_question_stream(question: str, top_k: int = 3, think: bool = False,
     {"type": "token",   "text": "..."}      一段一段的回答文字
     {"type": "done"}                        结束
     """
-    results = hybrid_search(query=question, top_k=top_k)
+    results = hybrid_search(query=question, top_k=top_k, use_rerank=USE_RERANK)
 
     # 先把来源推给前端，用户能立刻看到"引用了哪几条"
     yield {"type": "sources", "sources": results}
