@@ -4,3 +4,5 @@ python-multipart
 requests
 pytest
 sqlite-vec
+pypdf
+python-docx

@@ -79,26 +79,31 @@ def health():
 @app.post("/documents/upload")
 async def upload_document(file: UploadFile = File(...)):
 
-    # 只允许 TXT 文件
-    if not file.filename or Path(file.filename).suffix.lower() != ".txt":
+    from backend import doc_parse
+
+    # 只允许支持的扩展名：txt / md / pdf / docx
+    suffix = Path(file.filename or "").suffix.lower()
+    if suffix not in doc_parse.SUPPORTED_EXTS:
         raise HTTPException(
             status_code=400,
-            detail="目前只支持 TXT 文件"
+            detail="只支持 .txt / .md / .pdf / .docx 文件",
         )
 
     # 读取上传文件
     content_bytes = await file.read()
-    # 输出文件信息
     print("上传文件名：", file.filename)
     print("文件字节数：", len(content_bytes))
-    print("文件前100字节：", repr(content_bytes[:100]))
+
     try:
-        content = content_bytes.decode("utf-8")
-    except UnicodeDecodeError:
-        raise HTTPException(
-            status_code=400,
-            detail="文件编码必须为 UTF-8"
-        )
+        content = doc_parse.extract_text(file.filename, content_bytes)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"解析失败：{type(exc).__name__}: {exc}")
+
+    if not content.strip():
+        raise HTTPException(status_code=400, detail="没能从文件里抽到文本内容")
+
     # 第一步：保存原始文档
     with get_connection() as conn:
         cursor = conn.execute(

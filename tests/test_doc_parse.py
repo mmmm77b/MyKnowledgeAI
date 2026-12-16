@@ -1,0 +1,82 @@
+"""文件文本抽取（.txt / .pdf / .docx）的测试。"""
+
+import io
+import pytest
+
+from backend import doc_parse
+
+
+def _make_docx_bytes(text):
+    """用 python-docx 造一个最小 docx。"""
+    import docx
+
+    d = docx.Document()
+    for line in text.split("\n"):
+        d.add_paragraph(line)
+    buf = io.BytesIO()
+    d.save(buf)
+    return buf.getvalue()
+
+
+def _make_pdf_bytes(text):
+    """手工构造一个最小 PDF（Helvetica 字体，一页）。
+
+    这是一个"能读"的最小 PDF —— 对象简单，xmp 不需要。
+    """
+    # 用 pypdf 的 writer 造空白页然后拼 content stream 比较复杂；
+    # 直接手写一个最小 PDF（参考 PDF 1.4 规范）。
+    stream = f"BT /F1 12 Tf 72 720 Td ({text}) Tj ET".encode("latin-1", errors="replace")
+    objs = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+        b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Length %d >>\nstream\n%s\nendstream" % (len(stream), stream),
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = [0]
+    for i, obj in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % i + obj + b"\nendobj\n"
+    xref_pos = len(out)
+    out += b"xref\n0 %d\n" % (len(objs) + 1)
+    out += b"0000000000 65535 f \n"
+    for off in offsets[1:]:
+        out += b"%010d 00000 n \n" % off
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (
+        len(objs) + 1, xref_pos)
+    return bytes(out)
+
+
+def test_extract_txt():
+    out = doc_parse.extract_text("a.txt", "你好 AI".encode("utf-8"))
+    assert out == "你好 AI"
+
+
+def test_extract_md_is_text():
+    out = doc_parse.extract_text("a.md", b"# title\nbody")
+    assert "title" in out
+
+
+def test_extract_docx():
+    data = _make_docx_bytes("第一段\n第二段")
+    out = doc_parse.extract_text("a.docx", data)
+    assert "第一段" in out
+    assert "第二段" in out
+
+
+def test_extract_pdf():
+    data = _make_pdf_bytes("Hello PDF")
+    out = doc_parse.extract_text("a.pdf", data)
+    assert "Hello PDF" in out
+
+
+def test_unsupported_ext_raises():
+    with pytest.raises(ValueError):
+        doc_parse.extract_text("a.exe", b"xxx")
+
+
+def test_txt_must_be_utf8():
+    with pytest.raises(ValueError):
+        doc_parse.extract_text("a.txt", b"\xff\xfe\x00bad")
