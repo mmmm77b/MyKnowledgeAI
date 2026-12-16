@@ -707,3 +707,26 @@ def run_agent(request: AgentRequest):
 
     result = agent.run_agent(request.question, max_steps=request.max_steps, history=messages)
     return result
+
+
+# ==================== 数据导出 / 备份 ====================
+
+@app.get("/export")
+def export_all():
+    """导出整个知识库为 JSON（备份 / 迁移用）。"""
+    from backend import export_data
+    return export_data.export_json()
+
+
+@app.get("/export/markdown")
+def export_markdown():
+    """导出整个知识库为 Markdown。"""
+    from fastapi.responses import PlainTextResponse
+    from backend import export_data
+
+    md = export_data.export_markdown()
+    return PlainTextResponse(
+        md,
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="myknowledgeai-export.md"'},
+    )

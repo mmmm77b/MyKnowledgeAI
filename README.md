@@ -115,7 +115,7 @@ python -m http.server 5500 --directory frontend
 .venv\Scripts\python.exe -m pytest tests -q
 ```
 
-66 个用例，不依赖网络和 Ollama（完全离线）。改了后端代码建议先跑一遍。
+69 个用例，不依赖网络和 Ollama（完全离线）。改了后端代码建议先跑一遍。
 
 推送到 `main` 或提 PR 时，GitHub Actions 会自动跑同一套检查（`.github/workflows/test.yml`）：pytest + 后端编译 + 前端 JS 语法。
 
@@ -280,7 +280,7 @@ curl -X PUT http://127.0.0.1:8000/scheduler \
 | 调度是单进程 | 用 `--workers 2` 会重复抓取，目前只支持单进程 |
 | 只支持 .txt 上传 | PDF / docx 未支持 |
 | 无多轮对话 | 每次提问独立，不带上下文 |
-| 测试覆盖有限 | 已有 66 个 pytest 用例，但没有 CI；scheduler / summarize / HTTP 层未覆盖 |
+| 测试覆盖有限 | 已有 69 个 pytest 用例，但没有 CI；scheduler / summarize / HTTP 层未覆盖 |
 | 无认证 | 接口完全开放，只适合本机 / 内网使用 |
 
 ---
@@ -300,7 +300,7 @@ curl -X PUT http://127.0.0.1:8000/scheduler \
 | ✅ | 重排（rerank） | 已上线：qwen3:8b listwise 重排（`MKAI_RERANK=0` 可关） | 混合检索的第二步，排序更准 |
 | ✅ | sqlite-vec 向量索引 | 已上线：`chunk_vec` 虚表 + KNN | 万级 chunk 查询 < 200ms |
 | ✅ | 定时任务多进程保护 | 已上线：`crawl_lock` 表 CAS 锁（多 worker 只跑一份） | — |
-| P2 | 数据导出 / 备份 | 本地数据要能带走 | 一键导出 JSON / Markdown |
+| ✅ | 数据导出 / 备份 | 已上线：`GET /export`（JSON）+ `/export/markdown` + `scripts/export_data.py` | 一键导出 JSON / Markdown |
 | P3 | 视频源（yt-dlp 字幕） | 视频内容也能进库 | YouTube 字幕 → 时间戳笔记 |
 | P3 | PDF / docx 解析 | 现有资料要能导入 | 上传即解析入库 |
 
