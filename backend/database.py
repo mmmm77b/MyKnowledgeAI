@@ -198,6 +198,17 @@ def init_db():
             except Exception as exc:
                 print("创建 chunk_vec 失败：", exc)
 
+        # 抓取锁（跨进程互斥）：多 worker 时只让一个进程抓。
+        # owner 是抢到锁的进程标识，expires_at 过期后可被重新抢（防死锁）。
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS crawl_lock (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                owner TEXT,
+                expires_at TEXT
+            )
+        """)
+        conn.execute("INSERT OR IGNORE INTO crawl_lock (id) VALUES (1)")
+
 
 def _ensure_column(conn, table, column, ddl):
     """SQLite 没有 ADD COLUMN IF NOT EXISTS，自己查一下再补。"""

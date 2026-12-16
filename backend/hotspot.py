@@ -9,9 +9,11 @@
 import hashlib
 import json
 import math
+import os
 import re
 import threading
 import time
+import uuid
 from datetime import datetime, timedelta, timezone
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -197,8 +199,54 @@ def save_items(source, items):
     return added
 
 
+# ---------------------------------------------------------------- 跨进程抓取锁
+
+CRAWL_LOCK_TTL_SECONDS = 600   # 拿锁后 10 分钟有效期（防 worker 崩了锁不还）
+
+
+def _try_acquire_crawl_lock(owner, ttl_seconds=CRAWL_LOCK_TTL_SECONDS):
+    """用 crawl_lock 表做 CAS 抢锁：锁为空 / 已过期 才能抢到。"""
+
+    now = now_iso()
+    expires = (datetime.now(timezone.utc) + timedelta(seconds=ttl_seconds)).isoformat()
+    conn = get_connection()
+    try:
+        cur = conn.execute(
+            "UPDATE crawl_lock SET owner = ?, expires_at = ? "
+            "WHERE id = 1 AND (owner IS NULL OR expires_at IS NULL OR expires_at < ?)",
+            (owner, expires, now),
+        )
+        conn.commit()
+        return cur.rowcount == 1
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        return False
+    finally:
+        conn.close()
+
+
+def _release_crawl_lock(owner):
+    conn = get_connection()
+    try:
+        conn.execute(
+            "UPDATE crawl_lock SET owner = NULL, expires_at = NULL "
+            "WHERE id = 1 AND owner = ?",
+            (owner,),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def crawl_all(only=None):
-    """抓所有启用的源。only 传 id 列表可以只抓指定的几个。"""
+    """抓所有启用的源。only 传 id 列表可以只抓指定的几个。
+
+    多 worker 下的互斥：进程内的 `_status["running"]` 只管本进程，
+    所以外层再用 DB 的 crawl_lock 做跨进程 CAS 抢锁（抢不到就跳过）。
+    """
     with _status_lock:
         if _status["running"]:
             return {"status": "running"}
@@ -210,6 +258,14 @@ def crawl_all(only=None):
             sources=[],
             error="",
         )
+
+    lock_owner = f"{os.getpid()}-{uuid.uuid4().hex[:8]}"
+    if not _try_acquire_crawl_lock(lock_owner):
+        # 别的进程在抓：把本进程状态回滚，直接跳过
+        with _status_lock:
+            _status["running"] = False
+            _status["finished_at"] = now_iso()
+        return {"status": "running"}
 
     try:
         config = load_config()
@@ -251,6 +307,7 @@ def crawl_all(only=None):
         with _status_lock:
             _status["error"] = f"{type(exc).__name__}: {exc}"
     finally:
+        _release_crawl_lock(lock_owner)
         with _status_lock:
             _status["running"] = False
             _status["finished_at"] = now_iso()
