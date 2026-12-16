@@ -1,11 +1,23 @@
-"""上传文件的文本抽取：.txt / .pdf / .docx -> 纯文本。
+"""上传文件的文本抽取：.txt / .md / .pdf / .docx / .srt / .vtt -> 纯文本。
 
 PDF 用 pypdf，docx 用 python-docx（都是纯 Python，没系统依赖）。
+字幕 (.srt/.vtt) 转成带时间戳的文本（见 video_source）。
 """
 
 from pathlib import Path
 
-SUPPORTED_EXTS = (".txt", ".pdf", ".docx", ".md")
+SUPPORTED_EXTS = (".txt", ".pdf", ".docx", ".md", ".srt", ".vtt")
+
+
+def _extract_subtitle(data: bytes) -> str:
+    """字幕文件 -> 带时间戳的文本。"""
+    from backend.video_source import parse_subtitle_text, subtitle_to_text
+
+    text = data.decode("utf-8", errors="replace")
+    entries = parse_subtitle_text(text)
+    if not entries:
+        return text
+    return subtitle_to_text(entries)
 
 
 def _extract_txt(data: bytes) -> str:
@@ -61,5 +73,7 @@ def extract_text(filename: str, data: bytes) -> str:
         return _extract_pdf(data)
     if suffix == ".docx":
         return _extract_docx(data)
+    if suffix in (".srt", ".vtt"):
+        return _extract_subtitle(data)
 
     raise ValueError(f"不支持的文件类型：{suffix or '（无扩展名）'}")

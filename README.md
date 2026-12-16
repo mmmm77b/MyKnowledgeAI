@@ -1,4 +1,4 @@
-﻿# MyKnowledgeAI
+# MyKnowledgeAI
 
 [![tests](https://github.com/mmmm77b/MyKnowledgeAI/actions/workflows/test.yml/badge.svg)](https://github.com/mmmm77b/MyKnowledgeAI/actions/workflows/test.yml)
 
@@ -46,7 +46,7 @@
 | RAG 问答 | ✅ | 基于本地知识库回答 + 引用片段 |
 | **知识库浏览 / 删除** | ✅ | 列表带笔记摘要和标签，点开看笔记，原文折叠，硬删级联清片段 |
 | 流式输出 | ✅ | 边生成边显示，首字约 4 秒 |
-| 上传 .txt / .md / .pdf / .docx | ✅ | 都能解析入库（PDF 用 pypdf，docx 用 python-docx） |
+| 上传 .txt / .md / .pdf / .docx / .srt / .vtt | ✅ | 都能解析入库（PDF 用 pypdf，docx 用 python-docx，字幕转带时间戳文本） |
 | **混合检索** | ✅ | 关键词 + 向量双路召回，RRF 融合 + LLM 重排（`MKAI_RERANK=0` 可关） |
 | **多轮对话** | ✅ | 会话记忆（sessions/messages），能追问上下文 |
 | **Agent 工具调用** | ✅ | 手写 ReAct，可调 search_kb / fetch_url / summarize |
@@ -115,7 +115,7 @@ python -m http.server 5500 --directory frontend
 .venv\Scripts\python.exe -m pytest tests -q
 ```
 
-75 个用例，不依赖网络和 Ollama（完全离线）。改了后端代码建议先跑一遍。
+81 个用例，不依赖网络和 Ollama（完全离线）。改了后端代码建议先跑一遍。
 
 推送到 `main` 或提 PR 时，GitHub Actions 会自动跑同一套检查（`.github/workflows/test.yml`）：pytest + 后端编译 + 前端 JS 语法。
 
@@ -278,9 +278,9 @@ curl -X PUT http://127.0.0.1:8000/scheduler \
 | CSDN 文章页有验证码 | 已用「手动粘贴」兜底；配 `JINA_API_KEY` 可再自动一层 |
 | 向量索引 | sqlite-vec（`chunk_vec` 虚表，cosine KNN）；没装扩展自动回退全表扫描 |
 | 调度是单进程 | 用 `--workers 2` 会重复抓取，目前只支持单进程 |
-| 上传格式 | .txt / .md / .pdf / .docx 均可（`doc_parse.py`）；旧版只支持 .txt |
+| 上传格式 | .txt / .md / .pdf / .docx / .srt / .vtt 均可（`doc_parse.py`）；旧版只支持 .txt |
 | 无多轮对话 | 每次提问独立，不带上下文 |
-| 测试覆盖有限 | 已有 75 个 pytest 用例，但没有 CI；scheduler / summarize / HTTP 层未覆盖 |
+| 测试覆盖有限 | 已有 81 个 pytest 用例，但没有 CI；scheduler / summarize / HTTP 层未覆盖 |
 | 无认证 | 接口完全开放，只适合本机 / 内网使用 |
 
 ---
@@ -301,7 +301,7 @@ curl -X PUT http://127.0.0.1:8000/scheduler \
 | ✅ | sqlite-vec 向量索引 | 已上线：`chunk_vec` 虚表 + KNN | 万级 chunk 查询 < 200ms |
 | ✅ | 定时任务多进程保护 | 已上线：`crawl_lock` 表 CAS 锁（多 worker 只跑一份） | — |
 | ✅ | 数据导出 / 备份 | 已上线：`GET /export`（JSON）+ `/export/markdown` + `scripts/export_data.py` | 一键导出 JSON / Markdown |
-| P3 | 视频源（yt-dlp 字幕） | 视频内容也能进库 | YouTube 字幕 → 时间戳笔记 |
+| ✅ | 视频源（yt-dlp 字幕） | 已上线：`POST /videos/ingest` → 带时间戳文档；也支持上传 .srt/.vtt | YouTube 字幕 → 时间戳笔记 |
 | ✅ | PDF / docx 解析 | 已上线：`doc_parse.py`（pypdf / python-docx） | 上传即解析入库 |
 
 ---

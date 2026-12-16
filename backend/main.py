@@ -735,3 +735,65 @@ def export_markdown():
         media_type="text/markdown; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="myknowledgeai-export.md"'},
     )
+
+
+# ==================== 视频源（yt-dlp 字幕） ====================
+
+class VideoRequest(BaseModel):
+    url: str
+
+
+@app.post("/videos/ingest")
+def video_ingest(request: VideoRequest):
+    """用 yt-dlp 抓视频字幕 → 带时间戳的文档 → 切片向量 → 笔记。
+
+    同步接口（yt-dlp 可能慢/可能被墙）。也可以上传 .srt/.vtt 文件走
+    /documents/upload 作为兜底。
+    """
+    from backend import video_source
+
+    url = (request.url or "").strip()
+    if not url:
+        raise HTTPException(status_code=400, detail="视频 URL 不能为空")
+
+    try:
+        data = video_source.fetch_subtitles(url)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"抓取视频字幕失败：{type(exc).__name__}: {exc}",
+        )
+
+    text = (data.get("text") or "").strip()
+    title = (data.get("title") or "视频").strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="没抓到字幕内容")
+
+    with get_connection() as conn:
+        cursor = conn.execute(
+            "INSERT INTO documents (filename, content, source_url, title) VALUES (?, ?, ?, ?)",
+            (title[:100], text, url, title),
+        )
+        document_id = cursor.lastrowid
+
+    total_chunks = save_document_chunks(document_id, text)
+
+    from backend.summarize import build_note
+    note = build_note(title, text)
+    if note is not None:
+        with get_connection() as conn:
+            conn.execute(
+                "UPDATE documents SET summary = ? WHERE id = ?",
+                (json.dumps(note, ensure_ascii=False), document_id),
+            )
+            conn.commit()
+
+    return {
+        "document_id": document_id,
+        "title": title,
+        "language": data.get("language"),
+        "total_chunks": total_chunks,
+        "note": bool(note),
+    }

@@ -6,3 +6,4 @@ pytest
 sqlite-vec
 pypdf
 python-docx
+yt-dlp
