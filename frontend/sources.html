@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>抓取设置 - MyKnowledgeAI</title>
-    <link rel="stylesheet" href="css/style.css?v=9">
+    <link rel="stylesheet" href="css/style.css?v=10">
     <style>
         .cfg-page {
             max-width: 920px;
@@ -232,9 +232,11 @@
 
 <body>
 
-<div class="cfg-page">
+<div class="app-shell">
+  <div id="app-sidebar"></div>
+  <main class="app-main">
 
-    <a class="back" href="hotspots.html">← 返回热点榜</a>
+<div class="cfg-page">
 
     <div class="page-head">
         <div>
@@ -277,7 +279,11 @@
 
 </div>
 
-<script src="js/sources.js?v=9"></script>
+  </main>
+</div>
+
+<script src="js/shell.js?v=10"></script>
+<script src="js/sources.js?v=10"></script>
 
 </body>
 

@@ -1,11 +1,11 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="zh-CN">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ReAct Agent - MyKnowledgeAI</title>
-    <link rel="stylesheet" href="css/style.css?v=9">
+    <link rel="stylesheet" href="css/style.css?v=10">
     <style>
         .agent-page {
             max-width: 920px;
@@ -125,9 +125,11 @@
 
 <body>
 
-<div class="agent-page">
+<div class="app-shell">
+  <div id="app-sidebar"></div>
+  <main class="app-main">
 
-    <a class="back" href="index.html">← 返回问答</a>
+<div class="agent-page">
 
     <div class="page-head">
         <h1>ReAct Agent</h1>
@@ -148,8 +150,12 @@
 
 </div>
 
-<script src="js/api.js?v=9"></script>
-<script src="js/agent.js?v=9"></script>
+  </main>
+</div>
+
+<script src="js/shell.js?v=10"></script>
+<script src="js/api.js?v=10"></script>
+<script src="js/agent.js?v=10"></script>
 
 </body>
 

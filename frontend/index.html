@@ -7,57 +7,15 @@
     <title>MyKnowledgeAI - 个人 AI 知识中枢</title>
 
     <!-- 引入 CSS 样式（?v= 版本号：改样式后改这里，强制浏览器拉新文件） -->
-    <link rel="stylesheet" href="css/style.css?v=9">
+    <link rel="stylesheet" href="css/style.css?v=10">
 </head>
 
 <body>
 
 <div class="app-container">
 
-    <!-- 左侧侧边栏 -->
-    <aside class="sidebar">
-        <div class="logo">
-            <h2>MyKnowledgeAI</h2>
-            <p>个人 AI 知识中枢</p>
-        </div>
-
-        <button class="new-chat-btn" id="new-chat-btn">
-            + 新建对话
-        </button>
-
-        <!-- 历史会话列表（app.js 动态填充） -->
-        <div class="session-list" id="session-list"></div>
-
-        <div class="sidebar-menu">
-            <div class="menu-item active">
-                💬 AI 知识问答
-            </div>
-
-            <a class="menu-item" href="library.html"
-               style="display:block;text-decoration:none;">
-                📚 我的知识库
-            </a>
-
-            <a class="menu-item" href="hotspots.html"
-               style="display:block;text-decoration:none;">
-                🔥 AI 热点
-            </a>
-
-            <a class="menu-item" href="sources.html"
-               style="display:block;text-decoration:none;">
-                🔧 抓取设置
-            </a>
-
-            <a class="menu-item" href="agent.html"
-               style="display:block;text-decoration:none;">
-                🤖 ReAct Agent
-            </a>
-        </div>
-
-        <div class="sidebar-footer">
-            本地优先 · 私有知识库
-        </div>
-    </aside>
+    <!-- 左侧侧边栏（shell.js 渲染：统一导航） -->
+    <div id="app-sidebar"></div>
 
     <!-- 右侧主内容区 -->
     <main class="main-content">
@@ -113,9 +71,10 @@
 
 </div>
 
-<!-- 引入 JavaScript：api.js 提供公共 API_BASE 和请求封装，必须在 app.js 之前 -->
-<script src="js/api.js?v=9"></script>
-<script src="js/app.js?v=9"></script>
+<!-- 应用外壳（统一左侧栏）必须在 app.js 之前；api.js 提供 API_BASE 也要先加载 -->
+<script src="js/shell.js?v=10"></script>
+<script src="js/api.js?v=10"></script>
+<script src="js/app.js?v=10"></script>
 
 </body>
 
