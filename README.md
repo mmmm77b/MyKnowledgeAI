@@ -1,6 +1,7 @@
 ﻿# MyKnowledgeAI
 
 [![tests](https://github.com/mmmm77b/MyKnowledgeAI/actions/workflows/test.yml/badge.svg)](https://github.com/mmmm77b/MyKnowledgeAI/actions/workflows/test.yml)
+[![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 > 本地优先的 **AI 技术热点采集 + 个人知识库**。
 > 自动从多个源抓取 AI 热点，值得看的收录进来，AI 先替你读一遍、讲一遍，之后随时提问。
@@ -16,6 +17,7 @@
 | [docs/项目框架.md](docs/项目框架.md) | 分层架构、三条数据流、表结构、接口清单、性能基线 | 要改代码 |
 | [docs/架构演进.md](docs/架构演进.md) | 现状 vs 目标架构图、逐模块差异、演进分段、决策分支 | 规划方向 |
 | [docs/交接文档.md](docs/交接文档.md) | 代码地图、设计决策与原因、踩坑记录、技术债、待办 | **接手项目必读** |
+| [CHANGELOG.md](CHANGELOG.md) | 版本变更记录（Keep a Changelog 格式） | 想看版本做了什么 |
 
 ---
 
@@ -378,3 +380,9 @@ curl -X PUT http://127.0.0.1:8000/scheduler \
 | 向量模型 | bge-m3（1024 维） |
 | 后端端口 | 8000 |
 | 前端端口 | 5500 |
+
+---
+
+## License
+
+[MIT](LICENSE) © 2026 mmmm77b

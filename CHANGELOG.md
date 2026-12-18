@@ -1,0 +1,59 @@
+# Changelog
+
+本项目的所有重要变更都记在这里。
+格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)；版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
+
+## [0.1.0] - 2026-12-18
+
+首个正式版本：**本地优先的 AI 技术热点采集 + 个人知识库**（FastAPI + SQLite / Ollama）。
+
+### 采集
+
+- 多源抓取：6 个适配器（rss / hn_algolia / csdn_hot / arxiv_api / html_list / github_trending），一源多后端按 priority 降级
+- 去重（url_hash + simhash 聚类）、热点打分（多源佐证 / 互动量 / 时效 × 源权重，单源配额 1/3）
+- 定时抓取（asyncio 循环 5–1440 分钟）+ `crawl_lock` 多进程保护
+- `sources.html` 前端管源（增删改 / 开关 / 权重 / 关键词），`data/sources.json` 原子写入
+- 手动刷新 + 状态轮询
+
+### 入库
+
+- 上传 `.txt / .md / .pdf / .docx / .srt / .vtt`；yt-dlp 视频字幕入库（`POST /videos/ingest`）
+- 正文抽取链 local → jina → 手动粘贴
+- 定长切片（300/50）+ **语义分块**（`MKAI_SEMANTIC_CHUNK=1`，句子 + embedding 余弦阈值）
+- bge-m3 向量（1024 维，批量）+ 结构化笔记（qwen3:8b：tldr / problem / points / lecture / tags）
+- 收录状态落库 `ingest_tasks` + 崩溃恢复
+- **编辑笔记**：`PATCH /documents/{id}/note`（tldr/problem/points/lecture/tags）+ library 详情「✏️ 编辑笔记」
+
+### 检索
+
+- 混合检索：简化 BM25 + 向量，RRF 融合 + LLM 重排（`MKAI_RERANK=0` 可关）
+- sqlite-vec `chunk_vec` 虚表 KNN（cosine）；无扩展自动回退全表余弦
+- `/search?query=&top_k=`；`/documents?limit=&offset=` 分页
+
+### 问答与 Agent
+
+- RAG 问答 + 引用片段、SSE 流式、多轮会话（sessions/messages）、AI 总结会话标题、生成/传输解耦
+- 手写 ReAct Agent（`search_kb` / `fetch_url` / `summarize`）+ steps 轨迹（`/agent` + `agent.html`）
+
+### 数据 / 多用户 / 安全（可选）
+
+- `/export`（JSON）、`/export/markdown`、`scripts/export_data.py`
+- 认证（`MKAI_AUTH=1`）：`users` 表、pbkdf2 密码哈希、自签 HS256 JWT、`/auth/register|login|me|status`、鉴权中间件、`login.html`
+- 数据隔离：`documents.user_id` / `sessions.user_id`，查询按当前用户过滤（`scripts/claim_local_data.py` 归属旧数据）
+- 限流（`ratelimit.py`，120 次/分钟/IP）、`X-Request-ID` + 统一错误体 `{detail, request_id}`
+
+### 前端
+
+- 6 页：index（问答）/ library（知识库）/ hotspots（热点榜）/ sources（抓取设置）/ agent（ReAct）/ login（登录）
+- `shell.js` 统一侧边栏 + design tokens + 全局 fetch 包装（自动带 token、401 跳登录、`MKAI_API_BASE` 自动识别 `/api`）
+- 浅色主题、`api.js` 公共 client、静态资源版本号 `?v=13`
+
+### 部署 / 工程
+
+- Docker Compose：backend + frontend(nginx 反代 `/api/*`) + redis + worker + postgres
+- Redis 任务队列（`task_queue.py` + `worker.py`，`MKAI_REDIS_URL` 设了才启用）
+- Postgres 可选（`pg_compat.py` + `pg_schema.py` + `scripts/migrate_to_postgres.py`，`MKAI_DB_URL`）
+- `schema_migrations` 版本化（v1 baseline / v2 users / v3 user_id）
+- 179 个 pytest 用例 + GitHub Actions CI；`scripts/doctor.py` 环境体检；`logging_utils` 结构化日志
+- `data/eval_set.json` + `scripts/eval_retrieval.py`（hit@k / hit@1 / MRR）
+- 桌面启动：`桌面启动.bat` + `scripts/desktop.py` + `scripts/create_shortcut.ps1`
