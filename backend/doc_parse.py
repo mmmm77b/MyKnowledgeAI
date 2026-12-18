@@ -6,7 +6,7 @@ PDF 用 pypdf，docx 用 python-docx（都是纯 Python，没系统依赖）。
 
 from pathlib import Path
 
-SUPPORTED_EXTS = (".txt", ".pdf", ".docx", ".md", ".srt", ".vtt")
+SUPPORTED_EXTS = (".txt", ".pdf", ".docx", ".md", ".srt", ".vtt", ".png", ".jpg", ".jpeg")
 
 
 def _extract_subtitle(data: bytes) -> str:
@@ -27,8 +27,81 @@ def _extract_txt(data: bytes) -> str:
         raise ValueError("文件编码必须为 UTF-8")
 
 
+def _format_table(table):
+    """把 pdfplumber 的 table（二维 list）转成一行行 "a | b | c" 的文本。"""
+    lines = []
+    for row in table or []:
+        cells = [(c or "").replace("\n", " ").strip() for c in row]
+        if any(cells):
+            lines.append(" | ".join(cells))
+    return "\n".join(lines)
+
+
+def _extract_pdf_tables(data: bytes) -> str:
+    """用 pdfplumber 抽 PDF 里的表格（转成 "a | b" 文本）。没装/失败 → ""。"""
+    try:
+        import pdfplumber
+    except ImportError:
+        return ""
+    import io
+
+    out = []
+    try:
+        with pdfplumber.open(io.BytesIO(data)) as pdf:
+            for page in pdf.pages:
+                for table in (page.extract_tables() or []):
+                    text = _format_table(table)
+                    if text.strip():
+                        out.append(text)
+    except Exception:
+        return ""
+    return "\n\n".join(out)
+
+
+def _ocr_pdf(data: bytes) -> str:
+    """扫描版 PDF（抽不到文本时）→ 用 pytesseract OCR。
+
+    需要 pytesseract + 系统里的 tesseract 可执行；没有就返回 ""（不报错）。
+    """
+    try:
+        import pytesseract
+        import pdfplumber
+    except ImportError:
+        return ""
+    import io
+
+    parts = []
+    try:
+        with pdfplumber.open(io.BytesIO(data)) as pdf:
+            for page in pdf.pages:
+                img = page.to_image(resolution=150).original
+                parts.append(pytesseract.image_to_string(img) or "")
+    except Exception:
+        return ""
+    return "\n\n".join(p.strip() for p in parts if p.strip())
+
+
+def _extract_image(data: bytes) -> str:
+    """图片（.png/.jpg）→ OCR 文本。需要 pytesseract + tesseract。"""
+    try:
+        import pytesseract
+        from PIL import Image
+    except ImportError:
+        raise ValueError("图片 OCR 需要 pytesseract + Pillow（未安装）")
+    import io
+
+    try:
+        img = Image.open(io.BytesIO(data))
+        text = pytesseract.image_to_string(img) or ""
+    except Exception as exc:
+        raise ValueError(f"图片 OCR 失败：{exc}")
+    if not text.strip():
+        raise ValueError("图片里没 OCR 到文字")
+    return text
+
+
 def _extract_pdf(data: bytes) -> str:
-    """用 pypdf 逐页抽文本。"""
+    """用 pypdf 逐页抽文本；再补 pdfplumber 抽表格；抽不到文字就试 OCR。"""
     try:
         from pypdf import PdfReader
     except ImportError:
@@ -42,7 +115,19 @@ def _extract_pdf(data: bytes) -> str:
             parts.append(page.extract_text() or "")
         except Exception:
             parts.append("")
-    return "\n\n".join(p for p in parts if p.strip())
+    text = "\n\n".join(p for p in parts if p.strip())
+
+    # 表格：pdfplumber 抽出来拼成 "a | b" 文本（pypdf 只给纯文本流，表格会散）
+    tables = _extract_pdf_tables(data)
+    if tables:
+        text = (text + "\n\n【表格】\n" + tables).strip()
+
+    # 扫描版 PDF：一页文本都没抽到 → OCR 兜底
+    if not text.strip():
+        ocr = _ocr_pdf(data)
+        if ocr.strip():
+            return ocr
+    return text
 
 
 def _extract_docx(data: bytes) -> str:
@@ -75,5 +160,7 @@ def extract_text(filename: str, data: bytes) -> str:
         return _extract_docx(data)
     if suffix in (".srt", ".vtt"):
         return _extract_subtitle(data)
+    if suffix in (".png", ".jpg", ".jpeg"):
+        return _extract_image(data)
 
     raise ValueError(f"不支持的文件类型：{suffix or '（无扩展名）'}")

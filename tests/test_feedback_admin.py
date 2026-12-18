@@ -1,0 +1,76 @@
+"""反馈（赞/踩）+ 用户管理（管理员）的测试。"""
+
+import pytest
+from fastapi.testclient import TestClient
+
+from backend.main import app
+
+
+@pytest.fixture
+def client(test_db):
+    with TestClient(app) as c:
+        yield c
+
+
+def test_feedback_flow(client):
+    r = client.post("/feedback", json={"question": "q", "answer": "a",
+                                        "rating": 1, "comment": "good"})
+    assert r.status_code == 200
+    client.post("/feedback", json={"question": "q", "answer": "a", "rating": -1})
+
+    s = client.get("/feedback/stats").json()
+    assert s == {"likes": 1, "dislikes": 1, "total": 2}
+
+
+def test_feedback_bad_rating(client):
+    assert client.post("/feedback", json={"rating": 5}).status_code == 400
+
+
+def _reg(client, name):
+    r = client.post("/auth/register", json={"username": name, "password": "pw1234"})
+    assert r.status_code == 200
+    uid = r.json()["id"]
+    tok = client.post("/auth/login", json={"username": name, "password": "pw1234"}).json()["token"]
+    return uid, {"Authorization": "Bearer " + tok}
+
+
+def test_first_user_is_admin_and_admin_only_api(client, monkeypatch):
+    monkeypatch.setenv("MKAI_AUTH", "1")
+    _, ha = _reg(client, "alice")
+    _, hb = _reg(client, "bobby")
+
+    r = client.get("/auth/users", headers=ha)
+    assert r.status_code == 200
+    users = r.json()["users"]
+    assert any(u["username"] == "alice" and u["is_admin"] for u in users)
+    assert client.get("/auth/users", headers=hb).status_code == 403
+
+
+def test_admin_disable_user_then_login_403(client, monkeypatch):
+    monkeypatch.setenv("MKAI_AUTH", "1")
+    _, ha = _reg(client, "alice")
+    b_uid, _ = _reg(client, "bobby")
+
+    r = client.patch(f"/auth/users/{b_uid}", json={"disabled": True}, headers=ha)
+    assert r.status_code == 200
+
+    r = client.post("/auth/login", json={"username": "bobby", "password": "pw1234"})
+    assert r.status_code == 403
+
+
+def test_admin_promote_and_delete_user(client, monkeypatch):
+    monkeypatch.setenv("MKAI_AUTH", "1")
+    _, ha = _reg(client, "alice")
+    b_uid, hb = _reg(client, "bobby")
+
+    assert client.patch(f"/auth/users/{b_uid}", json={"is_admin": True}, headers=ha).status_code == 200
+    # 升管理员后 bobby 也能看用户列表
+    assert client.get("/auth/users", headers=hb).status_code == 200
+
+    assert client.delete(f"/auth/users/{b_uid}", headers=ha).status_code == 200
+    assert not any(u["id"] == b_uid for u in client.get("/auth/users", headers=ha).json()["users"])
+
+
+def test_user_admin_when_auth_disabled(client):
+    # 没开鉴权：本地单机 → 视作管理员，可以列用户
+    assert client.get("/auth/users").status_code == 200

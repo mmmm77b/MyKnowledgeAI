@@ -1,4 +1,4 @@
-/* 设计 token（浅色极简主题） */
+﻿/* 设计 token（浅色极简主题） */
 :root {
     --bg: #f6f8fa;
     --surface: #ffffff;
@@ -462,3 +462,7 @@ body {
         font-size: 11px;
     }
 }
+
+/* 反馈按钮（聊天回答下方 👍/👎） */
+.feedback-bar { margin-top: 6px; display: flex; gap: 6px; }
+.feedback-bar button { font-size: 12px; padding: 2px 8px; border: 1px solid #d0d7de; border-radius: 6px; background: #fff; cursor: pointer; }

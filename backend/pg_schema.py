@@ -101,6 +101,29 @@ CREATE TABLE IF NOT EXISTS users (
     id SERIAL PRIMARY KEY,
     username TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    is_admin INTEGER DEFAULT 0,
+    disabled INTEGER DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS automations (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER DEFAULT 0,
+    query TEXT NOT NULL,
+    interval_minutes INTEGER NOT NULL DEFAULT 1440,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    last_run_at TEXT,
+    last_result TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS feedback (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER DEFAULT 0,
+    question TEXT,
+    answer TEXT,
+    rating INTEGER NOT NULL,
+    comment TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -122,4 +145,5 @@ PG_MIGRATION_ROWS = [
     (1, "baseline: documents/chunks/sources/items/ingest_tasks/sessions/messages/crawl_lock"),
     (2, "users: 用户表（认证/多用户）"),
     (3, "user_isolation: documents.user_id / sessions.user_id"),
+    (4, "automations + feedback + users.is_admin/disabled"),
 ]

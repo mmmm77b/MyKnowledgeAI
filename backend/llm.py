@@ -12,6 +12,84 @@ OLLAMA_CHAT_URL = OLLAMA_HOST + "/api/chat"
 CHAT_MODEL = "qwen3:8b"
 # 让模型常驻，避免每次冷启动（实测卸载后首次调用要 20 秒以上）
 KEEP_ALIVE = "24h"
+
+
+# ---------------------------------------------------------------- 多模型接入
+# 默认走 Ollama（本地）。设了 MKAI_LLM_BASE_URL → 走 OpenAI 兼容的
+# /chat/completions 接口（任何兼容服务：OpenAI、DeepSeek、vLLM、LM Studio、
+# Ollama 的 /v1 等 —— 也就是 LiteLLM 那一套）。
+#   MKAI_LLM_BASE_URL = https://api.deepseek.com/v1
+#   MKAI_LLM_API_KEY  = sk-...
+#   MKAI_LLM_MODEL    = deepseek-chat
+# 没设 MKAI_LLM_BASE_URL → 还是原来的 Ollama。embedding 仍走 Ollama bge-m3。
+
+def _openai_base_url():
+    return os.environ.get("MKAI_LLM_BASE_URL", "").strip().rstrip("/")
+
+
+def _openai_model():
+    return os.environ.get("MKAI_LLM_MODEL", "").strip() or CHAT_MODEL
+
+
+def _openai_headers():
+    headers = {"Content-Type": "application/json"}
+    key = os.environ.get("MKAI_LLM_API_KEY", "").strip()
+    if key:
+        headers["Authorization"] = "Bearer " + key
+    return headers
+
+
+def _openai_chat(messages) -> str:
+    response = requests.post(
+        _openai_base_url() + "/chat/completions",
+        headers=_openai_headers(),
+        json={"model": _openai_model(), "messages": messages,
+              "temperature": 0.2, "stream": False},
+        timeout=300,
+    )
+    response.raise_for_status()
+    data = response.json()
+    return data["choices"][0]["message"]["content"]
+
+
+def _openai_chat_stream(messages):
+    """OpenAI 兼容接口的 SSE 流：一行 ``data: {...}``，最后 ``data: [DONE]``。"""
+    with requests.post(
+        _openai_base_url() + "/chat/completions",
+        headers=_openai_headers(),
+        json={"model": _openai_model(), "messages": messages,
+              "temperature": 0.2, "stream": True},
+        stream=True,
+        timeout=(15, 300),
+    ) as response:
+        response.raise_for_status()
+        for line in response.iter_lines():
+            if not line:
+                continue
+            text = line.decode("utf-8", "ignore").strip()
+            if not text.startswith("data:"):
+                continue
+            payload = text[5:].strip()
+            if payload == "[DONE]":
+                break
+            try:
+                data = json.loads(payload)
+                delta = data["choices"][0].get("delta") or {}
+            except (json.JSONDecodeError, KeyError, IndexError):
+                continue
+            piece = delta.get("content") or ""
+            if piece:
+                yield piece
+
+
+def llm_info():
+    """当前 LLM 配置（/llm/info 用）。"""
+    if _openai_base_url():
+        return {"provider": "openai-compatible", "base_url": _openai_base_url(),
+                "model": _openai_model()}
+    return {"provider": "ollama", "base_url": OLLAMA_HOST, "model": CHAT_MODEL}
+
+
 def chat_with_llm(prompt: str, think=None) -> str:
     """
     调用 Ollama 本地对话模型生成回答
@@ -19,6 +97,9 @@ def chat_with_llm(prompt: str, think=None) -> str:
     参数 think：True 开思考模式；False 直接回答；None 用模型默认
     返回：模型输出的回答字符串
     """
+    if _openai_base_url():
+        return _openai_chat([{"role": "user", "content": prompt}])
+
     payload = {
         "model": CHAT_MODEL,
         "messages": [
@@ -60,6 +141,9 @@ def chat_with_messages(messages: list, think=None) -> str:
 
     预留：以后接 LangGraph / function calling 也复用这个入口。
     """
+    if _openai_base_url():
+        return _openai_chat(messages)
+
     payload = {
         "model": CHAT_MODEL,
         "messages": messages,
@@ -85,6 +169,10 @@ def chat_with_llm_stream(prompt: str, think=None):
     think=False 很重要：qwen3:8b 默认会先吐 600 多个思考 token，
     实测首字要 8.2 秒；关掉之后 2.2 秒就能出正文。
     """
+    if _openai_base_url():
+        yield from _openai_chat_stream([{"role": "user", "content": prompt}])
+        return
+
     payload = {
         "model": CHAT_MODEL,
         "messages": [{"role": "user", "content": prompt}],

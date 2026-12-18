@@ -186,6 +186,14 @@ def auth_register(payload: AuthRequest):
     uid = _auth.create_user(username, password)
     if uid is None:
         raise HTTPException(status_code=409, detail="用户名已存在")
+    # 第一个注册的人 = 管理员
+    if _auth.count_users() == 1:
+        conn = get_connection()
+        try:
+            conn.execute("UPDATE users SET is_admin = 1 WHERE id = ?", (uid,))
+            conn.commit()
+        finally:
+            conn.close()
     return {"id": uid, "username": username}
 
 
@@ -197,6 +205,8 @@ def auth_login(payload: AuthRequest):
     if not user or not _auth.verify_password(payload.password or "",
                                              user["password_hash"]):
         raise HTTPException(status_code=401, detail="用户名或密码错误")
+    if user.get("disabled"):
+        raise HTTPException(status_code=403, detail="账号已被禁用")
     token = _auth.create_token(user["id"], user["username"])
     return {"token": token, "username": user["username"], "user_id": user["id"]}
 
@@ -237,11 +247,15 @@ async def startup():
     if recovered:
         log.info("启动时清理了 %s 个未完成的收录任务", recovered)
     scheduler.start()
+    from backend import automations
+    automations.start()
 
 
 @app.on_event("shutdown")
 async def shutdown():
     scheduler.stop()
+    from backend import automations
+    automations.stop()
 
 
 # 根路径测试接口
@@ -256,6 +270,13 @@ def home():
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+@app.get("/llm/info")
+def llm_info():
+    """当前 LLM 配置：provider=ollama（默认）或 openai-compatible（MKAI_LLM_BASE_URL）。"""
+    from backend import llm
+    return llm.llm_info()
 
 
 # 文档上传接口 POST
@@ -1079,3 +1100,173 @@ def video_ingest(payload: VideoRequest, request: Request):
         "total_chunks": total_chunks,
         "note": bool(note),
     }
+
+
+# ==================== 联网搜索 ====================
+
+@app.get("/web/search")
+def web_search_api(q: str, top_k: int = 5):
+    """联网搜索（DuckDuckGo HTML，不需要 key）。网络不通 → results=[]。"""
+    if not q.strip():
+        raise HTTPException(status_code=400, detail="q 不能为空")
+    if top_k < 1 or top_k > 20:
+        raise HTTPException(status_code=400, detail="top_k 必须在 1 到 20 之间")
+    from backend import web_search
+    results = web_search.search(q, top_k=top_k)
+    return {"query": q, "total": len(results), "results": results}
+
+
+# ==================== 自动化（定时研究） ====================
+
+class AutomationIn(BaseModel):
+    query: str
+    interval_minutes: int = 1440
+
+
+@app.get("/automations")
+def api_list_automations(request: Request):
+    from backend import automations
+    return {"automations": automations.list_automations(user_id=_uid(request))}
+
+
+@app.post("/automations")
+def api_create_automation(payload: AutomationIn, request: Request):
+    if not payload.query.strip():
+        raise HTTPException(status_code=400, detail="query 不能为空")
+    if payload.interval_minutes < 1 or payload.interval_minutes > 43200:
+        raise HTTPException(status_code=400, detail="interval_minutes 必须在 1 到 43200 之间")
+    from backend import automations
+    aid = automations.create_automation(_uid(request), payload.query.strip(),
+                                        payload.interval_minutes)
+    return {"id": aid, "query": payload.query.strip(),
+            "interval_minutes": payload.interval_minutes}
+
+
+@app.delete("/automations/{aid}")
+def api_delete_automation(aid: int, request: Request):
+    from backend import automations
+    if not automations.delete_automation(aid, user_id=_uid(request)):
+        raise HTTPException(status_code=404, detail="自动化不存在")
+    return {"ok": True, "deleted": aid}
+
+
+@app.post("/automations/{aid}/run")
+def api_run_automation(aid: int, request: Request):
+    from backend import automations
+    row = automations.get_automation(aid)
+    if row is None or row.get("user_id") != _uid(request):
+        raise HTTPException(status_code=404, detail="自动化不存在")
+    return automations.run_automation(aid)
+
+
+# ==================== 反馈（赞/踩） ====================
+
+class FeedbackIn(BaseModel):
+    question: str = ""
+    answer: str = ""
+    rating: int
+    comment: str = ""
+
+
+@app.post("/feedback")
+def create_feedback(payload: FeedbackIn, request: Request):
+    if payload.rating not in (1, -1):
+        raise HTTPException(status_code=400, detail="rating 只能是 1（赞）或 -1（踩）")
+    conn = get_connection()
+    try:
+        conn.execute(
+            "INSERT INTO feedback (user_id, question, answer, rating, comment) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (_uid(request), payload.question, payload.answer, payload.rating, payload.comment),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return {"ok": True}
+
+
+@app.get("/feedback/stats")
+def feedback_stats(request: Request):
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT rating, COUNT(*) c FROM feedback WHERE user_id = ? GROUP BY rating",
+            (_uid(request),),
+        ).fetchall()
+    finally:
+        conn.close()
+    counts = {int(r["rating"]): r["c"] for r in rows}
+    likes, dislikes = counts.get(1, 0), counts.get(-1, 0)
+    return {"likes": likes, "dislikes": dislikes, "total": likes + dislikes}
+
+
+# ==================== 用户管理（管理员） ====================
+
+def _is_admin(request: Request) -> bool:
+    """没开鉴权（本地单机）→ 视作管理员；开了 → 看 users.is_admin。"""
+    from backend import auth as _auth
+    if not _auth.auth_enabled():
+        return True
+    user = getattr(request.state, "user", None) or {}
+    uid = user.get("sub")
+    if not uid:
+        return False
+    conn = get_connection()
+    try:
+        row = conn.execute("SELECT is_admin FROM users WHERE id = ?", (uid,)).fetchone()
+        return bool(row and row["is_admin"])
+    finally:
+        conn.close()
+
+
+@app.get("/auth/users")
+def auth_users(request: Request):
+    if not _is_admin(request):
+        raise HTTPException(status_code=403, detail="需要管理员权限")
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT id, username, created_at, is_admin, disabled FROM users ORDER BY id"
+        ).fetchall()
+    finally:
+        conn.close()
+    return {"users": [dict(r) for r in rows]}
+
+
+@app.patch("/auth/users/{user_id}")
+def auth_update_user(user_id: int, payload: dict, request: Request):
+    if not _is_admin(request):
+        raise HTTPException(status_code=403, detail="需要管理员权限")
+    fields = {}
+    if "is_admin" in payload:
+        fields["is_admin"] = 1 if payload["is_admin"] else 0
+    if "disabled" in payload:
+        fields["disabled"] = 1 if payload["disabled"] else 0
+    if not fields:
+        raise HTTPException(status_code=400, detail="没有可更新的字段（is_admin / disabled）")
+    conn = get_connection()
+    try:
+        sets = ", ".join(f"{k} = ?" for k in fields)
+        cur = conn.execute(f"UPDATE users SET {sets} WHERE id = ?",
+                           (*fields.values(), user_id))
+        conn.commit()
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="用户不存在")
+    finally:
+        conn.close()
+    return {"ok": True}
+
+
+@app.delete("/auth/users/{user_id}")
+def auth_delete_user(user_id: int, request: Request):
+    if not _is_admin(request):
+        raise HTTPException(status_code=403, detail="需要管理员权限")
+    conn = get_connection()
+    try:
+        cur = conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+        conn.commit()
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="用户不存在")
+    finally:
+        conn.close()
+    return {"ok": True, "deleted": user_id}

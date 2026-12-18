@@ -51,11 +51,25 @@ def _tool_summarize(text):
     return chat_with_llm(prompt)
 
 
+def _tool_web_search(query):
+    """工具：联网搜索（DuckDuckGo）。"""
+    from backend import web_search
+    results = web_search.search(query, top_k=3)
+    if not results:
+        return "没有搜到结果（或网络不通）。"
+    lines = []
+    for i, r in enumerate(results):
+        lines.append(f"[{i + 1}] {r.get('title', '')} - {r.get('url', '')}\n"
+                     f"{(r.get('snippet') or '')[:200]}")
+    return "\n".join(lines)
+
+
 # 工具注册表：名字 -> (描述, 参数名, 函数)
 TOOLS = {
     "search_kb": ("在本地知识库检索相关片段", "query", _tool_search_kb),
     "fetch_url": ("抓取某个网页的正文", "url", _tool_fetch_url),
     "summarize": ("概括一段文本", "text", _tool_summarize),
+    "web_search": ("联网搜索网页（返回标题/链接/摘要）", "query", _tool_web_search),
 }
 
 

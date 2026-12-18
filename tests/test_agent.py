@@ -1,4 +1,4 @@
-"""ReAct Agent 的解析逻辑测试（不碰模型）。"""
+﻿"""ReAct Agent 的解析逻辑测试（不碰模型）。"""
 
 from backend import agent
 
@@ -28,4 +28,4 @@ def test_parse_action_without_input():
 
 
 def test_tools_registered():
-    assert set(agent.TOOLS) == {"search_kb", "fetch_url", "summarize"}
+    assert set(agent.TOOLS) == {"search_kb", "fetch_url", "summarize", "web_search"}

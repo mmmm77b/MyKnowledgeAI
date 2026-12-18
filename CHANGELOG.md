@@ -1,7 +1,18 @@
-# Changelog
+﻿# Changelog
 
 本项目的所有重要变更都记在这里。
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)；版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
+
+## [Unreleased]
+
+### Added
+
+- **多模型接入**：MKAI_LLM_BASE_URL 设了 → OpenAI 兼容 /chat/completions（DeepSeek / vLLM / LM Studio / OpenAI…）；MKAI_LLM_API_KEY / MKAI_LLM_MODEL；GET /llm/info。不设 → 还是 Ollama
+- **文档解析深度**：PDF 表格（pdfplumber → "a | b" 文本，拼进正文）；扫描版 PDF 无文本 → OCR 兜底（pytesseract，可选）；支持 .png/.jpg 图片 OCR
+- **联网搜索**：GET /web/search（DuckDuckGo HTML，不需要 key）+ Agent 新工具 web_search
+- **自动化（定时研究）**：utomations 表 + /automations CRUD + /automations/{id}/run；后台 loop 到点自动跑 RAG 问答，结果存 last_result
+- **反馈（赞/踩）**：eedback 表 + POST /feedback + GET /feedback/stats；聊天回答下方 👍/👎 按钮
+- **用户管理**：users.is_admin / disabled（migration v4）；第一个注册用户 = 管理员；GET/PATCH/DELETE /auth/users；禁用用户不能登录
 
 ## [0.1.0] - 2026-12-18
 

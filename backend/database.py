@@ -263,11 +263,41 @@ def _migration_003_user_isolation(conn):
     conn.execute("CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id)")
 
 
+def _migration_004_automations_feedback_admin(conn):
+    """自动化（定时研究）+ 反馈（赞/踩）+ 用户管理（is_admin/disabled）。"""
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS automations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER DEFAULT 0,
+            query TEXT NOT NULL,
+            interval_minutes INTEGER NOT NULL DEFAULT 1440,
+            enabled INTEGER NOT NULL DEFAULT 1,
+            last_run_at TEXT,
+            last_result TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS feedback (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER DEFAULT 0,
+            question TEXT,
+            answer TEXT,
+            rating INTEGER NOT NULL,
+            comment TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    _ensure_column(conn, "users", "is_admin", "INTEGER DEFAULT 0")
+    _ensure_column(conn, "users", "disabled", "INTEGER DEFAULT 0")
+
+
 MIGRATIONS = [
     (1, "baseline: documents/chunks/sources/items/ingest_tasks/sessions/messages/chunk_vec/crawl_lock",
      _migration_001_baseline),
     (2, "users: 用户表（认证/多用户）", _migration_002_users),
     (3, "user_isolation: documents.user_id / sessions.user_id", _migration_003_user_isolation),
+    (4, "automations + feedback + users.is_admin/disabled", _migration_004_automations_feedback_admin),
 ]
 
 

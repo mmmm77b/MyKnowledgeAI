@@ -56,6 +56,37 @@ function addMessage(role, content, scroll = true) {
     return messageDiv;
 }
 
+// 反馈：回答下面的 👍 / 👎
+function addFeedback(messageDiv, question, answer) {
+    if (messageDiv.querySelector(".feedback-bar")) return;
+    const bar = document.createElement("div");
+    bar.className = "feedback-bar";
+
+    function makeBtn(label, rating) {
+        const b = document.createElement("button");
+        b.textContent = label;
+        b.addEventListener("click", async function () {
+            bar.querySelectorAll("button").forEach(function (x) { x.disabled = true; });
+            try {
+                const resp = await fetch(API_BASE + "/feedback", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ question: question, answer: answer, rating: rating }),
+                });
+                if (!resp.ok) throw new Error("HTTP " + resp.status);
+                bar.textContent = rating === 1 ? "👍 已反馈" : "👎 已反馈";
+            } catch (e) {
+                bar.textContent = "反馈失败：" + e.message;
+            }
+        });
+        return b;
+    }
+
+    bar.appendChild(makeBtn("👍", 1));
+    bar.appendChild(makeBtn("👎", -1));
+    messageDiv.appendChild(bar);
+}
+
 // 渲染引用来源
 function renderSources(container, sources) {
     container.innerHTML = "";
@@ -174,6 +205,7 @@ async function sendMessage() {
         }
 
         if (!text) contentEl.textContent = "（没有生成内容）";
+        else addFeedback(answerMessage, question, text);
     } catch (error) {
         // 用户主动中断（新建对话/切换会话/连发）：静默返回，不显示错误
         if (error.name === "AbortError") {

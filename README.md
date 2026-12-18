@@ -120,7 +120,7 @@ python -m http.server 5500 --directory frontend
 .venv\Scripts\python.exe -m pytest tests -q
 ```
 
-179 个用例，不依赖网络和 Ollama（完全离线）。改了后端代码建议先跑一遍。
+206 个用例，不依赖网络和 Ollama（完全离线）。改了后端代码建议先跑一遍。
 
 推送到 `main` 或提 PR 时，GitHub Actions 会自动跑同一套检查（`.github/workflows/test.yml`）：pytest + 后端编译 + 前端 JS 语法。
 
@@ -275,6 +275,9 @@ MyKnowledgeAI/
 | `JINA_API_KEY` | 启用 Jina Reader 作为正文抽取的第二个后端 | 否 |
 | `OLLAMA_HOST` | Ollama 地址（默认 `http://localhost:11434`）；Docker 里设 `http://host.docker.internal:11434` | 否 |
 | `MKAI_RERANK` | 设为 `0` 关掉 LLM 重排（省时间） | 否 |
+| `MKAI_LLM_BASE_URL` | 设了 → OpenAI 兼容 `/chat/completions`（DeepSeek / vLLM / LM Studio / OpenAI…）；不设 → Ollama | 否 |
+| `MKAI_LLM_API_KEY` | OpenAI 兼容接口的 key | 否 |
+| `MKAI_LLM_MODEL` | 用哪个模型（不设 → qwen3:8b） | 否 |
 | `MKAI_LOG_LEVEL` | 日志级别（DEBUG/INFO/WARNING/ERROR） | 否 |
 | `MKAI_AUTH` | 设为 `1` 开启登录鉴权（默认 0 = 单机不鉴权）；登录页 `login.html` | 否 |
 | `MKAI_AUTH_SECRET` | JWT 签名密钥（不设会自动生成存 `data/.auth_secret`） | 否 |
@@ -317,7 +320,7 @@ curl -X PUT http://127.0.0.1:8000/scheduler \
 | 向量索引 | sqlite-vec（`chunk_vec` 虚表，cosine KNN）；没装扩展自动回退全表扫描 |
 | 调度多进程 | 有 `crawl_lock` 表（DB CAS 锁），多 worker 只抓一份 |
 | 上传格式 | .txt / .md / .pdf / .docx / .srt / .vtt 均可（`doc_parse.py`）；旧版只支持 .txt |
-| 测试覆盖 | 179 个 pytest 用例 + CI；scheduler / summarize / HTTP 层已补；真 Ollama / 前端 JS 未覆盖 |
+| 测试覆盖 | 206 个 pytest 用例 + CI；scheduler / summarize / HTTP 层已补；真 Ollama / 前端 JS 未覆盖 |
 | 限流是进程内 | 默认 120 次/分钟/IP（`MKAI_RATE_LIMIT` 可调，0=关）；多 worker 各算各的 |
 | 分页仅 /documents | `/documents?limit=&offset=`；其它列表暂无分页 |
 | 无认证 | 接口完全开放，只适合本机 / 内网使用 |
@@ -344,7 +347,7 @@ curl -X PUT http://127.0.0.1:8000/scheduler \
 | ✅ | PDF / docx 解析 | 已上线：`doc_parse.py`（pypdf / python-docx） | 上传即解析入库 |
 | ✅ | Docker 部署 | 已上线：`Dockerfile` + `docker-compose.yml` | 一条命令起全栈 |
 | ✅ | 前端 UI 补齐 | 已上线：agent 页 + 上传/语义搜索/视频/导出入口 + shell.js 统一导航 | — |
-| ✅ | 补测试：scheduler / summarize / HTTP 层 | 已上线：TestClient + 三个层面的测试 | 179 个用例 |
+| ✅ | 补测试：scheduler / summarize / HTTP 层 | 已上线：TestClient + 三个层面的测试 | 206 个用例 |
 | ✅ | 评估集 | 已上线：`data/eval_set.json` + `scripts/eval_retrieval.py` | hit@k / MRR |
 | ✅ | schema 版本化 | 已上线：`schema_migrations` + `MIGRATIONS` | `get_schema_version()` |
 | ✅ | 分页 + 限流 | 已上线：`/documents?limit=&offset=` + `ratelimit`（429） | — |
