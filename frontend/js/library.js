@@ -328,5 +328,127 @@ document.getElementById("reload").addEventListener("click", function () {
     loadStats();
 });
 
+
+// ---------------------------------------------------------------- 上传 / 视频 / 语义搜索
+
+const actionMsg = document.getElementById("action-msg");
+
+
+async function uploadFile(file) {
+    actionMsg.textContent = "上传中：" + file.name + " …";
+    actionMsg.className = "msg";
+
+    const form = new FormData();
+    form.append("file", file);
+
+    try {
+        const response = await fetch(API + "/documents/upload", {
+            method: "POST",
+            body: form
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "HTTP " + response.status);
+
+        actionMsg.textContent =
+            "已上传：" + data.filename + " → " + data.total_chunks + " 个片段";
+        actionMsg.className = "msg";
+        load();
+        loadStats();
+    } catch (error) {
+        actionMsg.textContent = "上传失败：" + error.message;
+        actionMsg.className = "msg";
+    }
+}
+
+
+document.getElementById("upload-file").addEventListener("change", function (event) {
+    const file = event.target.files && event.target.files[0];
+    if (file) uploadFile(file);
+    event.target.value = "";   // 允许重复上传同一个文件
+});
+
+
+async function addVideo() {
+    const input = document.getElementById("video-url");
+    const url = input.value.trim();
+    if (!url) { alert("请输入视频 URL"); return; }
+
+    const btn = document.getElementById("video-btn");
+    btn.disabled = true;
+    actionMsg.textContent = "抓取视频字幕中（yt-dlp，可能要几十秒）…";
+    actionMsg.className = "msg";
+
+    try {
+        const response = await fetch(API + "/videos/ingest", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ url: url })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "HTTP " + response.status);
+
+        actionMsg.textContent = "已添加视频：" + data.title + "（" + data.total_chunks + " 个片段）";
+        input.value = "";
+        load();
+        loadStats();
+    } catch (error) {
+        actionMsg.textContent = "添加失败：" + error.message;
+    } finally {
+        btn.disabled = false;
+    }
+}
+
+
+document.getElementById("video-btn").addEventListener("click", addVideo);
+
+
+async function semanticSearch() {
+    const q = document.getElementById("semantic-q").value.trim();
+    const box = document.getElementById("semantic-result");
+    if (!q) { alert("请输入搜索内容"); return; }
+
+    box.innerHTML = '<div class="msg">搜索中（混合检索 + LLM 重排）…</div>';
+    try {
+        const response = await fetch(API + "/search?query=" + encodeURIComponent(q) + "&top_k=5");
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "HTTP " + response.status);
+
+        box.innerHTML = "";
+        (data.results || []).forEach(function (item, index) {
+            const div = document.createElement("div");
+            div.className = "search-result-item";
+            const score = document.createElement("div");
+            score.className = "score";
+            score.textContent = "片段 " + (index + 1) + " · score " + Number(item.score).toFixed(4);
+            div.appendChild(score);
+            const text = document.createElement("div");
+            text.textContent = item.content;
+            div.appendChild(text);
+            box.appendChild(div);
+        });
+        if (!data.results || !data.results.length) {
+            box.innerHTML = '<div class="msg">没搜到相关内容</div>';
+        }
+    } catch (error) {
+        box.innerHTML = '<div class="msg">搜索失败：' + error.message + "</div>";
+    }
+}
+
+
+document.getElementById("semantic-btn").addEventListener("click", semanticSearch);
+document.getElementById("semantic-q").addEventListener("keydown", function (event) {
+    if (event.key === "Enter") { event.preventDefault(); semanticSearch(); }
+});
+
+
+// 导出链接指向后端（相对路径会指到前端 5500，所以用 JS 设绝对地址）
+document.querySelectorAll(".mini-link").forEach(function (link) {
+    const path = link.getAttribute("href");
+    if (path && path.indexOf("/export") === 0) {
+        link.href = API + path;
+    }
+});
+
+
 load();
 loadStats();

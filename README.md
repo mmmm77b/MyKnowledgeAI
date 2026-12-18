@@ -105,9 +105,10 @@ python -m http.server 5500 --directory frontend
 | 页面 | 地址 | 干什么 |
 |---|---|---|
 | 问答 | `http://127.0.0.1:5500/index.html` | 基于知识库提问 |
-| **知识库** | `http://127.0.0.1:5500/library.html` | 看已收录内容、读笔记、删除 |
+| **知识库** | `http://127.0.0.1:5500/library.html` | 看已收录内容、读笔记、删除；上传 / 语义搜索 / 视频 / 导出 |
 | 热点榜 | `http://127.0.0.1:5500/hotspots.html` | 看今天有什么值得读的 |
 | 抓取设置 | `http://127.0.0.1:5500/sources.html` | 改抓哪些源、关键词、权重、定时 |
+| ReAct Agent | `http://127.0.0.1:5500/agent.html` | 让 Agent 自己调工具多步推理（看 steps 轨迹） |
 
 ### 5. 跑测试
 
@@ -148,8 +149,8 @@ python -m http.server 5500 --directory frontend
 ## 架构
 
 ```
- 前端（4 个页面，纯静态，无构建）
-   index / hotspots / library / sources
+ 前端（5 个页面，纯静态，无构建）
+   index / hotspots / library / sources / agent
               │  HTTP :8000
    ┌──────────▼───────────────────────────┐
    │ backend/main.py   接口层              │
@@ -199,10 +200,11 @@ MyKnowledgeAI/
 ├─ frontend/
 │  ├─ index.html         问答页
 │  ├─ hotspots.html      热点榜
-│  ├─ library.html       知识库（列表 / 笔记 / 删除）
+│  ├─ library.html       知识库（列表 / 笔记 / 删除 / 上传 / 语义搜索 / 视频 / 导出）
 │  ├─ sources.html       抓取设置
+│  ├─ agent.html         ReAct Agent
 │  ├─ css/style.css
-│  └─ js/  app.js · hotspots.js · library.js · sources.js
+│  └─ js/  app.js · hotspots.js · library.js · sources.js · agent.js · api.js
 ├─ data/
 │  ├─ knowledge.db       SQLite（不进版本库）
 │  └─ sources.json       采集源配置（进版本库，前端可改）

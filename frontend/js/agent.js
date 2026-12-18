@@ -1,0 +1,88 @@
+// ReAct Agent 页：调 POST /agent，展示答案与 steps 轨迹
+
+const agentQ = document.getElementById("agent-q");
+const agentRun = document.getElementById("agent-run");
+const agentMsg = document.getElementById("agent-msg");
+const agentAnswer = document.getElementById("agent-answer");
+const agentSteps = document.getElementById("agent-steps");
+
+function setAgentMsg(text, kind) {
+    agentMsg.textContent = text || "";
+    agentMsg.className = "msg" + (kind ? " " + kind : "");
+}
+
+function renderStep(step) {
+    const box = document.createElement("div");
+    box.className = "step";
+
+    const tag = document.createElement("span");
+    tag.className = "tag";
+
+    if (step.type === "tool") {
+        tag.textContent = "工具 " + step.tool;
+        box.appendChild(tag);
+
+        const input = document.createElement("div");
+        input.innerHTML = '<span class="k">输入：</span>';
+        input.appendChild(document.createTextNode(step.input || ""));
+        box.appendChild(input);
+
+        const obs = document.createElement("pre");
+        obs.textContent = "观察：" + (step.observation || "");
+        box.appendChild(obs);
+    } else if (step.type === "final") {
+        tag.textContent = "最终答案";
+        box.appendChild(tag);
+    } else if (step.type === "retry") {
+        tag.textContent = "格式不对，重试";
+        box.appendChild(tag);
+        const pre = document.createElement("pre");
+        pre.textContent = step.raw || "";
+        box.appendChild(pre);
+    } else if (step.type === "bad_tool") {
+        tag.textContent = "未知工具 " + (step.tool || "");
+        box.appendChild(tag);
+    } else {
+        tag.textContent = step.type || "step";
+        box.appendChild(tag);
+    }
+    return box;
+}
+
+async function runAgent() {
+    const question = agentQ.value.trim();
+    if (!question) { alert("请输入问题"); return; }
+
+    agentRun.disabled = true;
+    agentRun.textContent = "运行中…";
+    setAgentMsg("Agent 正在思考（多步推理，可能要十几秒）…");
+    agentAnswer.style.display = "none";
+    agentSteps.innerHTML = "";
+
+    try {
+        const data = await apiPost("/agent", { question: question });
+        agentAnswer.style.display = "";
+        agentAnswer.textContent = data.answer || "（没有答案）";
+
+        const title = document.createElement("div");
+        title.className = "steps-title";
+        title.textContent = "思考轨迹（" + (data.steps || []).length + " 步）";
+        agentSteps.appendChild(title);
+
+        (data.steps || []).forEach(function (step) {
+            agentSteps.appendChild(renderStep(step));
+        });
+
+        setAgentMsg("");
+    } catch (error) {
+        setAgentMsg("失败：" + error.message, "err");
+    } finally {
+        agentRun.disabled = false;
+        agentRun.textContent = "运行";
+    }
+}
+
+agentRun.addEventListener("click", runAgent);
+agentQ.addEventListener("keydown", function (event) {
+    if (event.key === "Enter") { event.preventDefault(); runAgent(); }
+});

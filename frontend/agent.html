@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ReAct Agent - MyKnowledgeAI</title>
+    <link rel="stylesheet" href="css/style.css?v=9">
+    <style>
+        .agent-page {
+            max-width: 920px;
+            margin: 0 auto;
+            padding: 32px 20px 100px;
+        }
+
+        .back {
+            font-size: 13px;
+            color: #64748b;
+            text-decoration: none;
+        }
+
+        .page-head {
+            margin: 14px 0 20px;
+        }
+
+        .page-head h1 {
+            font-size: 24px;
+        }
+
+        .page-head .sub {
+            color: #64748b;
+            font-size: 13px;
+            margin-top: 6px;
+            line-height: 1.7;
+        }
+
+        .agent-form {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+
+        .agent-form input {
+            flex: 1;
+            font-size: 14px;
+            padding: 10px 12px;
+            border: 1px solid #d0d7de;
+            border-radius: 8px;
+            font-family: inherit;
+        }
+
+        .agent-form button {
+            font-size: 14px;
+            padding: 10px 20px;
+            border-radius: 8px;
+            border: 1px solid #1f2328;
+            background: #1f2328;
+            color: #fff;
+            cursor: pointer;
+        }
+
+        .agent-form button:disabled {
+            opacity: .55;
+            cursor: not-allowed;
+        }
+
+        .answer-box {
+            background: #fff;
+            border: 1px solid #e5e7eb;
+            border-radius: 12px;
+            padding: 16px 20px;
+            margin-bottom: 16px;
+            line-height: 1.8;
+            font-size: 14px;
+            white-space: pre-wrap;
+        }
+
+        .steps-title {
+            font-size: 13px;
+            color: #656d76;
+            margin: 18px 0 8px;
+        }
+
+        .step {
+            border: 1px solid #e5e7eb;
+            border-radius: 10px;
+            padding: 12px 16px;
+            margin-bottom: 10px;
+            font-size: 13px;
+            line-height: 1.7;
+        }
+
+        .step .tag {
+            display: inline-block;
+            font-size: 11px;
+            padding: 2px 8px;
+            border-radius: 6px;
+            background: #f3f4f6;
+            color: #656d76;
+            margin-right: 8px;
+        }
+
+        .step .k {
+            color: #656d76;
+        }
+
+        .step pre {
+            margin: 6px 0 0;
+            white-space: pre-wrap;
+            word-break: break-word;
+            font-family: inherit;
+            color: #334155;
+        }
+
+        .msg {
+            font-size: 13px;
+            color: #656d76;
+        }
+
+        .msg.err {
+            color: #b91c1c;
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="agent-page">
+
+    <a class="back" href="index.html">← 返回问答</a>
+
+    <div class="page-head">
+        <h1>ReAct Agent</h1>
+        <p class="sub">
+            手写 ReAct：模型自己决定要不要调工具（search_kb / fetch_url / summarize），
+            多步推理后给最终答案。下面是它的思考轨迹。
+        </p>
+    </div>
+
+    <div class="agent-form">
+        <input id="agent-q" type="text" placeholder="问一个问题，比如：知识库里讲了什么 RAG 相关内容？">
+        <button id="agent-run">运行</button>
+    </div>
+
+    <div id="agent-msg" class="msg"></div>
+    <div id="agent-answer" class="answer-box" style="display:none;"></div>
+    <div id="agent-steps"></div>
+
+</div>
+
+<script src="js/api.js?v=9"></script>
+<script src="js/agent.js?v=9"></script>
+
+</body>
+
+</html>
