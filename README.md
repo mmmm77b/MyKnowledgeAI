@@ -1,4 +1,4 @@
-﻿# MyKnowledgeAI
+# MyKnowledgeAI
 
 [![tests](https://github.com/mmmm77b/MyKnowledgeAI/actions/workflows/test.yml/badge.svg)](https://github.com/mmmm77b/MyKnowledgeAI/actions/workflows/test.yml)
 
@@ -12,6 +12,7 @@
 | 文档 | 内容 | 什么时候看 |
 |---|---|---|
 | **本文件** | 项目定位、功能清单、快速开始、路线图 | 第一次接触 |
+| [docs/项目总览.md](docs/项目总览.md) | **一页总览：已实现 / 未实现 / 未来期望** | 想快速知道全貌 |
 | [docs/项目框架.md](docs/项目框架.md) | 分层架构、三条数据流、表结构、接口清单、性能基线 | 要改代码 |
 | [docs/架构演进.md](docs/架构演进.md) | 现状 vs 目标架构图、逐模块差异、演进分段、决策分支 | 规划方向 |
 | [docs/交接文档.md](docs/交接文档.md) | 代码地图、设计决策与原因、踩坑记录、技术债、待办 | **接手项目必读** |
