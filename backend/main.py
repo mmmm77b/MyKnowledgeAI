@@ -402,6 +402,49 @@ def get_document(document_id: int, request: Request):
     return data
 
 
+class NoteEdit(BaseModel):
+    """PATCH /documents/{id}/note 的请求体：只改传了的字段（model_dump(exclude_unset)）。"""
+    tldr: str | None = None
+    problem: str | None = None
+    points: list[str] | None = None
+    lecture: str | None = None
+    tags: list[str] | None = None
+
+
+@app.patch("/documents/{document_id}/note")
+def update_document_note(document_id: int, payload: NoteEdit, request: Request):
+    """编辑一篇文档的 AI 笔记（部分字段）：tldr / problem / points / lecture / tags。
+
+    只覆盖 payload 里出现的字段；没传的保持原样。tags 也在这里改。
+    """
+    data = payload.model_dump(exclude_unset=True)
+
+    # 清洗：tags / points 去空白、去空串
+    for field in ("tags", "points"):
+        if field in data and data[field] is not None:
+            data[field] = [s.strip() for s in data[field] if str(s).strip()]
+    if data.get("tags") is not None and len(data["tags"]) > 20:
+        raise HTTPException(status_code=400, detail="tags 最多 20 个")
+
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT id, summary FROM documents WHERE id = ? AND user_id = ?",
+            (document_id, _uid(request)),
+        ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="文档不存在")
+
+        note = _parse_note(row["summary"]) or {}
+        note.update(data)
+        conn.execute(
+            "UPDATE documents SET summary = ? WHERE id = ?",
+            (json.dumps(note, ensure_ascii=False), document_id),
+        )
+        conn.commit()
+
+    return {"id": document_id, "note": note}
+
+
 @app.delete("/documents/{document_id}")
 def delete_document(document_id: int, request: Request):
     """硬删：文档和它的片段一起删。

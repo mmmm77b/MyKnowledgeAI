@@ -1,4 +1,5 @@
 import json
+import os
 import re
 
 from backend.database import get_connection, vec_available
@@ -38,7 +39,12 @@ def save_document_chunks(document_id: int, text: str):
     改成按 BATCH_SIZE 分批后，同样 38 段只需几秒。
     """
 
-    chunks = split_text(clean_text(text))
+    cleaned = clean_text(text)
+    if os.environ.get("MKAI_SEMANTIC_CHUNK") == "1":
+        from backend.chunking import split_text_semantic
+        chunks = split_text_semantic(cleaned)
+    else:
+        chunks = split_text(cleaned)
 
     conn = get_connection()
     cursor = conn.cursor()

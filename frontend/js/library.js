@@ -1,4 +1,4 @@
-﻿// 知识库页：概览 + 列表 + 详情 + 删除
+// 知识库页：概览 + 列表 + 详情 + 删除
 const API = window.MKAI_API_BASE || "http://127.0.0.1:8000";
 
 const statsEl = document.getElementById("stats");
@@ -188,6 +188,12 @@ function renderNote(container, data) {
         empty.className = "msg";
         empty.textContent = "这篇没有 AI 笔记（可能是早期上传的）。";
         container.appendChild(empty);
+
+        const addBtn = document.createElement("button");
+        addBtn.className = "note-edit-btn";
+        addBtn.textContent = "✏️ 添加笔记";
+        addBtn.addEventListener("click", function () { showNoteEditor(container, data); });
+        container.appendChild(addBtn);
         return;
     }
 
@@ -227,6 +233,93 @@ function renderNote(container, data) {
     }
 
     container.appendChild(block);
+
+    const editBtn = document.createElement("button");
+    editBtn.className = "note-edit-btn";
+    editBtn.textContent = "✏️ 编辑笔记";
+    editBtn.addEventListener("click", function () { showNoteEditor(container, data); });
+    container.appendChild(editBtn);
+}
+
+
+function showNoteEditor(container, data) {
+    const note = data.note || {};
+
+    const box = document.createElement("div");
+    box.className = "note-editor";
+
+    function addField(labelText, el) {
+        const label = document.createElement("label");
+        label.textContent = labelText;
+        label.appendChild(el);
+        box.appendChild(label);
+        return el;
+    }
+
+    const tldr = document.createElement("input");
+    tldr.value = note.tldr || "";
+    addField("一句话（tldr）", tldr);
+
+    const problem = document.createElement("input");
+    problem.value = note.problem || "";
+    addField("解决的问题", problem);
+
+    const points = document.createElement("textarea");
+    points.rows = 4;
+    points.value = (note.points || []).join("\n");
+    addField("核心知识点（每行一条）", points);
+
+    const lecture = document.createElement("textarea");
+    lecture.rows = 5;
+    lecture.value = note.lecture || "";
+    addField("讲解", lecture);
+
+    const tags = document.createElement("input");
+    tags.value = (note.tags || []).join(", ");
+    addField("标签（逗号分隔）", tags);
+
+    const save = document.createElement("button");
+    save.textContent = "保存";
+    const cancel = document.createElement("button");
+    cancel.textContent = "取消";
+    box.appendChild(save);
+    box.appendChild(cancel);
+
+    const msg = document.createElement("div");
+    msg.className = "msg";
+    box.appendChild(msg);
+
+    cancel.addEventListener("click", function () { box.remove(); });
+    save.addEventListener("click", async function () {
+        const payload = {
+            tldr: tldr.value.trim(),
+            problem: problem.value.trim(),
+            points: points.value.split("\n").map(function (s) { return s.trim(); }).filter(Boolean),
+            lecture: lecture.value.trim(),
+            tags: tags.value.split(/[,，]/).map(function (s) { return s.trim(); }).filter(Boolean),
+        };
+        save.disabled = true;
+        try {
+            const resp = await fetch(API + "/documents/" + data.id + "/note", {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload),
+            });
+            const res = await resp.json();
+            if (!resp.ok) throw new Error(res.detail || ("HTTP " + resp.status));
+
+            data.note = res.note;
+            container.innerHTML = "";
+            renderNote(container, data);
+            renderRaw(container, data);
+            renderActions(container, data, container.parentElement);
+        } catch (error) {
+            msg.textContent = "保存失败：" + error.message;
+            save.disabled = false;
+        }
+    });
+
+    container.appendChild(box);
 }
 
 

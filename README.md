@@ -1,4 +1,4 @@
-# MyKnowledgeAI
+﻿# MyKnowledgeAI
 
 [![tests](https://github.com/mmmm77b/MyKnowledgeAI/actions/workflows/test.yml/badge.svg)](https://github.com/mmmm77b/MyKnowledgeAI/actions/workflows/test.yml)
 
@@ -118,7 +118,7 @@ python -m http.server 5500 --directory frontend
 .venv\Scripts\python.exe -m pytest tests -q
 ```
 
-166 个用例，不依赖网络和 Ollama（完全离线）。改了后端代码建议先跑一遍。
+179 个用例，不依赖网络和 Ollama（完全离线）。改了后端代码建议先跑一遍。
 
 推送到 `main` 或提 PR 时，GitHub Actions 会自动跑同一套检查（`.github/workflows/test.yml`）：pytest + 后端编译 + 前端 JS 语法。
 
@@ -279,6 +279,7 @@ MyKnowledgeAI/
 | `MKAI_RATE_LIMIT` / `MKAI_RATE_WINDOW` | 限流（默认 120 次/60 秒/IP；0=关） | 否 |
 | `MKAI_REDIS_URL` | 设了就把长任务（收录/抓取）丢 Redis 队列 `mkai:tasks`，由 `python -m backend.worker` 做；不设=线程（默认） | 否 |
 | `MKAI_DB_URL` | 设了就用 Postgres（如 `postgresql://mkai:mkai@postgres:5432/mkai`）；不设=SQLite（默认） | 否 |
+| `MKAI_SEMANTIC_CHUNK` | 设为 `1` → 语义分块（句子 + embedding 余弦阈值）；默认还是定长 300/50 | 否 |
 
 ### 定时抓取
 
@@ -314,7 +315,7 @@ curl -X PUT http://127.0.0.1:8000/scheduler \
 | 向量索引 | sqlite-vec（`chunk_vec` 虚表，cosine KNN）；没装扩展自动回退全表扫描 |
 | 调度多进程 | 有 `crawl_lock` 表（DB CAS 锁），多 worker 只抓一份 |
 | 上传格式 | .txt / .md / .pdf / .docx / .srt / .vtt 均可（`doc_parse.py`）；旧版只支持 .txt |
-| 测试覆盖 | 166 个 pytest 用例 + CI；scheduler / summarize / HTTP 层已补；真 Ollama / 前端 JS 未覆盖 |
+| 测试覆盖 | 179 个 pytest 用例 + CI；scheduler / summarize / HTTP 层已补；真 Ollama / 前端 JS 未覆盖 |
 | 限流是进程内 | 默认 120 次/分钟/IP（`MKAI_RATE_LIMIT` 可调，0=关）；多 worker 各算各的 |
 | 分页仅 /documents | `/documents?limit=&offset=`；其它列表暂无分页 |
 | 无认证 | 接口完全开放，只适合本机 / 内网使用 |
@@ -341,7 +342,7 @@ curl -X PUT http://127.0.0.1:8000/scheduler \
 | ✅ | PDF / docx 解析 | 已上线：`doc_parse.py`（pypdf / python-docx） | 上传即解析入库 |
 | ✅ | Docker 部署 | 已上线：`Dockerfile` + `docker-compose.yml` | 一条命令起全栈 |
 | ✅ | 前端 UI 补齐 | 已上线：agent 页 + 上传/语义搜索/视频/导出入口 + shell.js 统一导航 | — |
-| ✅ | 补测试：scheduler / summarize / HTTP 层 | 已上线：TestClient + 三个层面的测试 | 166 个用例 |
+| ✅ | 补测试：scheduler / summarize / HTTP 层 | 已上线：TestClient + 三个层面的测试 | 179 个用例 |
 | ✅ | 评估集 | 已上线：`data/eval_set.json` + `scripts/eval_retrieval.py` | hit@k / MRR |
 | ✅ | schema 版本化 | 已上线：`schema_migrations` + `MIGRATIONS` | `get_schema_version()` |
 | ✅ | 分页 + 限流 | 已上线：`/documents?limit=&offset=` + `ratelimit`（429） | — |
@@ -351,6 +352,8 @@ curl -X PUT http://127.0.0.1:8000/scheduler \
 | ✅ | nginx 反代 | 已上线：`docker/nginx.conf` `/api/*`→backend；前端 `shell.js` 自动识别 `/api` 同源基地址 | `:5500` 单入口 |
 | ✅ | Redis 队列 | 已上线：`task_queue.py` + `worker.py`；`MKAI_REDIS_URL` 设了 → 收录/抓取进 `mkai:tasks` → worker 做 | 不设=线程（默认） |
 | ✅ | Postgres | 已上线：`pg_compat.py` + `pg_schema.py` + `migrate_to_postgres.py`；`MKAI_DB_URL` 设了 → PG（不设=SQLite） | compose 带 postgres:16 |
+| ✅ | 编辑笔记 / tags | 已上线：`PATCH /documents/{id}/note` + library 详情「✏️ 编辑笔记」 | 可改 tldr/points/tags |
+| ✅ | 语义分块 | 已上线：`split_text_semantic`（句子+embedding 余弦阈值）；`MKAI_SEMANTIC_CHUNK=1` 开 | 默认仍定长 300/50 |
 
 ---
 
