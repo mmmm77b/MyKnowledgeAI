@@ -6,9 +6,13 @@
    所以统一带 keep_alive 让它常驻（代价约 700MB 显存）
 """
 
+import os
+
 import requests
 
-OLLAMA_URL = "http://localhost:11434/api/embed"
+# 和 llm.py 用同一个 OLLAMA_HOST 环境变量（Docker 里指向宿主机）
+_OLLAMA_HOST = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
+OLLAMA_URL = _OLLAMA_HOST + "/api/embed"
 MODEL_NAME = "bge-m3"
 
 # 让模型常驻 24 小时，避免冷启动的 20 秒惩罚

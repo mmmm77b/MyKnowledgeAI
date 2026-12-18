@@ -1,9 +1,13 @@
 # 导入 requests 库，用来发送 http 请求，和 Ollama 通信
 import json
+import os
 
 import requests
+
+# Ollama 地址：默认本地 11434；Docker 里用 OLLAMA_HOST=http://host.docker.internal:11434
+OLLAMA_HOST = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
 # Ollama 对话接口地址，本地默认端口 11434
-OLLAMA_CHAT_URL = "http://localhost:11434/api/chat"
+OLLAMA_CHAT_URL = OLLAMA_HOST + "/api/chat"
 # 指定使用的模型名称，要和 ollama pull 拉取的名字一致
 CHAT_MODEL = "qwen3:8b"
 # 让模型常驻，避免每次冷启动（实测卸载后首次调用要 20 秒以上）

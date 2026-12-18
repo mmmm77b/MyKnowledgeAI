@@ -1,0 +1,28 @@
+# MyKnowledgeAI — Docker Compose
+#
+#   docker compose up -d --build
+#   浏览器打开 http://127.0.0.1:5500/index.html
+#
+# 前置：宿主机上有 Ollama 在跑（含 qwen3:8b 和 bge-m3 两个模型）。
+# 容器里通过 host.docker.internal:11434 连宿主机的 Ollama。
+#
+# 数据在 ./data（挂载进 backend 容器，持久化）。
+
+services:
+  backend:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      OLLAMA_HOST: http://host.docker.internal:11434
+    volumes:
+      - ./data:/app/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  frontend:
+    image: nginx:alpine
+    ports:
+      - "5500:80"
+    volumes:
+      - ./frontend:/usr/share/nginx/html:ro

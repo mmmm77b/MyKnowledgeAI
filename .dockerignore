@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.git/
+data/knowledge.db
+data/backups/
+tests/
+docs/
+.github/
+script
+*.md

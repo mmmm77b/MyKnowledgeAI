@@ -129,6 +129,19 @@ python -m http.server 5500 --directory frontend
 逐项检查 Python / 虚拟环境 / 依赖 / Ollama / 模型 / 采集源配置 / 数据库 / 端口，
 每项给出「通过 / 警告 / 失败」，失败项会附上具体怎么修。退出码 0 = 没有失败项。
 
+### 7. Docker 部署（可选）
+
+```bash
+docker compose up -d --build
+# 浏览器打开 http://127.0.0.1:5500/index.html
+```
+
+- `backend`（`Dockerfile`，uvicorn :8000）+ `frontend`（nginx，:5500）
+- 前置：宿主机有 Ollama（含 qwen3:8b + bge-m3）。容器通过
+  `OLLAMA_HOST=http://host.docker.internal:11434` 连宿主机的 Ollama。
+- `./data` 挂进 backend 容器（数据持久化）。
+- 换 Ollama 地址：改 `docker-compose.yml` 里的 `OLLAMA_HOST`（或容器 env）。
+
 ---
 
 ## 一次完整的使用流程
@@ -246,6 +259,9 @@ MyKnowledgeAI/
 | 变量 | 作用 | 必需 |
 |---|---|---|
 | `JINA_API_KEY` | 启用 Jina Reader 作为正文抽取的第二个后端 | 否 |
+| `OLLAMA_HOST` | Ollama 地址（默认 `http://localhost:11434`）；Docker 里设 `http://host.docker.internal:11434` | 否 |
+| `MKAI_RERANK` | 设为 `0` 关掉 LLM 重排（省时间） | 否 |
+| `MKAI_LOG_LEVEL` | 日志级别（DEBUG/INFO/WARNING/ERROR） | 否 |
 
 ### 定时抓取
 
