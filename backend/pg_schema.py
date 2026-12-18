@@ -1,0 +1,125 @@
+"""Postgres 版的建表 DDL（和 SQLite 的 baseline + v2 users + v3 user_id 等价）。
+
+设了 MKAI_DB_URL 时 database.init_db() 会走这里。没有 chunk_vec 虚表
+（sqlite-vec 是 SQLite 的）→ 检索自动走全表余弦（retryeval._scan_search）。
+"""
+
+PG_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS documents (
+    id SERIAL PRIMARY KEY,
+    filename TEXT NOT NULL,
+    content TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    source_url TEXT,
+    title TEXT,
+    summary TEXT,
+    user_id INTEGER DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS chunks (
+    id SERIAL PRIMARY KEY,
+    document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    chunk_index INTEGER NOT NULL,
+    content TEXT NOT NULL,
+    embedding TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS sources (
+    id SERIAL PRIMARY KEY,
+    source_id TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    weight REAL DEFAULT 1.0,
+    backend TEXT,
+    ok INTEGER,
+    latency_ms INTEGER,
+    last_run_at TEXT,
+    last_error TEXT
+);
+
+CREATE TABLE IF NOT EXISTS items (
+    id SERIAL PRIMARY KEY,
+    source_id TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    url TEXT NOT NULL,
+    url_hash TEXT NOT NULL,
+    title_simhash TEXT,
+    summary TEXT,
+    published_at TEXT NOT NULL,
+    engagement REAL DEFAULT 0,
+    document_id INTEGER,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (source_id, external_id)
+);
+
+CREATE TABLE IF NOT EXISTS ingest_tasks (
+    item_id INTEGER PRIMARY KEY,
+    running INTEGER DEFAULT 0,
+    document_id INTEGER,
+    chunks INTEGER DEFAULT 0,
+    note TEXT,
+    error TEXT,
+    needs_text INTEGER DEFAULT 0,
+    reason TEXT,
+    extract_backend TEXT,
+    started_at TEXT,
+    finished_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    id SERIAL PRIMARY KEY,
+    title TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    user_id INTEGER DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS messages (
+    id SERIAL PRIMARY KEY,
+    session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    role TEXT NOT NULL,
+    content TEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS crawl_lock (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    owner TEXT,
+    expires_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS scheduler_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    enabled INTEGER NOT NULL DEFAULT 1,
+    interval_minutes INTEGER NOT NULL DEFAULT 30,
+    last_run_at TEXT,
+    next_run_at TEXT,
+    last_error TEXT
+);
+
+CREATE TABLE IF NOT EXISTS users (
+    id SERIAL PRIMARY KEY,
+    username TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    version INTEGER PRIMARY KEY,
+    name TEXT,
+    applied_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_items_url_hash ON items(url_hash);
+CREATE INDEX IF NOT EXISTS idx_items_published ON items(published_at);
+CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id);
+CREATE INDEX IF NOT EXISTS idx_documents_user ON documents(user_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+"""
+
+# sqlite MIGRATIONS 的三条（版本、名字）——PG 建完表后写进 schema_migrations
+PG_MIGRATION_ROWS = [
+    (1, "baseline: documents/chunks/sources/items/ingest_tasks/sessions/messages/crawl_lock"),
+    (2, "users: 用户表（认证/多用户）"),
+    (3, "user_isolation: documents.user_id / sessions.user_id"),
+]

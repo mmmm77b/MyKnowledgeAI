@@ -1,4 +1,4 @@
-# MyKnowledgeAI
+﻿# MyKnowledgeAI
 
 [![tests](https://github.com/mmmm77b/MyKnowledgeAI/actions/workflows/test.yml/badge.svg)](https://github.com/mmmm77b/MyKnowledgeAI/actions/workflows/test.yml)
 
@@ -117,7 +117,7 @@ python -m http.server 5500 --directory frontend
 .venv\Scripts\python.exe -m pytest tests -q
 ```
 
-159 个用例，不依赖网络和 Ollama（完全离线）。改了后端代码建议先跑一遍。
+166 个用例，不依赖网络和 Ollama（完全离线）。改了后端代码建议先跑一遍。
 
 推送到 `main` 或提 PR 时，GitHub Actions 会自动跑同一套检查（`.github/workflows/test.yml`）：pytest + 后端编译 + 前端 JS 语法。
 
@@ -145,6 +145,10 @@ docker compose up -d --build
 - **Redis 队列**：compose 里多了 `redis`（redis:7-alpine）和 `worker`（`python -m backend.worker`）。
   backend 设了 `MKAI_REDIS_URL=redis://redis:6379/0` → 长任务（收录 / 抓取）`LPUSH` 进 `mkai:tasks`，worker `BRPOP` 取出来做。
   不设 `MKAI_REDIS_URL` → 还是原来的线程模式（单机默认不变）。
+- **Postgres（可选）**：compose 里还有 `postgres`（postgres:16-alpine）；backend/worker 设了
+  `MKAI_DB_URL=postgresql://mkai:mkai@postgres:5432/mkai` → 走 Postgres（`backend/pg_compat.py`）；不设 → SQLite（默认）。
+  首次把 SQLite 数据搬过去：`docker compose exec backend python scripts/migrate_to_postgres.py`。
+  （Postgres 没有 sqlite-vec 虚表 → 检索自动走全表余弦）
 - `./data` 挂进 backend 容器（数据持久化）。
 - 换 Ollama 地址：改 `docker-compose.yml` 里的 `OLLAMA_HOST`（或容器 env）。
 - pip 源：`Dockerfile` 默认 `PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple`（国内快），`--build-arg PIP_INDEX_URL=...` 可换。
@@ -273,6 +277,7 @@ MyKnowledgeAI/
 | `MKAI_AUTH_SECRET` | JWT 签名密钥（不设会自动生成存 `data/.auth_secret`） | 否 |
 | `MKAI_RATE_LIMIT` / `MKAI_RATE_WINDOW` | 限流（默认 120 次/60 秒/IP；0=关） | 否 |
 | `MKAI_REDIS_URL` | 设了就把长任务（收录/抓取）丢 Redis 队列 `mkai:tasks`，由 `python -m backend.worker` 做；不设=线程（默认） | 否 |
+| `MKAI_DB_URL` | 设了就用 Postgres（如 `postgresql://mkai:mkai@postgres:5432/mkai`）；不设=SQLite（默认） | 否 |
 
 ### 定时抓取
 
@@ -308,7 +313,7 @@ curl -X PUT http://127.0.0.1:8000/scheduler \
 | 向量索引 | sqlite-vec（`chunk_vec` 虚表，cosine KNN）；没装扩展自动回退全表扫描 |
 | 调度多进程 | 有 `crawl_lock` 表（DB CAS 锁），多 worker 只抓一份 |
 | 上传格式 | .txt / .md / .pdf / .docx / .srt / .vtt 均可（`doc_parse.py`）；旧版只支持 .txt |
-| 测试覆盖 | 159 个 pytest 用例 + CI；scheduler / summarize / HTTP 层已补；真 Ollama / 前端 JS 未覆盖 |
+| 测试覆盖 | 166 个 pytest 用例 + CI；scheduler / summarize / HTTP 层已补；真 Ollama / 前端 JS 未覆盖 |
 | 限流是进程内 | 默认 120 次/分钟/IP（`MKAI_RATE_LIMIT` 可调，0=关）；多 worker 各算各的 |
 | 分页仅 /documents | `/documents?limit=&offset=`；其它列表暂无分页 |
 | 无认证 | 接口完全开放，只适合本机 / 内网使用 |
@@ -335,7 +340,7 @@ curl -X PUT http://127.0.0.1:8000/scheduler \
 | ✅ | PDF / docx 解析 | 已上线：`doc_parse.py`（pypdf / python-docx） | 上传即解析入库 |
 | ✅ | Docker 部署 | 已上线：`Dockerfile` + `docker-compose.yml` | 一条命令起全栈 |
 | ✅ | 前端 UI 补齐 | 已上线：agent 页 + 上传/语义搜索/视频/导出入口 + shell.js 统一导航 | — |
-| ✅ | 补测试：scheduler / summarize / HTTP 层 | 已上线：TestClient + 三个层面的测试 | 159 个用例 |
+| ✅ | 补测试：scheduler / summarize / HTTP 层 | 已上线：TestClient + 三个层面的测试 | 166 个用例 |
 | ✅ | 评估集 | 已上线：`data/eval_set.json` + `scripts/eval_retrieval.py` | hit@k / MRR |
 | ✅ | schema 版本化 | 已上线：`schema_migrations` + `MIGRATIONS` | `get_schema_version()` |
 | ✅ | 分页 + 限流 | 已上线：`/documents?limit=&offset=` + `ratelimit`（429） | — |
@@ -344,6 +349,7 @@ curl -X PUT http://127.0.0.1:8000/scheduler \
 | ✅ | 数据隔离 | 已上线：documents/sessions 加 `user_id`（migration v3），按当前用户过滤；`claim_local_data.py` 归属旧数据 | 多用户各看各的 |
 | ✅ | nginx 反代 | 已上线：`docker/nginx.conf` `/api/*`→backend；前端 `shell.js` 自动识别 `/api` 同源基地址 | `:5500` 单入口 |
 | ✅ | Redis 队列 | 已上线：`task_queue.py` + `worker.py`；`MKAI_REDIS_URL` 设了 → 收录/抓取进 `mkai:tasks` → worker 做 | 不设=线程（默认） |
+| ✅ | Postgres | 已上线：`pg_compat.py` + `pg_schema.py` + `migrate_to_postgres.py`；`MKAI_DB_URL` 设了 → PG（不设=SQLite） | compose 带 postgres:16 |
 
 ---
 

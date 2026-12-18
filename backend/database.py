@@ -41,8 +41,14 @@ def _load_vec(conn):
 
 
 def vec_available():
-    """sqlite-vec 是否可用。还没探测过就现在探一次。"""
+    """sqlite-vec 是否可用。还没探测过就现在探一次。
+
+    Postgres 模式（MKAI_DB_URL）→ False：没有 chunk_vec 虚表，检索走全表余弦。
+    """
     global _vec_available
+    from backend import pg_compat
+    if pg_compat.using_postgres():
+        return False
     if _vec_available is None:
         conn = sqlite3.connect(DB_PATH)
         try:
@@ -53,9 +59,15 @@ def vec_available():
 
 
 def get_connection():
-    """获取数据库连接
-    row_factory=sqlite3.Row：支持通过字段名读取数据，类似字典
+    """获取数据库连接。
+
+    默认 SQLite（sqlite3.Row → 可按字段名读）。
+    设了 MKAI_DB_URL → 走 backend.pg_compat（Postgres，接口一样）。
     """
+    from backend import pg_compat
+    if pg_compat.using_postgres():
+        return pg_compat.connect()
+
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     _load_vec(conn)
@@ -275,15 +287,44 @@ def get_schema_version():
     try:
         try:
             row = conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()
-        except sqlite3.OperationalError:
+        except Exception:
             return 0
         return int(row[0] or 0) if row else 0
     finally:
         conn.close()
 
 
+def _pg_init():
+    """Postgres 模式的初始化：DDL 建表 + 记 schema_migrations（幂等）。"""
+    from backend.pg_schema import PG_SCHEMA_SQL, PG_MIGRATION_ROWS
+
+    conn = get_connection()
+    try:
+        for stmt in PG_SCHEMA_SQL.split(";"):
+            if stmt.strip():
+                conn.execute(stmt)
+        for version, name in PG_MIGRATION_ROWS:
+            conn.execute(
+                "INSERT INTO schema_migrations (version, name) VALUES (?, ?) "
+                "ON CONFLICT (version) DO NOTHING",
+                (version, name),
+            )
+        conn.execute("INSERT INTO crawl_lock (id) VALUES (1) ON CONFLICT DO NOTHING")
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def init_db():
-    """初始化数据库：按 schema_migrations 逐条跑没应用过的迁移（幂等）。"""
+    """初始化数据库：按 schema_migrations 逐条跑没应用过的迁移（幂等）。
+
+    MKAI_DB_URL 设了 → 走 Postgres 的 DDL（backend.pg_schema）；否则 SQLite。
+    """
+    from backend import pg_compat
+    if pg_compat.using_postgres():
+        _pg_init()
+        return
+
     with get_connection() as conn:
         _ensure_migrations_table(conn)
         applied = {
