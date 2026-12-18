@@ -636,11 +636,17 @@ def start_ingest(item_id, manual_text="", user_id=0):
         finished_at=None,
     )
 
-    threading.Thread(
-        target=_run_ingest,
-        args=(item_id, manual_text, user_id),
-        daemon=True,
-    ).start()
+    # 有 Redis 队列（MKAI_REDIS_URL）→ 丢队列，worker 进程去做；没有 → 线程（默认）
+    from backend import task_queue
+    if task_queue.enabled():
+        task_queue.enqueue("ingest", item_id=item_id, manual_text=manual_text,
+                           user_id=user_id)
+    else:
+        threading.Thread(
+            target=_run_ingest,
+            args=(item_id, manual_text, user_id),
+            daemon=True,
+        ).start()
     return {"status": "started", "item_id": item_id}
 
 

@@ -717,13 +717,22 @@ def sources_health():
     return hotspot.list_source_health()
 
 
+def _start_crawl(background_tasks):
+    """触发一次抓取：有 Redis 队列 → enqueue 给 worker；否则 BackgroundTasks。"""
+    from backend import task_queue
+    if task_queue.enabled():
+        task_queue.enqueue("crawl")
+    else:
+        background_tasks.add_task(hotspot.crawl_all)
+
+
 @app.post("/hotspots/refresh")
 def refresh_hotspots(background_tasks: BackgroundTasks):
     """手动触发一次抓取：后台跑，立刻返回，前端轮询状态。"""
     current = hotspot.crawl_status()
     if current["running"]:
         return {"status": "running", "started_at": current["started_at"]}
-    background_tasks.add_task(hotspot.crawl_all)
+    _start_crawl(background_tasks)
     return {"status": "started"}
 
 
@@ -868,7 +877,7 @@ def scheduler_run_now(background_tasks: BackgroundTasks):
     current = hotspot.crawl_status()
     if current["running"]:
         return {"status": "running", "started_at": current["started_at"]}
-    background_tasks.add_task(hotspot.crawl_all)
+    _start_crawl(background_tasks)
     return {"status": "started"}
 
 

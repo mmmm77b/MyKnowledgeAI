@@ -15,10 +15,31 @@ services:
       - "8000:8000"
     environment:
       OLLAMA_HOST: http://host.docker.internal:11434
+      # 有 Redis → 长任务（收录/抓取）进队列，由 worker 进程做；不设 → 线程（默认）
+      MKAI_REDIS_URL: redis://redis:6379/0
     volumes:
       - ./data:/app/data
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    depends_on:
+      - redis
+
+  worker:
+    build: .
+    command: ["python", "-m", "backend.worker"]
+    environment:
+      OLLAMA_HOST: http://host.docker.internal:11434
+      MKAI_REDIS_URL: redis://redis:6379/0
+    volumes:
+      - ./data:/app/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - redis
+
+  redis:
+    image: redis:7-alpine
+    # 只在 compose 内网用，不暴露端口
 
   frontend:
     image: nginx:alpine
