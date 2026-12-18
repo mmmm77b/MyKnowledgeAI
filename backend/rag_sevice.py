@@ -73,9 +73,10 @@ def _build_prompt(question, results, history=None):
 
 
 def answer_question(question: str, top_k: int = 3, think: bool = False,
-                    history=None):
+                    history=None, user_id=None):
     """RAG 问答（一次性返回）。history 可选，多轮时传最近几轮。"""
-    results = hybrid_search(query=question, top_k=top_k, use_rerank=USE_RERANK)
+    results = hybrid_search(query=question, top_k=top_k, use_rerank=USE_RERANK,
+                            user_id=user_id)
 
     if not results:
         return {
@@ -94,14 +95,15 @@ def answer_question(question: str, top_k: int = 3, think: bool = False,
 
 
 def answer_question_stream(question: str, top_k: int = 3, think: bool = False,
-                           history=None):
+                           history=None, user_id=None):
     """流式版本，yield 事件字典：
 
     {"type": "sources", "sources": [...]}   先告诉前端引用了哪些片段
     {"type": "token",   "text": "..."}      一段一段的回答文字
     {"type": "done"}                        结束
     """
-    results = hybrid_search(query=question, top_k=top_k, use_rerank=USE_RERANK)
+    results = hybrid_search(query=question, top_k=top_k, use_rerank=USE_RERANK,
+                            user_id=user_id)
 
     # 先把来源推给前端，用户能立刻看到"引用了哪几条"
     yield {"type": "sources", "sources": results}

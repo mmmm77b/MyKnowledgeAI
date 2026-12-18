@@ -609,13 +609,14 @@ def recover_ingest_tasks():
     return n
 
 
-def start_ingest(item_id, manual_text=""):
+def start_ingest(item_id, manual_text="", user_id=0):
     """后台收录：立刻返回，前端轮询状态。
 
     实测一条 9000 字的文章要 130 秒左右（38 个 chunk 要逐个算向量），
     同步接口必然超时，所以必须丢到线程里跑。
 
     manual_text：用户手动粘贴的正文，给了就跳过自动抓取。
+    user_id：收录出来的文档归谁（多用户数据隔离；默认 0 = 本地默认用户）。
     """
     state = _read_task(item_id)
     if state and state["running"]:
@@ -637,16 +638,16 @@ def start_ingest(item_id, manual_text=""):
 
     threading.Thread(
         target=_run_ingest,
-        args=(item_id, manual_text),
+        args=(item_id, manual_text, user_id),
         daemon=True,
     ).start()
     return {"status": "started", "item_id": item_id}
 
 
-def _run_ingest(item_id, manual_text=""):
+def _run_ingest(item_id, manual_text="", user_id=0):
     try:
         with _ingest_worker:
-            result = ingest_item(item_id, manual_text=manual_text)
+            result = ingest_item(item_id, manual_text=manual_text, user_id=user_id)
         _write_task(
             item_id,
             running=False,
@@ -682,11 +683,12 @@ def ingest_status(item_id):
     return {"item_id": item_id, **state}
 
 
-def ingest_item(item_id, manual_text=""):
+def ingest_item(item_id, manual_text="", user_id=0):
     """把一条热点真正收录进知识库：抓正文 -> 切片向量 -> 生成笔记。
 
     manual_text 非空时直接用它（用户在界面上粘贴的正文），
     否则按 extract.py 的后端链自动抓。
+    user_id → 生成的文档归该用户（多用户数据隔离，默认 0）。
     """
     conn = get_connection()
     try:
@@ -715,10 +717,10 @@ def ingest_item(item_id, manual_text=""):
     try:
         cursor = conn.execute(
             """
-            INSERT INTO documents (filename, content, source_url, title)
-            VALUES (?, ?, ?, ?)
+            INSERT INTO documents (filename, content, source_url, title, user_id)
+            VALUES (?, ?, ?, ?, ?)
             """,
-            (row["title"][:100], text, row["url"], row["title"]),
+            (row["title"][:100], text, row["url"], row["title"], user_id),
         )
         document_id = cursor.lastrowid
         conn.commit()

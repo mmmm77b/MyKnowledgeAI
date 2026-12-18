@@ -35,25 +35,38 @@ def _tokenize(text):
     return tokens
 
 
-def _load_chunks():
-    """把全部 chunk 读进内存做关键词检索。chunk 少时无所谓，多了要换索引。"""
+def _load_chunks(user_id=None):
+    """把全部 chunk 读进内存做关键词检索。chunk 少时无所谓，多了要换索引。
+
+    user_id 给了 → 只取该用户文档下的 chunk（多用户数据隔离）。
+    """
     conn = get_connection()
     try:
-        rows = conn.execute(
-            "SELECT id, document_id, chunk_index, content FROM chunks"
-        ).fetchall()
+        if user_id is None:
+            rows = conn.execute(
+                "SELECT id, document_id, chunk_index, content FROM chunks"
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """
+                SELECT c.id, c.document_id, c.chunk_index, c.content
+                FROM chunks c JOIN documents d ON d.id = c.document_id
+                WHERE d.user_id = ?
+                """,
+                (user_id,),
+            ).fetchall()
     finally:
         conn.close()
     return [dict(row) for row in rows]
 
 
-def keyword_search(query, top_k=5):
+def keyword_search(query, top_k=5, user_id=None):
     """简化 BM25：按词频打分，文档频率做 IDF 加权。"""
     query_tokens = _tokenize(query)
     if not query_tokens:
         return []
 
-    chunks = _load_chunks()
+    chunks = _load_chunks(user_id)
     n_docs = max(len(chunks), 1)
 
     # 文档频率：token 出现在多少个 chunk
@@ -88,9 +101,9 @@ def keyword_search(query, top_k=5):
     return scored[:top_k]
 
 
-def vector_search(query, top_k=5):
+def vector_search(query, top_k=5, user_id=None):
     """复用现有向量检索，统一返回结构。"""
-    results = retryeval.search_similar_chunks(query, top_k=top_k)
+    results = retryeval.search_similar_chunks(query, top_k=top_k, user_id=user_id)
     # retryeval 返回 {chunk_id, document_id, chunk_index, content, score}
     return [
         {
@@ -180,10 +193,11 @@ def rerank(results, query):
     return ranked
 
 
-def hybrid_search(query, top_k=3, use_rerank=False):
+def hybrid_search(query, top_k=3, use_rerank=False, user_id=None):
     """双路召回 + RRF 融合 +（可选）LLM 重排。
 
     开了 use_rerank 时：多召回一些候选 -> RRF 融合 -> LLM 重排 -> 截 top_k。
+    user_id 给了 → 只在该用户的文档里检索（多用户数据隔离）。
     """
     if not (query or "").strip():
         raise ValueError("搜索问题不能为空")
@@ -191,8 +205,8 @@ def hybrid_search(query, top_k=3, use_rerank=False):
     # 开了重排就多召回一点候选（重排要从更大候选集里挑）
     candidate_k = max(top_k * 3, 10) if use_rerank else max(top_k * 2, 5)
 
-    keyword_results = keyword_search(query, top_k=candidate_k)
-    vector_results = vector_search(query, top_k=candidate_k)
+    keyword_results = keyword_search(query, top_k=candidate_k, user_id=user_id)
+    vector_results = vector_search(query, top_k=candidate_k, user_id=user_id)
 
     fused = _rrf_fuse(keyword_results, vector_results, candidate_k)
 

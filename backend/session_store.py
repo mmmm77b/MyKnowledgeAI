@@ -15,11 +15,11 @@ from backend.database import get_connection
 MAX_HISTORY = 10
 
 
-def create_session(title=None):
+def create_session(title=None, user_id=0):
     conn = get_connection()
     try:
         cursor = conn.execute(
-            "INSERT INTO sessions (title) VALUES (?)", (title,)
+            "INSERT INTO sessions (title, user_id) VALUES (?, ?)", (title, user_id)
         )
         conn.commit()
         return cursor.lastrowid
@@ -61,21 +61,40 @@ def get_history(session_id, limit=MAX_HISTORY):
     return [{"role": row["role"], "content": row["content"]} for row in rows]
 
 
-def list_sessions():
+def list_sessions(user_id=None):
+    """user_id=None 列全部（单机/兼容）；给了就只列这个用户的。"""
     conn = get_connection()
     try:
-        rows = conn.execute(
-            """
+        sql = """
             SELECT s.id, s.title, s.created_at,
                    (SELECT COUNT(*) FROM messages m WHERE m.session_id = s.id) AS n
             FROM sessions s
+            {where}
             ORDER BY s.id DESC
             LIMIT 50
-            """
-        ).fetchall()
+        """
+        if user_id is None:
+            rows = conn.execute(sql.format(where="")).fetchall()
+        else:
+            rows = conn.execute(
+                sql.format(where="WHERE s.user_id = ?"), (user_id,)
+            ).fetchall()
     finally:
         conn.close()
     return [dict(row) for row in rows]
+
+
+def get_session(session_id):
+    """取会话（含 user_id，用来判归属）。不存在返回 None。"""
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT id, title, user_id, created_at FROM sessions WHERE id = ?",
+            (session_id,),
+        ).fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
 
 
 def update_title(session_id, title):
@@ -90,9 +109,21 @@ def update_title(session_id, title):
         conn.close()
 
 
-def delete_session(session_id):
+def delete_session(session_id, user_id=None):
+    """删除会话。给了 user_id 就只删属于该用户的（归属校验）。"""
     conn = get_connection()
     try:
+        if user_id is None:
+            row = conn.execute(
+                "SELECT id FROM sessions WHERE id = ?", (session_id,)
+            ).fetchone()
+        else:
+            row = conn.execute(
+                "SELECT id FROM sessions WHERE id = ? AND user_id = ?",
+                (session_id, user_id),
+            ).fetchone()
+        if row is None:
+            return False
         conn.execute("DELETE FROM messages WHERE session_id = ?", (session_id,))
         cursor = conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
         conn.commit()

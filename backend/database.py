@@ -239,10 +239,23 @@ def _migration_002_users(conn):
     """)
 
 
+def _migration_003_user_isolation(conn):
+    """多用户数据隔离：documents / sessions 加 user_id。
+
+    0 = 本地默认用户（没开 MKAI_AUTH 时全部数据都归 0）。
+    chunks 通过 document_id 关联、messages 通过 session_id 关联，不用加列。
+    """
+    _ensure_column(conn, "documents", "user_id", "INTEGER DEFAULT 0")
+    _ensure_column(conn, "sessions", "user_id", "INTEGER DEFAULT 0")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_documents_user ON documents(user_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id)")
+
+
 MIGRATIONS = [
     (1, "baseline: documents/chunks/sources/items/ingest_tasks/sessions/messages/chunk_vec/crawl_lock",
      _migration_001_baseline),
     (2, "users: 用户表（认证/多用户）", _migration_002_users),
+    (3, "user_isolation: documents.user_id / sessions.user_id", _migration_003_user_isolation),
 ]
 
 

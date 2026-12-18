@@ -1,6 +1,11 @@
+from types import SimpleNamespace
+
 from fastapi import HTTPException
 
 from backend import main
+
+# 没开鉴权时 request.state 上没有 user -> _uid() 返回 0（本地默认用户）
+REQ = SimpleNamespace(state=SimpleNamespace())
 
 
 def test_delete_document_removes_chunks_and_unlinks_items(test_db, monkeypatch):
@@ -21,7 +26,7 @@ def test_delete_document_removes_chunks_and_unlinks_items(test_db, monkeypatch):
             ("sample", "one", "title", "https://example.com", "hash", "2026-01-01T00:00:00+00:00", doc_id),
         )
 
-    assert main.delete_document(doc_id) == {"ok": True, "deleted": doc_id}
+    assert main.delete_document(doc_id, REQ) == {"ok": True, "deleted": doc_id}
     with test_db.get_connection() as conn:
         assert conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0] == 0
         assert conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0] == 0
@@ -32,7 +37,7 @@ def test_delete_missing_document_returns_404(test_db, monkeypatch):
     monkeypatch.setattr(main, "get_connection", test_db.get_connection)
 
     try:
-        main.delete_document(999)
+        main.delete_document(999, REQ)
     except HTTPException as exc:
         assert exc.status_code == 404
     else:

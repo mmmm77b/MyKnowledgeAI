@@ -11,6 +11,7 @@
 不会让整个 agent 崩掉。
 """
 
+import contextvars
 import json
 import re
 
@@ -23,11 +24,14 @@ log = get_logger("agent")
 
 MAX_STEPS = 5
 
+# 当前 agent 调用的 user_id（多用户数据隔离用）—— run_agent 里 set
+_CURRENT_USER = contextvars.ContextVar("agent_user_id", default=None)
+
 # ---------------------------------------------------------------- 工具
 
 def _tool_search_kb(query):
     """工具：检索本地知识库。"""
-    results = hybrid_search(query, top_k=3)
+    results = hybrid_search(query, top_k=3, user_id=_CURRENT_USER.get())
     if not results:
         return "知识库里没有找到相关内容。"
     lines = [f"[{i + 1}] {r['content'][:200]}" for i, r in enumerate(results)]
@@ -117,11 +121,14 @@ def _parse(text):
 
 # ---------------------------------------------------------------- 主循环
 
-def run_agent(question, max_steps=MAX_STEPS, history=None):
+def run_agent(question, max_steps=MAX_STEPS, history=None, user_id=None):
     """运行 ReAct agent，返回 dict：{answer, steps}。
 
     steps 记录每一步（thought/action/observation），方便调试和前端展示。
+    user_id 给了 → search_kb 工具只搜该用户的文档。
     """
+    _CURRENT_USER.set(user_id)
+
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT.format(tools=_tools_help())},
     ]

@@ -71,6 +71,21 @@ def _rid(request):
     return getattr(request.state, "request_id", "")
 
 
+def _uid(request) -> int:
+    """当前请求的 user_id（多用户数据隔离）。
+
+    - 开了 MKAI_AUTH 且登录了 → token payload 的 sub（用户 id）
+    - 没开鉴权 / 未登录 → 0（本地默认用户；单机模式下所有数据都属于它）
+    """
+    user = getattr(request.state, "user", None)
+    if user:
+        try:
+            return int(user.get("sub") or 0)
+        except (TypeError, ValueError):
+            return 0
+    return 0
+
+
 # 统一异常处理：所有错误返回同一形状 {detail, request_id}
 @app.exception_handler(HTTPException)
 async def http_exception_handler(request: Request, exc: HTTPException):
@@ -243,7 +258,7 @@ def health():
 
 # 文档上传接口 POST
 @app.post("/documents/upload")
-async def upload_document(file: UploadFile = File(...)):
+async def upload_document(request: Request, file: UploadFile = File(...)):
 
     from backend import doc_parse
 
@@ -274,10 +289,10 @@ async def upload_document(file: UploadFile = File(...)):
     with get_connection() as conn:
         cursor = conn.execute(
             """
-            INSERT INTO documents (filename, content)
-            VALUES (?, ?)
+            INSERT INTO documents (filename, content, user_id)
+            VALUES (?, ?, ?)
             """,
-            (file.filename, content)
+            (file.filename, content, _uid(request))
         )
         document_id = cursor.lastrowid
     print("准备调用知识片段保存服务")
@@ -307,11 +322,12 @@ def _parse_note(summary):
 
 
 @app.get("/documents")
-def list_documents(limit: int = 0, offset: int = 0):
+def list_documents(request: Request, limit: int = 0, offset: int = 0):
     """知识库列表：带笔记摘要、标签、片段数，前端直接渲染。
 
     分页：limit=0（默认）返回全部（向后兼容）；limit>0 时只返回 [offset, offset+limit)。
     返回里 total 是总数，documents 是当前这一页。
+    只返回当前用户的文档（多用户隔离；没开鉴权时 user_id=0）。
     """
     if limit < 0 or offset < 0:
         raise HTTPException(status_code=400, detail="limit / offset 不能为负")
@@ -325,9 +341,11 @@ def list_documents(limit: int = 0, offset: int = 0):
                    COUNT(c.id) AS chunk_count
             FROM documents d
             LEFT JOIN chunks c ON c.document_id = d.id
+            WHERE d.user_id = ?
             GROUP BY d.id
             ORDER BY d.id DESC
-            """
+            """,
+            (_uid(request),),
         ).fetchall()
 
     documents = []
@@ -359,15 +377,15 @@ def list_documents(limit: int = 0, offset: int = 0):
 
 # 获取指定文档内容
 @app.get("/documents/{document_id}")
-def get_document(document_id: int):
+def get_document(document_id: int, request: Request):
     with get_connection() as conn:
         row = conn.execute(
             """
             SELECT id, filename, title, content, source_url, summary, created_at
             FROM documents
-            WHERE id = ?
+            WHERE id = ? AND user_id = ?
             """,
-            (document_id,)
+            (document_id, _uid(request))
         ).fetchone()
 
     if row is None:
@@ -383,7 +401,7 @@ def get_document(document_id: int):
 
 
 @app.delete("/documents/{document_id}")
-def delete_document(document_id: int):
+def delete_document(document_id: int, request: Request):
     """硬删：文档和它的片段一起删。
 
     items（热点条目）保留，只把 document_id 置空，之后想收录还能再收录。
@@ -392,7 +410,8 @@ def delete_document(document_id: int):
     conn = get_connection()
     try:
         row = conn.execute(
-            "SELECT id FROM documents WHERE id = ?", (document_id,)
+            "SELECT id FROM documents WHERE id = ? AND user_id = ?",
+            (document_id, _uid(request)),
         ).fetchone()
         if row is None:
             raise HTTPException(status_code=404, detail="文档不存在")
@@ -411,20 +430,29 @@ def delete_document(document_id: int):
 
 
 @app.get("/stats")
-def library_stats():
-    """知识库概览数字：顶部那一排卡片用。"""
+def library_stats(request: Request):
+    """知识库概览数字：顶部那一排卡片用（按当前用户过滤）。"""
+    uid = _uid(request)
     with get_connection() as conn:
-        documents = conn.execute("SELECT COUNT(*) c FROM documents").fetchone()["c"]
-        chunks = conn.execute("SELECT COUNT(*) c FROM chunks").fetchone()["c"]
+        documents = conn.execute(
+            "SELECT COUNT(*) c FROM documents WHERE user_id = ?", (uid,)
+        ).fetchone()["c"]
+        chunks = conn.execute(
+            "SELECT COUNT(*) c FROM chunks c JOIN documents d ON d.id = c.document_id "
+            "WHERE d.user_id = ?", (uid,)
+        ).fetchone()["c"]
         items = conn.execute("SELECT COUNT(*) c FROM items").fetchone()["c"]
         ingested = conn.execute(
             "SELECT COUNT(*) c FROM items WHERE document_id IS NOT NULL"
         ).fetchone()["c"]
         # documents.created_at 是 UTC 的 CURRENT_TIMESTAMP
         today = conn.execute(
-            "SELECT COUNT(*) c FROM documents WHERE date(created_at) = date('now')"
+            "SELECT COUNT(*) c FROM documents WHERE user_id = ? AND date(created_at) = date('now')",
+            (uid,),
         ).fetchone()["c"]
-        urls = conn.execute("SELECT source_url FROM documents").fetchall()
+        urls = conn.execute(
+            "SELECT source_url FROM documents WHERE user_id = ?", (uid,)
+        ).fetchall()
 
     hosts = {}
     for row in urls:
@@ -448,14 +476,14 @@ def library_stats():
     }
 # 查询指定文档的所有知识片段
 @app.get("/documents/{document_id}/chunks")
-def list_document_chunks(document_id: int):
+def list_document_chunks(document_id: int, request: Request):
 
     with get_connection() as conn:
 
-        # 检查文档是否存在
+        # 检查文档是否存在（+ 归属）
         document = conn.execute(
-            "SELECT id, filename FROM documents WHERE id = ?",
-            (document_id,)
+            "SELECT id, filename FROM documents WHERE id = ? AND user_id = ?",
+            (document_id, _uid(request))
         ).fetchone()
 
         if document is None:
@@ -483,16 +511,16 @@ def list_document_chunks(document_id: int):
     }
 # 查询单个知识片段
 @app.get("/chunks/{chunk_id}")
-def get_chunk(chunk_id: int):
+def get_chunk(chunk_id: int, request: Request):
 
     with get_connection() as conn:
         row = conn.execute(
             """
-            SELECT id, document_id, chunk_index, content, created_at
-            FROM chunks
-            WHERE id = ?
+            SELECT c.id, c.document_id, c.chunk_index, c.content, c.created_at
+            FROM chunks c JOIN documents d ON d.id = c.document_id
+            WHERE c.id = ? AND d.user_id = ?
             """,
-            (chunk_id,)
+            (chunk_id, _uid(request))
         ).fetchone()
 
     if row is None:
@@ -505,6 +533,7 @@ def get_chunk(chunk_id: int):
 # 知识库语义检索接口
 @app.get("/search")
 def search_knowledge(
+    request: Request,
     query: str,
     top_k: int = 3
 ):
@@ -524,6 +553,7 @@ def search_knowledge(
         query=query,
         top_k=top_k,
         use_rerank=True,
+        user_id=_uid(request),
     )
 
     return {
@@ -545,9 +575,9 @@ class ChatRequest(BaseModel):
 
 # 注册 POST 接口，地址 /chat
 @app.post("/chat")
-def chat(request: ChatRequest):
+def chat(payload: ChatRequest, request: Request):
     # 判断：去掉首尾空格之后，如果是空字符串
-    if not request.question.strip():
+    if not payload.question.strip():
         # 抛出 400 错误（客户端参数错误），附带提示文字
         raise HTTPException(
             status_code=400,
@@ -555,17 +585,18 @@ def chat(request: ChatRequest):
         )
 
     # 校验 top_k 范围，防止传不合理数字
-    if request.top_k < 1 or request.top_k > 20:
+    if payload.top_k < 1 or payload.top_k > 20:
         raise HTTPException(
             status_code=400,
             detail="top_k 必须在 1 到 20 之间"
         )
 
-    # 调用我们写好的 RAG 问答函数
+    # 调用我们写好的 RAG 问答函数（user_id：只检索当前用户的文档）
     result = answer_question(
-        question=request.question,
-        top_k=request.top_k,
-        think=request.think,
+        question=payload.question,
+        top_k=payload.top_k,
+        think=payload.think,
+        user_id=_uid(request),
     )
 
     # 直接返回结果，FastAPI 自动转为 JSON
@@ -594,7 +625,7 @@ def _generate_title(session_id, question, answer):
 
 
 @app.post("/chat/stream")
-def chat_stream(request: ChatRequest):
+def chat_stream(payload: ChatRequest, request: Request):
     """流式问答（SSE），支持多轮对话 + 前端断开后继续后台生成。
 
     关键设计：生成在独立后台线程里跑，结果先进队列，前端只是「订阅」队列。
@@ -604,17 +635,22 @@ def chat_stream(request: ChatRequest):
     先推引用来源，再逐字推回答。前端要用 fetch + ReadableStream 读，
     不能用 EventSource —— 它只支持 GET，而我们需要 POST 传 JSON。
     """
-    if not request.question.strip():
+    if not payload.question.strip():
         raise HTTPException(status_code=400, detail="问题不能为空")
-    if request.top_k < 1 or request.top_k > 20:
+    if payload.top_k < 1 or payload.top_k > 20:
         raise HTTPException(status_code=400, detail="top_k 必须在 1 到 20 之间")
 
-    session_id = request.session_id
+    uid = _uid(request)
+    session_id = payload.session_id
+    if session_id:
+        sess = session_store.get_session(session_id)
+        if sess is None or sess.get("user_id") != uid:
+            raise HTTPException(status_code=404, detail="会话不存在")
     history = session_store.get_history(session_id) if session_id else []
     # 第一轮 = 历史里还没有 assistant 消息，此时需要生成标题
     is_first_turn = not any(m["role"] == "assistant" for m in history)
     if session_id:
-        session_store.add_message(session_id, "user", request.question)
+        session_store.add_message(session_id, "user", payload.question)
 
     event_queue = queue.Queue()
     _END = object()  # 结束哨兵，区别于事件 dict
@@ -624,10 +660,11 @@ def chat_stream(request: ChatRequest):
         full_answer = []
         try:
             for event in answer_question_stream(
-                question=request.question,
-                top_k=request.top_k,
-                think=request.think,
+                question=payload.question,
+                top_k=payload.top_k,
+                think=payload.think,
                 history=history,
+                user_id=uid,
             ):
                 if event.get("type") == "token":
                     full_answer.append(event.get("text", ""))
@@ -645,7 +682,7 @@ def chat_stream(request: ChatRequest):
                 if is_first_turn:
                     threading.Thread(
                         target=_generate_title,
-                        args=(session_id, request.question, answer_text),
+                        args=(session_id, payload.question, answer_text),
                         daemon=True,
                     ).start()
             event_queue.put(_END)
@@ -719,14 +756,14 @@ class IngestRequest(BaseModel):
 
 
 @app.post("/hotspots/items/{item_id}/ingest")
-def ingest_hotspot(item_id: int, request: IngestRequest = None):
+def ingest_hotspot(item_id: int, request: Request, payload: IngestRequest = None):
     """收录一条热点（后台跑，立刻返回，用下方 status 接口轮询）。
 
     自动抓取失败时，状态会返回 needs_text=true，
     前端弹框让用户粘贴正文，再带上 text 调一次这个接口。
     """
-    manual_text = request.text if request else ""
-    return hotspot.start_ingest(item_id, manual_text=manual_text)
+    manual_text = payload.text if payload else ""
+    return hotspot.start_ingest(item_id, manual_text=manual_text, user_id=_uid(request))
 
 
 @app.get("/hotspots/items/{item_id}/ingest/status")
@@ -836,30 +873,33 @@ def scheduler_run_now(background_tasks: BackgroundTasks):
 # ==================== 会话（多轮对话） ====================
 
 @app.get("/sessions")
-def list_sessions():
-    """会话列表：前端侧边栏显示历史对话。"""
-    return {"sessions": session_store.list_sessions()}
+def list_sessions(request: Request):
+    """会话列表：前端侧边栏显示历史对话（只看当前用户的）。"""
+    return {"sessions": session_store.list_sessions(user_id=_uid(request))}
 
 
 @app.post("/sessions")
-def new_session(payload: dict = None):
+def new_session(request: Request, payload: dict = None):
     """新建一个会话，返回 id。前端开始多轮前调一次。"""
     title = (payload or {}).get("title")
-    session_id = session_store.create_session(title=title)
+    session_id = session_store.create_session(title=title, user_id=_uid(request))
     return {"id": session_id, "title": title}
 
 
 @app.delete("/sessions/{session_id}")
-def remove_session(session_id: int):
-    """删除会话（含消息）。"""
-    if not session_store.delete_session(session_id):
+def remove_session(session_id: int, request: Request):
+    """删除会话（含消息）。只能删自己的。"""
+    if not session_store.delete_session(session_id, user_id=_uid(request)):
         raise HTTPException(status_code=404, detail="会话不存在")
     return {"ok": True, "deleted": session_id}
 
 
 @app.get("/sessions/{session_id}/messages")
-def session_messages(session_id: int):
+def session_messages(session_id: int, request: Request):
     """某会话的消息历史（前端恢复上下文用）。"""
+    sess = session_store.get_session(session_id)
+    if sess is None or sess.get("user_id") != _uid(request):
+        raise HTTPException(status_code=404, detail="会话不存在")
     return {"messages": session_store.get_history(session_id, limit=1000)}
 
 
@@ -872,45 +912,52 @@ class AgentRequest(BaseModel):
 
 
 @app.post("/agent")
-def run_agent(request: AgentRequest):
+def run_agent(payload: AgentRequest, request: Request):
     """手写 ReAct Agent：模型自己决定调 search_kb / fetch_url / summarize。
 
     一次性返回（不流式），带 steps 轨迹方便调试/展示。
     """
-    if not request.question.strip():
+    if not payload.question.strip():
         raise HTTPException(status_code=400, detail="问题不能为空")
-    if request.max_steps < 1 or request.max_steps > 10:
+    if payload.max_steps < 1 or payload.max_steps > 10:
         raise HTTPException(status_code=400, detail="max_steps 必须在 1 到 10 之间")
 
     from backend import agent
 
-    history = session_store.get_history(request.session_id) if request.session_id else None
+    uid = _uid(request)
+    if payload.session_id:
+        sess = session_store.get_session(payload.session_id)
+        if sess is None or sess.get("user_id") != uid:
+            raise HTTPException(status_code=404, detail="会话不存在")
+
+    history = session_store.get_history(payload.session_id) if payload.session_id else None
     # 历史转成 messages 格式
     messages = (
         [{"role": m["role"], "content": m["content"]} for m in history]
         if history else None
     )
 
-    result = agent.run_agent(request.question, max_steps=request.max_steps, history=messages)
+    result = agent.run_agent(payload.question, max_steps=payload.max_steps,
+                             history=messages, user_id=uid)
     return result
 
 
 # ==================== 数据导出 / 备份 ====================
 
 @app.get("/export")
-def export_all():
-    """导出整个知识库为 JSON（备份 / 迁移用）。"""
+def export_all(request: Request):
+    """导出当前用户的知识库为 JSON（备份 / 迁移用）。"""
     from backend import export_data
-    return export_data.export_json()
+    return export_data.export_json(user_id=_uid(request))
 
 
 @app.get("/export/markdown")
-def export_markdown():
-    """导出整个知识库为 Markdown。"""
+def export_markdown(request: Request):
+    """导出当前用户的知识库为 Markdown。"""
     from fastapi.responses import PlainTextResponse
     from backend import export_data
 
-    md = export_data.export_markdown()
+    md = export_data.export_markdown(user_id=_uid(request))
     return PlainTextResponse(
         md,
         media_type="text/markdown; charset=utf-8",
@@ -925,7 +972,7 @@ class VideoRequest(BaseModel):
 
 
 @app.post("/videos/ingest")
-def video_ingest(request: VideoRequest):
+def video_ingest(payload: VideoRequest, request: Request):
     """用 yt-dlp 抓视频字幕 → 带时间戳的文档 → 切片向量 → 笔记。
 
     同步接口（yt-dlp 可能慢/可能被墙）。也可以上传 .srt/.vtt 文件走
@@ -933,7 +980,7 @@ def video_ingest(request: VideoRequest):
     """
     from backend import video_source
 
-    url = (request.url or "").strip()
+    url = (payload.url or "").strip()
     if not url:
         raise HTTPException(status_code=400, detail="视频 URL 不能为空")
 
@@ -954,8 +1001,8 @@ def video_ingest(request: VideoRequest):
 
     with get_connection() as conn:
         cursor = conn.execute(
-            "INSERT INTO documents (filename, content, source_url, title) VALUES (?, ?, ?, ?)",
-            (title[:100], text, url, title),
+            "INSERT INTO documents (filename, content, source_url, title, user_id) VALUES (?, ?, ?, ?, ?)",
+            (title[:100], text, url, title, _uid(request)),
         )
         document_id = cursor.lastrowid
 

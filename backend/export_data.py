@@ -9,28 +9,38 @@ from datetime import datetime, timezone
 from backend.database import get_connection
 
 
-def _rows(conn, sql):
+def _rows(conn, sql, params=()):
     """读一张表；表不存在时返回 []（有些表是懒建的，比如 scheduler_state）。"""
     try:
-        return [dict(row) for row in conn.execute(sql).fetchall()]
+        return [dict(row) for row in conn.execute(sql, params).fetchall()]
     except Exception:
         return []
 
 
-def export_json():
-    """把知识库导成一个 dict（JSON 结构）。"""
+_DOC_SQL = ("SELECT id, filename, title, source_url, summary, content, created_at "
+            "FROM documents")
+
+
+def export_json(user_id=None):
+    """把知识库导成一个 dict（JSON 结构）。user_id=None 导全部。"""
     conn = get_connection()
     try:
-        documents = _rows(
-            conn,
-            "SELECT id, filename, title, source_url, summary, content, created_at "
-            "FROM documents ORDER BY id",
-        )
+        if user_id is None:
+            documents = _rows(conn, _DOC_SQL + " ORDER BY id")
+            sessions = _rows(conn, "SELECT * FROM sessions ORDER BY id")
+            messages = _rows(conn, "SELECT * FROM messages ORDER BY id")
+        else:
+            documents = _rows(conn, _DOC_SQL + " WHERE user_id = ? ORDER BY id", (user_id,))
+            sessions = _rows(conn, "SELECT * FROM sessions WHERE user_id = ? ORDER BY id", (user_id,))
+            messages = _rows(
+                conn,
+                "SELECT m.* FROM messages m JOIN sessions s ON s.id = m.session_id "
+                "WHERE s.user_id = ? ORDER BY m.id",
+                (user_id,),
+            )
         items = _rows(conn, "SELECT * FROM items ORDER BY id")
         sources = _rows(conn, "SELECT * FROM sources ORDER BY id")
         scheduler_state = _rows(conn, "SELECT * FROM scheduler_state")
-        sessions = _rows(conn, "SELECT * FROM sessions ORDER BY id")
-        messages = _rows(conn, "SELECT * FROM messages ORDER BY id")
     finally:
         conn.close()
 
@@ -46,11 +56,11 @@ def export_json():
     }
 
 
-def export_markdown():
+def export_markdown(user_id=None):
     """把知识库导成一份 Markdown（人看得懂的那种）。"""
     import json as _json
 
-    data = export_json()
+    data = export_json(user_id=user_id)
     lines = [
         "# MyKnowledgeAI 知识库导出",
         "",
