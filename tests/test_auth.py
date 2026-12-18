@@ -1,0 +1,122 @@
+"""认证（auth）：密码哈希 / JWT / 注册登录 / 鉴权中间件。"""
+
+import pytest
+from fastapi.testclient import TestClient
+
+from backend import auth
+from backend.main import app
+
+
+@pytest.fixture
+def client(test_db):
+    with TestClient(app) as c:
+        yield c
+
+
+# ---------------------------------------------------------------- 密码
+
+def test_hash_and_verify_password():
+    h = auth.hash_password("secret123")
+    assert auth.verify_password("secret123", h) is True
+    assert auth.verify_password("wrong", h) is False
+
+
+def test_verify_password_bad_format():
+    assert auth.verify_password("x", "not-a-hash") is False
+
+
+# ---------------------------------------------------------------- JWT
+
+def test_token_roundtrip():
+    tok = auth.create_token(7, "alice")
+    payload = auth.decode_token(tok)
+    assert payload["sub"] == 7
+    assert payload["username"] == "alice"
+
+
+def test_token_tampered_rejected():
+    tok = auth.create_token(7, "alice")
+    assert auth.decode_token(tok + "x") is None
+    assert auth.decode_token("a.b.c") is None
+    assert auth.decode_token("") is None
+
+
+def test_token_expired_rejected():
+    tok = auth.create_token(1, "bob", ttl_seconds=-1)
+    assert auth.decode_token(tok) is None
+
+
+# ---------------------------------------------------------------- 注册 / 登录
+
+def test_register_login_me(client, monkeypatch):
+    monkeypatch.setenv("MKAI_AUTH", "1")   # /auth/me 要走中间件 set 的 request.state.user
+    r = client.post("/auth/register", json={"username": "alice", "password": "pw1234"})
+    assert r.status_code == 200
+    assert r.json()["username"] == "alice"
+
+    # 重复注册 -> 409
+    r = client.post("/auth/register", json={"username": "alice", "password": "pw1234"})
+    assert r.status_code == 409
+
+    # 登录
+    r = client.post("/auth/login", json={"username": "alice", "password": "pw1234"})
+    assert r.status_code == 200
+    token = r.json()["token"]
+    assert token
+
+    # 密码错 -> 401
+    assert client.post("/auth/login", json={"username": "alice", "password": "nope"}).status_code == 401
+
+    # /auth/me 带 token
+    r = client.get("/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 200
+    assert r.json()["user"]["username"] == "alice"
+
+
+def test_register_validation(client):
+    assert client.post("/auth/register", json={"username": "ab", "password": "pw1234"}).status_code == 400
+    assert client.post("/auth/register", json={"username": "abc", "password": "1"}).status_code == 400
+
+
+def test_auth_status_when_disabled(client):
+    r = client.get("/auth/status")
+    assert r.status_code == 200
+    assert r.json()["auth_enabled"] is False
+
+
+# ---------------------------------------------------------------- 鉴权中间件（MKAI_AUTH=1）
+
+def test_auth_required_when_enabled(client, monkeypatch):
+    monkeypatch.setenv("MKAI_AUTH", "1")
+    # 未登录 -> 401
+    assert client.get("/documents").status_code == 401
+
+    # /health 放行
+    assert client.get("/health").status_code == 200
+
+    # 注册登录拿 token
+    client.post("/auth/register", json={"username": "u1x", "password": "pw1234"})
+    token = client.post("/auth/login",
+                        json={"username": "u1x", "password": "pw1234"}).json()["token"]
+
+    # 带 token -> 200
+    r = client.get("/documents", headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 200
+
+
+def test_disabled_by_default(client):
+    # 默认没开鉴权 -> /documents 不需要 token
+    assert client.get("/documents").status_code == 200
+
+
+def test_users_table_exists(test_db):
+    from backend.database import get_connection, get_schema_version
+
+    assert get_schema_version() >= 2
+    conn = get_connection()
+    try:
+        names = [r[0] for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='users'")]
+        assert names
+    finally:
+        conn.close()

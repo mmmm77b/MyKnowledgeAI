@@ -224,9 +224,25 @@ def _ensure_column(conn, table, column, ddl):
 # 以后改 schema（加表/加列）就在 MIGRATIONS 末尾加一条更大的 version，
 # init_db() 会只跑「没跑过」的迁移，并把版本记进 schema_migrations 表。
 
+def _migration_002_users(conn):
+    """用户表（认证 / 多用户）。
+
+    password_hash 存 pbkdf2 哈希（salt$hash），见 backend/auth.py。
+    """
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT NOT NULL UNIQUE,
+            password_hash TEXT NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+
+
 MIGRATIONS = [
     (1, "baseline: documents/chunks/sources/items/ingest_tasks/sessions/messages/chunk_vec/crawl_lock",
      _migration_001_baseline),
+    (2, "users: 用户表（认证/多用户）", _migration_002_users),
 ]
 
 

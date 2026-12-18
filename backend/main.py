@@ -6,6 +6,7 @@ import uuid
 
 from fastapi import FastAPI, UploadFile, File, HTTPException, BackgroundTasks, Request
 from fastapi.responses import StreamingResponse, JSONResponse
+from pydantic import BaseModel
 # Path 用于跨平台文件路径处理
 from pathlib import Path
 # 导入数据库连接、初始化函数
@@ -98,6 +99,111 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
         status_code=422,
         content={"detail": exc.errors(), "request_id": _rid(request)},
     )
+
+
+# ---------------------------------------------------------------- 认证（可选）
+# 环境变量 MKAI_AUTH=1 才开；默认 0 = 单机不鉴权（保持现状）。
+from backend import auth
+
+# 不需要 token 的路径（开鉴权时仍放行）
+_AUTH_FREE_PATHS = {
+    "/", "/health",
+    "/auth/login", "/auth/register", "/auth/status",
+    "/docs", "/redoc", "/openapi.json", "/docs/oauth2-redirect",
+}
+
+
+def _bearer_token(request: Request):
+    """从 Authorization 头（或 ?token=，给 SSE 用）拿 token。"""
+    h = request.headers.get("Authorization") or ""
+    if h.lower().startswith("bearer "):
+        return h[7:].strip()
+    return request.query_params.get("token") or ""
+
+
+@app.middleware("http")
+async def auth_middleware(request: Request, call_next):
+    if not auth.auth_enabled() or request.method == "OPTIONS":
+        return await call_next(request)
+    path = request.url.path
+    if path in _AUTH_FREE_PATHS:
+        return await call_next(request)
+
+    token = _bearer_token(request)
+    payload = auth.decode_token(token) if token else None
+    if not payload:
+        rid = _rid(request) or uuid.uuid4().hex[:12]
+        # 这个中间件比 request_context 外面一圈，request.state.request_id 可能还没设
+        try:
+            request.state.request_id = rid
+        except Exception:
+            pass
+        return JSONResponse(
+            status_code=401,
+            content={"detail": "未登录或登录已过期", "request_id": rid},
+            headers={"X-Request-ID": rid},
+        )
+    request.state.user = payload
+    return await call_next(request)
+
+
+class AuthRequest(BaseModel):
+    username: str
+    password: str
+
+
+@app.post("/auth/register")
+def auth_register(payload: AuthRequest):
+    """注册新用户（用户名 3-32 位，密码至少 4 位）。"""
+    username = (payload.username or "").strip()
+    password = payload.password or ""
+    if not (3 <= len(username) <= 32):
+        raise HTTPException(status_code=400, detail="用户名需 3-32 个字符")
+    if len(password) < 4:
+        raise HTTPException(status_code=400, detail="密码至少 4 位")
+
+    from backend import auth as _auth
+    existing = _auth.get_user_by_username(username)
+    if existing:
+        raise HTTPException(status_code=409, detail="用户名已存在")
+    uid = _auth.create_user(username, password)
+    if uid is None:
+        raise HTTPException(status_code=409, detail="用户名已存在")
+    return {"id": uid, "username": username}
+
+
+@app.post("/auth/login")
+def auth_login(payload: AuthRequest):
+    """登录 → 返回 bearer token。"""
+    from backend import auth as _auth
+    user = _auth.get_user_by_username(payload.username.strip())
+    if not user or not _auth.verify_password(payload.password or "",
+                                             user["password_hash"]):
+        raise HTTPException(status_code=401, detail="用户名或密码错误")
+    token = _auth.create_token(user["id"], user["username"])
+    return {"token": token, "username": user["username"], "user_id": user["id"]}
+
+
+@app.get("/auth/me")
+def auth_me(request: Request):
+    """当前登录用户（没开鉴权时返回 auth_enabled:false）。"""
+    from backend import auth as _auth
+    if not _auth.auth_enabled():
+        return {"auth_enabled": False, "user": None}
+    user = getattr(request.state, "user", None)
+    if not user:
+        raise HTTPException(status_code=401, detail="未登录")
+    return {"auth_enabled": True, "user": {"id": user.get("sub"),
+                                             "username": user.get("username")}}
+
+
+@app.get("/auth/status")
+def auth_status():
+    """是否开启了鉴权 + 有没有用户（前端判断要不要显示登录页）。"""
+    from backend import auth as _auth
+    return {"auth_enabled": _auth.auth_enabled(),
+            "user_count": _auth.count_users()}
+
 
 # 定义上传文件存放目录
 BASE_DIR = Path(__file__).resolve().parent.parent

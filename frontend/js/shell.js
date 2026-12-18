@@ -5,6 +5,50 @@
 // 这样 5 个页面就是同一个 web app 的 5 个路由，而不是 5 个孤立页面。
 
 (function () {
+    // ---------------------------------------------------------------- token & fetch
+    // 登录后 token 存 localStorage['mkai_token']；全局 fetch 自动带上 Authorization。
+    // 后端没开鉴权（MKAI_AUTH 未设）时这些都不影响。
+    window.MKAI = window.MKAI || {};
+
+    window.MKAI.getToken = function () {
+        try { return localStorage.getItem("mkai_token") || ""; } catch (e) { return ""; }
+    };
+    window.MKAI.setToken = function (t) {
+        try { localStorage.setItem("mkai_token", t || ""); } catch (e) {}
+    };
+    window.MKAI.clearToken = function () {
+        try { localStorage.removeItem("mkai_token"); } catch (e) {}
+    };
+    window.MKAI.username = function () {
+        try { return localStorage.getItem("mkai_username") || ""; } catch (e) { return ""; }
+    };
+
+    // 包一层 fetch：先加 Authorization 头；401（非 /auth/*）→ 跳登录页
+    if (!window.__mkaiFetchWrapped) {
+        window.__mkaiFetchWrapped = true;
+        const _origFetch = window.fetch.bind(window);
+        window.fetch = function (input, init) {
+            init = Object.assign({}, init || {});
+            const url = typeof input === "string" ? input : (input && input.url) || "";
+            const token = window.MKAI.getToken();
+            if (token && url.indexOf("/auth/") === -1) {
+                init.headers = Object.assign({}, init.headers || {});
+                if (!init.headers.Authorization) {
+                    init.headers.Authorization = "Bearer " + token;
+                }
+            }
+            return _origFetch(input, init).then(function (resp) {
+                if (resp.status === 401 && url.indexOf("/auth/") === -1) {
+                    window.MKAI.clearToken();
+                    if (!/login\.html/.test(window.location.pathname)) {
+                        window.location.href = "login.html";
+                    }
+                }
+                return resp;
+            });
+        };
+    }
+
     // 菜单定义：id 判当前页用；file 是 "current" 判断依据
     const PAGES = [
         { file: "index.html", href: "index.html", icon: "💬", label: "AI 知识问答" },
@@ -66,16 +110,36 @@
         foot.textContent = "本地优先 · 私有知识库";
         aside.appendChild(foot);
 
+        // 登录用户：显示用户名 + 退出
+        const uname = window.MKAI.username();
+        if (window.MKAI.getToken() && uname) {
+            const box = document.createElement("div");
+            box.style.cssText = "margin-top:8px;font-size:12px;color:#656d76;display:flex;justify-content:space-between;align-items:center;";
+            const name = document.createElement("span");
+            name.textContent = "👤 " + uname;
+            const out = document.createElement("a");
+            out.href = "#";
+            out.textContent = "退出";
+            out.style.color = "#1f2328";
+            out.addEventListener("click", function (e) {
+                e.preventDefault();
+                window.MKAI.clearToken();
+                try { localStorage.removeItem("mkai_username"); } catch (err) {}
+                window.location.href = "login.html";
+            });
+            box.appendChild(name);
+            box.appendChild(out);
+            aside.appendChild(box);
+        }
+
         return aside;
     }
 
     function mount() {
+        // 只有放了 #app-sidebar 占位的页面才渲染侧栏（login.html 没有 → 不渲染）
         const slot = document.getElementById("app-sidebar");
         if (slot) {
             slot.replaceWith(buildSidebar());
-        } else if (!document.querySelector(".sidebar")) {
-            // 没有占位的页面：直接插到 body 最前面
-            document.body.insertBefore(buildSidebar(), document.body.firstChild);
         }
     }
 

@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>登录 - MyKnowledgeAI</title>
+    <link rel="stylesheet" href="css/style.css?v=11">
+    <style>
+        .login-wrap {
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: #f6f8fa;
+        }
+
+        .login-card {
+            width: 360px;
+            background: #fff;
+            border: 1px solid #e5e7eb;
+            border-radius: 16px;
+            padding: 28px;
+        }
+
+        .login-card h1 {
+            font-size: 20px;
+            margin-bottom: 4px;
+        }
+
+        .login-card .sub {
+            color: #656d76;
+            font-size: 13px;
+            margin-bottom: 18px;
+        }
+
+        .login-card input {
+            width: 100%;
+            box-sizing: border-box;
+            font-size: 14px;
+            padding: 10px 12px;
+            border: 1px solid #d0d7de;
+            border-radius: 8px;
+            margin-bottom: 10px;
+            font-family: inherit;
+        }
+
+        .login-card button {
+            width: 100%;
+            font-size: 14px;
+            padding: 10px;
+            border-radius: 8px;
+            border: 1px solid #1f2328;
+            background: #1f2328;
+            color: #fff;
+            cursor: pointer;
+            margin-top: 4px;
+        }
+
+        .login-card button.link {
+            background: #fff;
+            color: #1f2328;
+            margin-top: 8px;
+        }
+
+        .login-msg {
+            font-size: 13px;
+            color: #b91c1c;
+            min-height: 18px;
+            margin-top: 8px;
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="login-wrap">
+    <div class="login-card">
+        <h1>MyKnowledgeAI</h1>
+        <p class="sub">请登录（本地知识库 · 多用户）</p>
+
+        <input id="login-user" type="text" placeholder="用户名" autocomplete="username">
+        <input id="login-pass" type="password" placeholder="密码" autocomplete="current-password">
+
+        <button id="login-btn">登录</button>
+        <button id="register-btn" class="link">注册新用户</button>
+        <div id="login-msg" class="login-msg"></div>
+    </div>
+</div>
+
+<script src="js/shell.js?v=11"></script>
+<script src="js/login.js?v=11"></script>
+
+</body>
+
+</html>
