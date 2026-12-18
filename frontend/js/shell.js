@@ -10,6 +10,27 @@
     // 后端没开鉴权（MKAI_AUTH 未设）时这些都不影响。
     window.MKAI = window.MKAI || {};
 
+    // ---------------------------------------------------------------- API 基地址
+    // 优先级：localStorage['mkai_api'] → ?api= → 同源 /api（nginx 反代）→ 默认 8000。
+    // nginx 容器里 /api/health 能通（反代到 backend）→ 用相对路径 /api（同源，无 CORS）。
+    window.MKAI_API_BASE = (function () {
+        try {
+            const saved = localStorage.getItem("mkai_api");
+            if (saved) return saved;
+        } catch (e) { /* 隐私模式下 localStorage 可能不可用 */ }
+        const fromQuery = new URLSearchParams(window.location.search).get("api");
+        if (fromQuery) return fromQuery;
+        if (window.location.protocol === "http:" || window.location.protocol === "https:") {
+            try {
+                const xhr = new XMLHttpRequest();
+                xhr.open("GET", "/api/health", false);   // 同步探测（本地，毫秒级）
+                xhr.send(null);
+                if (xhr.status === 200) return "/api";
+            } catch (e) { /* 没有反代 → 用默认 */ }
+        }
+        return "http://127.0.0.1:8000";
+    })();
+
     window.MKAI.getToken = function () {
         try { return localStorage.getItem("mkai_token") || ""; } catch (e) { return ""; }
     };

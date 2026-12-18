@@ -5,7 +5,9 @@ WORKDIR /app
 
 # 依赖先装（利用层缓存）
 COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+# pip 源：默认清华镜像（国内快）；可用 --build-arg PIP_INDEX_URL=... 换回官方源
+ARG PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
+RUN pip install --no-cache-dir -i $PIP_INDEX_URL -r requirements.txt
 
 # 代码
 COPY backend/ ./backend/

@@ -1,7 +1,7 @@
-// 登录页：调 /auth/login，成功把 token 存 localStorage 后跳回问答页。
+﻿// 登录页：调 /auth/login，成功把 token 存 localStorage 后跳回问答页。
 // 后端没开鉴权（/auth/status 的 auth_enabled=false）时直接跳回问答页。
 
-const API = "http://127.0.0.1:8000";
+const API = window.MKAI_API_BASE || "http://127.0.0.1:8000";
 
 const userInput = document.getElementById("login-user");
 const passInput = document.getElementById("login-pass");

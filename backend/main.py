@@ -52,7 +52,9 @@ async def request_context(request: Request, call_next):
     request.state.request_id = request_id
 
     # 限流（MKAI_RATE_LIMIT=0 可关；默认 120 次/分钟/IP）
-    client = (request.client.host if request.client else "local")
+    # 反代（nginx）时 request.client.host 是 nginx 的 IP —— 优先取 X-Forwarded-For
+    client = (request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+              or (request.client.host if request.client else "local"))
     allowed, retry_after = ratelimit.check(client)
     if not allowed:
         return JSONResponse(

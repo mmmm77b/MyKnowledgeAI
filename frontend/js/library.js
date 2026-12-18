@@ -1,5 +1,5 @@
-// 知识库页：概览 + 列表 + 详情 + 删除
-const API = "http://127.0.0.1:8000";
+﻿// 知识库页：概览 + 列表 + 详情 + 删除
+const API = window.MKAI_API_BASE || "http://127.0.0.1:8000";
 
 const statsEl = document.getElementById("stats");
 const listEl = document.getElementById("list");

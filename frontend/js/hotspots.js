@@ -1,5 +1,5 @@
 ﻿// AI 技术热点页：列表 / 抓取 / 收录
-const API = "http://127.0.0.1:8000";
+const API = window.MKAI_API_BASE || "http://127.0.0.1:8000";
 
 const listEl = document.getElementById("list");
 const statusEl = document.getElementById("status");

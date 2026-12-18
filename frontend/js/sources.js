@@ -1,5 +1,5 @@
-// 抓取设置页：增删改采集源（启用 / 权重 / 关键词 / 后端地址）
-const API = "http://127.0.0.1:8000";
+﻿// 抓取设置页：增删改采集源（启用 / 权重 / 关键词 / 后端地址）
+const API = window.MKAI_API_BASE || "http://127.0.0.1:8000";
 
 const listEl = document.getElementById("list");
 const globalMsg = document.getElementById("globalMsg");

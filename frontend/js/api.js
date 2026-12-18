@@ -6,7 +6,8 @@
 // 预留：API_BASE 可通过 URL 查询参数 ?api= 或 localStorage['mkai_api'] 覆盖，
 //       方便手机/局域网调试，不用改代码。
 
-const DEFAULT_API_BASE = "http://127.0.0.1:8000";
+const DEFAULT_API_BASE = (typeof window !== "undefined" && window.MKAI_API_BASE)
+    || "http://127.0.0.1:8000";
 
 function resolveApiBase() {
     // 1) 优先 localStorage 覆盖

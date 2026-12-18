@@ -1,4 +1,4 @@
-﻿# MyKnowledgeAI
+# MyKnowledgeAI
 
 [![tests](https://github.com/mmmm77b/MyKnowledgeAI/actions/workflows/test.yml/badge.svg)](https://github.com/mmmm77b/MyKnowledgeAI/actions/workflows/test.yml)
 
@@ -140,8 +140,11 @@ docker compose up -d --build
 - `backend`（`Dockerfile`，uvicorn :8000）+ `frontend`（nginx，:5500）
 - 前置：宿主机有 Ollama（含 qwen3:8b + bge-m3）。容器通过
   `OLLAMA_HOST=http://host.docker.internal:11434` 连宿主机的 Ollama。
+- **nginx 反代**：`docker/nginx.conf` 把 `/api/*` 反代到 `backend:8000`（同源）。
+  前端 `shell.js` 会探 `/api/health`，通了就把 API 基地址切成 `/api` —— 浏览器只访问 `:5500` 一个入口。
 - `./data` 挂进 backend 容器（数据持久化）。
 - 换 Ollama 地址：改 `docker-compose.yml` 里的 `OLLAMA_HOST`（或容器 env）。
+- pip 源：`Dockerfile` 默认 `PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple`（国内快），`--build-arg PIP_INDEX_URL=...` 可换。
 
 ---
 
