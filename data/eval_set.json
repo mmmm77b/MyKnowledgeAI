@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "description": "检索评估集：每条给一个提问 + 期望命中的关键词（在检索到的 chunk 文本里出现即算命中）。跑 scripts/eval_retrieval.py 计 hit@k / MRR。",
+  "items": [
+    {
+      "question": "Hyper3D Low-Poly 是什么，能做什么？",
+      "expect_keywords": ["Hyper3D", "Low-Poly"]
+    },
+    {
+      "question": "AI 生成的 200 万面高模能被压到多少面？",
+      "expect_keywords": ["5354", "5169"]
+    },
+    {
+      "question": "Hyper3D Rigging 自动绑骨是怎么做的？",
+      "expect_keywords": ["Rigging"]
+    },
+    {
+      "question": "AI 3D 模型减面为什么容易把细节削平？",
+      "expect_keywords": ["减面"]
+    },
+    {
+      "question": "游戏里角色模型面数一般多少合适？",
+      "expect_keywords": ["面数", "8000"]
+    },
+    {
+      "question": "影视飓风做的多模态评测基准叫什么？",
+      "expect_keywords": ["MediaStormBench"]
+    },
+    {
+      "question": "怎么判断一段视频是用哪种 Log 曲线拍的？",
+      "expect_keywords": ["Log"]
+    },
+    {
+      "question": "索尼、大疆的 Log 曲线编码分别叫什么？",
+      "expect_keywords": ["S-Log3", "D-Log"]
+    },
+    {
+      "question": "视频元数据丢了还能怎么还原色彩？",
+      "expect_keywords": ["元数据"]
+    },
+    {
+      "question": "影视飓风 benchmark 有哪些合作机构？",
+      "expect_keywords": ["国科大"]
+    }
+  ]
+}

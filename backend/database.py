@@ -60,154 +60,156 @@ def get_connection():
     conn.row_factory = sqlite3.Row
     _load_vec(conn)
     return conn
-def init_db():
-    """初始化数据库"""
-    with get_connection() as conn:
+def _migration_001_baseline(conn):
+    """基线 schema：全部表的创建（幂等）。
 
-        # 创建文档表
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS documents (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                filename TEXT NOT NULL,
-                content TEXT,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        """)
+    版本化由 init_db() 按 schema_migrations 表驱动，见 MIGRATIONS。
+    """
 
-        # 创建知识片段表
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS chunks (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                document_id INTEGER NOT NULL,
-                chunk_index INTEGER NOT NULL,
-                content TEXT NOT NULL,
-                embedding TEXT,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                FOREIGN KEY (document_id)
-                    REFERENCES documents(id)
-                    ON DELETE CASCADE
-            )
-        """)
-        # 检查 chunks 表是否已经存在 embedding 字段
-        cursor = conn.cursor()
-        cursor.execute("PRAGMA table_info(chunks)")
-        columns = [row["name"] for row in cursor.fetchall()]
-
-        # 如果不存在，就自动添加
-        if "embedding" not in columns:
-            cursor.execute("ALTER TABLE chunks ADD COLUMN embedding TEXT")
-            print("已为 chunks 表添加 embedding 字段")
-
-        # 热点采集用到的字段：文档来源、标题、结构化笔记
-        _ensure_column(conn, "documents", "source_url", "TEXT")
-        _ensure_column(conn, "documents", "title", "TEXT")
-        _ensure_column(conn, "documents", "summary", "TEXT")
-
-        # 采集源状态表：记录每个源最后用的后端、健康情况
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS sources (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                source_id TEXT NOT NULL UNIQUE,
-                name TEXT NOT NULL,
-                weight REAL DEFAULT 1.0,
-                backend TEXT,
-                ok INTEGER,
-                latency_ms INTEGER,
-                last_run_at TEXT,
-                last_error TEXT
-            )
-        """)
-
-        # 抓到的条目。同一篇文章可能出现在多个源，
-        # 所以 url_hash 不唯一，靠聚类做"多源佐证"。
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS items (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                source_id TEXT NOT NULL,
-                external_id TEXT NOT NULL,
-                title TEXT NOT NULL,
-                url TEXT NOT NULL,
-                url_hash TEXT NOT NULL,
-                title_simhash TEXT,
-                summary TEXT,
-                published_at TEXT NOT NULL,
-                engagement REAL DEFAULT 0,
-                document_id INTEGER,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                UNIQUE (source_id, external_id)
-            )
-        """)
-        conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_items_url_hash ON items(url_hash)"
+    # 创建文档表
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS documents (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            filename TEXT NOT NULL,
+            content TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )
-        conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_items_published ON items(published_at)"
+    """)
+
+    # 创建知识片段表
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS chunks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            document_id INTEGER NOT NULL,
+            chunk_index INTEGER NOT NULL,
+            content TEXT NOT NULL,
+            embedding TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (document_id)
+                REFERENCES documents(id)
+                ON DELETE CASCADE
         )
+    """)
+    # 检查 chunks 表是否已经存在 embedding 字段
+    cursor = conn.cursor()
+    cursor.execute("PRAGMA table_info(chunks)")
+    columns = [row["name"] for row in cursor.fetchall()]
 
-        # 收录任务状态表：把原来放在进程内字典的状态落库。
-        # 好处：多 worker 共享、进程重启不丢（配合启动时的崩溃恢复）。
-        # note 存 JSON 文本；running/needs_text 用 0/1（SQLite 无布尔）。
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS ingest_tasks (
-                item_id INTEGER PRIMARY KEY,
-                running INTEGER DEFAULT 0,
-                document_id INTEGER,
-                chunks INTEGER DEFAULT 0,
-                note TEXT,
-                error TEXT,
-                needs_text INTEGER DEFAULT 0,
-                reason TEXT,
-                extract_backend TEXT,
-                started_at TEXT,
-                finished_at TEXT
-            )
-        """)
+    # 如果不存在，就自动添加
+    if "embedding" not in columns:
+        cursor.execute("ALTER TABLE chunks ADD COLUMN embedding TEXT")
+        print("已为 chunks 表添加 embedding 字段")
 
-        # 会话记忆表（多轮对话）：一个 session 对应多轮消息。
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS sessions (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                title TEXT,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        """)
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS messages (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                session_id INTEGER NOT NULL,
-                role TEXT NOT NULL,
-                content TEXT NOT NULL,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
-            )
-        """)
-        conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id)"
+    # 热点采集用到的字段：文档来源、标题、结构化笔记
+    _ensure_column(conn, "documents", "source_url", "TEXT")
+    _ensure_column(conn, "documents", "title", "TEXT")
+    _ensure_column(conn, "documents", "summary", "TEXT")
+
+    # 采集源状态表：记录每个源最后用的后端、健康情况
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS sources (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            source_id TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            weight REAL DEFAULT 1.0,
+            backend TEXT,
+            ok INTEGER,
+            latency_ms INTEGER,
+            last_run_at TEXT,
+            last_error TEXT
         )
+    """)
 
-        # 向量索引虚表（sqlite-vec）：chunk_id 对应 chunks.id，cosine 距离
-        # 没装 sqlite-vec 就跳过（检索会退回全表扫描）
-        if _vec_available:
-            try:
-                conn.execute(f"""
-                    CREATE VIRTUAL TABLE IF NOT EXISTS chunk_vec USING vec0(
-                        chunk_id integer primary key,
-                        embedding float[{VECTOR_DIMENSION}] distance_metric=cosine
-                    )
-                """)
-            except Exception as exc:
-                print("创建 chunk_vec 失败：", exc)
+    # 抓到的条目。同一篇文章可能出现在多个源，
+    # 所以 url_hash 不唯一，靠聚类做"多源佐证"。
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            source_id TEXT NOT NULL,
+            external_id TEXT NOT NULL,
+            title TEXT NOT NULL,
+            url TEXT NOT NULL,
+            url_hash TEXT NOT NULL,
+            title_simhash TEXT,
+            summary TEXT,
+            published_at TEXT NOT NULL,
+            engagement REAL DEFAULT 0,
+            document_id INTEGER,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE (source_id, external_id)
+        )
+    """)
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_items_url_hash ON items(url_hash)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_items_published ON items(published_at)"
+    )
 
-        # 抓取锁（跨进程互斥）：多 worker 时只让一个进程抓。
-        # owner 是抢到锁的进程标识，expires_at 过期后可被重新抢（防死锁）。
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS crawl_lock (
-                id INTEGER PRIMARY KEY CHECK (id = 1),
-                owner TEXT,
-                expires_at TEXT
-            )
-        """)
-        conn.execute("INSERT OR IGNORE INTO crawl_lock (id) VALUES (1)")
+    # 收录任务状态表：把原来放在进程内字典的状态落库。
+    # 好处：多 worker 共享、进程重启不丢（配合启动时的崩溃恢复）。
+    # note 存 JSON 文本；running/needs_text 用 0/1（SQLite 无布尔）。
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS ingest_tasks (
+            item_id INTEGER PRIMARY KEY,
+            running INTEGER DEFAULT 0,
+            document_id INTEGER,
+            chunks INTEGER DEFAULT 0,
+            note TEXT,
+            error TEXT,
+            needs_text INTEGER DEFAULT 0,
+            reason TEXT,
+            extract_backend TEXT,
+            started_at TEXT,
+            finished_at TEXT
+        )
+    """)
+
+    # 会话记忆表（多轮对话）：一个 session 对应多轮消息。
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS sessions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id INTEGER NOT NULL,
+            role TEXT NOT NULL,
+            content TEXT NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
+        )
+    """)
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id)"
+    )
+
+    # 向量索引虚表（sqlite-vec）：chunk_id 对应 chunks.id，cosine 距离
+    # 没装 sqlite-vec 就跳过（检索会退回全表扫描）
+    if _vec_available:
+        try:
+            conn.execute(f"""
+                CREATE VIRTUAL TABLE IF NOT EXISTS chunk_vec USING vec0(
+                    chunk_id integer primary key,
+                    embedding float[{VECTOR_DIMENSION}] distance_metric=cosine
+                )
+            """)
+        except Exception as exc:
+            print("创建 chunk_vec 失败：", exc)
+
+    # 抓取锁（跨进程互斥）：多 worker 时只让一个进程抓。
+    # owner 是抢到锁的进程标识，expires_at 过期后可被重新抢（防死锁）。
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS crawl_lock (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            owner TEXT,
+            expires_at TEXT
+        )
+    """)
+    conn.execute("INSERT OR IGNORE INTO crawl_lock (id) VALUES (1)")
 
 
 def _ensure_column(conn, table, column, ddl):
@@ -216,6 +218,60 @@ def _ensure_column(conn, table, column, ddl):
     if column not in columns:
         conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
         print(f"已为 {table} 表添加 {column} 字段")
+
+
+# ---------------------------------------------------------------- schema 版本化
+# 以后改 schema（加表/加列）就在 MIGRATIONS 末尾加一条更大的 version，
+# init_db() 会只跑「没跑过」的迁移，并把版本记进 schema_migrations 表。
+
+MIGRATIONS = [
+    (1, "baseline: documents/chunks/sources/items/ingest_tasks/sessions/messages/chunk_vec/crawl_lock",
+     _migration_001_baseline),
+]
+
+
+def _ensure_migrations_table(conn):
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+            version INTEGER PRIMARY KEY,
+            name TEXT,
+            applied_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+
+
+def get_schema_version():
+    """当前库的 schema 版本（已应用的最大 version）；没有表返回 0。"""
+    conn = get_connection()
+    try:
+        try:
+            row = conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()
+        except sqlite3.OperationalError:
+            return 0
+        return int(row[0] or 0) if row else 0
+    finally:
+        conn.close()
+
+
+def init_db():
+    """初始化数据库：按 schema_migrations 逐条跑没应用过的迁移（幂等）。"""
+    with get_connection() as conn:
+        _ensure_migrations_table(conn)
+        applied = {
+            row[0] for row in conn.execute("SELECT version FROM schema_migrations")
+        }
+        for version, name, fn in MIGRATIONS:
+            if version in applied:
+                continue
+            fn(conn)
+            conn.execute(
+                "INSERT OR REPLACE INTO schema_migrations (version, name) VALUES (?, ?)",
+                (version, name),
+            )
+        conn.commit()
+
+
 # 直接运行本文件时执行建表
 if __name__ == "__main__":
     init_db()
+    print("schema version:", get_schema_version())

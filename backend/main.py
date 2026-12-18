@@ -2,9 +2,10 @@
 import json
 import queue
 import threading
+import uuid
 
-from fastapi import FastAPI, UploadFile, File, HTTPException, BackgroundTasks
-from fastapi.responses import StreamingResponse
+from fastapi import FastAPI, UploadFile, File, HTTPException, BackgroundTasks, Request
+from fastapi.responses import StreamingResponse, JSONResponse
 # Path 用于跨平台文件路径处理
 from pathlib import Path
 # 导入数据库连接、初始化函数
@@ -38,6 +39,65 @@ app.add_middleware(
     allow_methods=["*"],        # 允许全部请求方法：GET、POST 等
     allow_headers=["*"],        # 允许全部请求头
 )
+
+from backend import ratelimit
+
+
+# 请求上下文中间件：请求 ID + 限流。
+# 每个响应都带 X-Request-ID（也可从请求头传进来，方便链路追踪）
+@app.middleware("http")
+async def request_context(request: Request, call_next):
+    request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:12]
+    request.state.request_id = request_id
+
+    # 限流（MKAI_RATE_LIMIT=0 可关；默认 120 次/分钟/IP）
+    client = (request.client.host if request.client else "local")
+    allowed, retry_after = ratelimit.check(client)
+    if not allowed:
+        return JSONResponse(
+            status_code=429,
+            content={"detail": "请求太频繁，请稍后再试", "request_id": request_id},
+            headers={"Retry-After": str(retry_after), "X-Request-ID": request_id},
+        )
+
+    response = await call_next(request)
+    response.headers["X-Request-ID"] = request_id
+    return response
+
+
+def _rid(request):
+    """从 request.state 拿请求 ID（异常处理里用）。"""
+    return getattr(request.state, "request_id", "")
+
+
+# 统一异常处理：所有错误返回同一形状 {detail, request_id}
+@app.exception_handler(HTTPException)
+async def http_exception_handler(request: Request, exc: HTTPException):
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": exc.detail, "request_id": _rid(request)},
+        headers=getattr(exc, "headers", None),
+    )
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    log.error("未处理异常 request_id=%s: %s: %s", _rid(request), type(exc).__name__, exc)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "服务器内部错误", "request_id": _rid(request)},
+    )
+
+
+from fastapi.exceptions import RequestValidationError
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    return JSONResponse(
+        status_code=422,
+        content={"detail": exc.errors(), "request_id": _rid(request)},
+    )
 
 # 定义上传文件存放目录
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -141,8 +201,17 @@ def _parse_note(summary):
 
 
 @app.get("/documents")
-def list_documents():
-    """知识库列表：带笔记摘要、标签、片段数，前端直接渲染。"""
+def list_documents(limit: int = 0, offset: int = 0):
+    """知识库列表：带笔记摘要、标签、片段数，前端直接渲染。
+
+    分页：limit=0（默认）返回全部（向后兼容）；limit>0 时只返回 [offset, offset+limit)。
+    返回里 total 是总数，documents 是当前这一页。
+    """
+    if limit < 0 or offset < 0:
+        raise HTTPException(status_code=400, detail="limit / offset 不能为负")
+    if limit > 200:
+        raise HTTPException(status_code=400, detail="limit 最大 200")
+
     with get_connection() as conn:
         rows = conn.execute(
             """
@@ -170,8 +239,14 @@ def list_documents():
             "has_note": bool(note),
         })
 
+    total = len(documents)
+    if limit > 0:
+        documents = documents[offset:offset + limit]
+
     return {
-        "total": len(documents),
+        "total": total,
+        "limit": limit,
+        "offset": offset,
         "documents": documents
     }
 

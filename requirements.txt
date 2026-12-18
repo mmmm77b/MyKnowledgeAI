@@ -7,3 +7,4 @@ sqlite-vec
 pypdf
 python-docx
 yt-dlp
+httpx
