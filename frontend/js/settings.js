@@ -1,0 +1,135 @@
+// 设置页（壳子）：读 GET /settings → 填各 tab。只读展示，之后再做可改。
+
+const API = window.MKAI_API_BASE || "http://127.0.0.1:8000";
+const settingsMsg = document.getElementById("settings-msg");
+
+function setSettingsMsg(text, isErr) {
+    settingsMsg.textContent = text || "";
+    settingsMsg.className = "msg" + (isErr ? " err" : "");
+}
+
+async function apiSettings(path) {
+    const resp = await fetch(API + path);
+    let data = {};
+    try { data = await resp.json(); } catch (e) {}
+    if (!resp.ok) throw new Error(data.detail || ("HTTP " + resp.status));
+    return data;
+}
+
+function card(title, hint) {
+    const c = document.createElement("div");
+    c.className = "settings-card";
+    const h = document.createElement("h2");
+    h.textContent = title;
+    c.appendChild(h);
+    if (hint) {
+        const p = document.createElement("p");
+        p.className = "hint";
+        p.textContent = hint;
+        c.appendChild(p);
+    }
+    return c;
+}
+
+function row(k, v) {
+    const r = document.createElement("div");
+    r.className = "settings-row";
+    const kk = document.createElement("span");
+    kk.className = "k";
+    kk.textContent = k;
+    const vv = document.createElement("span");
+    vv.className = "v";
+    vv.textContent = v == null ? "—" : String(v);
+    r.appendChild(kk);
+    r.appendChild(vv);
+    return r;
+}
+
+function placeholder(text) {
+    const p = document.createElement("div");
+    p.className = "placeholder";
+    p.textContent = text;
+    return p;
+}
+
+function renderSettings(s) {
+    const model = s.model || {};
+    const retrieval = s.retrieval || {};
+    const system = s.system || {};
+    const account = s.account || {};
+
+    // 模型
+    const m = document.getElementById("tab-model");
+    m.innerHTML = "";
+    const mc = card("模型（LLM）", "来自 GET /llm/info —— 通过环境变量 MKAI_LLM_BASE_URL 可切 OpenAI 兼容服务");
+    mc.appendChild(row("provider", model.provider));
+    mc.appendChild(row("model", model.model));
+    mc.appendChild(row("base_url", model.base_url));
+    m.appendChild(mc);
+    m.appendChild(placeholder("🔜 以后这里可以：改模型 / API key / 测试连接"));
+
+    // 检索
+    const r = document.getElementById("tab-retrieval");
+    r.innerHTML = "";
+    const rc = card("检索", "");
+    rc.appendChild(row("LLM 重排 (rerank)", retrieval.rerank ? "开" : "关"));
+    rc.appendChild(row("语义分块 (semantic chunk)", retrieval.semantic_chunk ? "开" : "关"));
+    r.appendChild(rc);
+    r.appendChild(placeholder("🔜 以后这里可以：调 top_k、rerank 开关、阈值"));
+
+    // 系统
+    const sys = document.getElementById("tab-system");
+    sys.innerHTML = "";
+    const sc = card("系统", "");
+    sc.appendChild(row("限流（次/分钟）", system.rate_limit));
+    sc.appendChild(row("限流窗口（秒）", system.rate_window));
+    sc.appendChild(row("鉴权（MKAI_AUTH）", system.auth_enabled ? "已开启" : "未开启（单机）"));
+    sc.appendChild(row("日志级别", system.log_level));
+    sys.appendChild(sc);
+
+    // 账户
+    const a = document.getElementById("tab-account");
+    a.innerHTML = "";
+    const ac = card("账户", "");
+    ac.appendChild(row("用户 id", account.id));
+    ac.appendChild(row("用户名", account.username || "（未登录 / 单机）"));
+    a.appendChild(ac);
+    a.appendChild(placeholder("🔜 以后这里可以：改密码 / 退出登录 / 用户管理（在 👥 用户管理页）"));
+
+    // 关于
+    const ab = document.getElementById("tab-about");
+    ab.innerHTML = "";
+    const abc = card("关于 MyKnowledgeAI", "本地优先的 AI 技术热点采集 + 个人知识库");
+    abc.appendChild(row("版本", "v0.1.0"));
+    abc.appendChild(row("后端", "FastAPI + SQLite（可选 Postgres） + Ollama"));
+    abc.appendChild(row("仓库", "github.com/mmmm77b/MyKnowledgeAI"));
+    ab.appendChild(abc);
+}
+
+function initTabs() {
+    const nav = document.getElementById("settings-nav");
+    nav.addEventListener("click", function (e) {
+        const btn = e.target.closest("button[data-tab]");
+        if (!btn) return;
+        document.querySelectorAll("#settings-nav button").forEach(function (b) {
+            b.classList.toggle("active", b === btn);
+        });
+        document.querySelectorAll(".settings-tab").forEach(function (s) {
+            s.style.display = (s.id === "tab-" + btn.dataset.tab) ? "" : "none";
+        });
+    });
+}
+
+async function loadSettings() {
+    setSettingsMsg("加载中…");
+    try {
+        const s = await apiSettings("/settings");
+        renderSettings(s);
+        setSettingsMsg("");
+    } catch (e) {
+        setSettingsMsg("加载失败：" + e.message, true);
+    }
+}
+
+initTabs();
+loadSettings();

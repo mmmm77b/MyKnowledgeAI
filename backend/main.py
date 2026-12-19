@@ -315,6 +315,43 @@ def llm_info():
     return llm.llm_info()
 
 
+@app.get("/settings")
+def get_settings(request: Request):
+    """设置页的只读快照（壳子）：把散在各处的「当前配置」聚成一个 JSON。
+
+    之后要「能改」再加 PUT /settings（持久化到 data/settings.json 或 DB）。
+    现在这里只读：模型 / 检索 / 系统 / 账户。
+    """
+    import os
+    from backend import llm, ratelimit
+    from backend import auth as _auth
+
+    info = llm.llm_info()
+    # 模型
+    model = {
+        "provider": info.get("provider"),
+        "model": info.get("model"),
+        "base_url": info.get("base_url"),
+    }
+    # 检索
+    retrieval = {
+        "rerank": os.environ.get("MKAI_RERANK", "1") != "0",
+        "semantic_chunk": os.environ.get("MKAI_SEMANTIC_CHUNK") == "1",
+    }
+    # 系统
+    system = {
+        "rate_limit": ratelimit._get_limit(),
+        "rate_window": ratelimit._get_window(),
+        "auth_enabled": _auth.auth_enabled(),
+        "log_level": os.environ.get("MKAI_LOG_LEVEL", "INFO"),
+    }
+    # 账户（当前登录者）
+    user = getattr(request.state, "user", None) or {}
+    account = {"id": _uid(request), "username": user.get("username") or ""}
+    return {"model": model, "retrieval": retrieval, "system": system,
+            "account": account}
+
+
 # 文档上传接口 POST
 @app.post("/documents/upload")
 async def upload_document(request: Request, file: UploadFile = File(...)):

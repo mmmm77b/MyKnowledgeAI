@@ -1,0 +1,87 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>设置 - MyKnowledgeAI</title>
+    <link rel="stylesheet" href="css/style.css?v=18">
+    <style>
+        .settings-page { max-width: 920px; margin: 0 auto; padding: 32px 20px 100px; }
+        .page-head { margin: 10px 0 18px; }
+        .page-head h1 { font-size: 24px; }
+        .page-head .sub { color: #64748b; font-size: 13px; margin-top: 6px; line-height: 1.7; }
+
+        /* 左侧 tab + 右侧内容 */
+        .settings-layout { display: flex; gap: 24px; align-items: flex-start; }
+        .settings-nav { width: 150px; flex: none; display: flex; flex-direction: column; gap: 4px; }
+        .settings-nav button {
+            text-align: left; font-size: 13px; padding: 8px 12px; border-radius: 8px;
+            border: 1px solid transparent; background: transparent; cursor: pointer;
+            color: #1f2328;
+        }
+        .settings-nav button.active { background: #eef2ff; border-color: #c7d2fe; font-weight: 600; }
+        .settings-body { flex: 1; min-width: 0; }
+
+        .settings-card {
+            border: 1px solid #e5e7eb; border-radius: 12px; padding: 16px 20px;
+            margin-bottom: 14px; background: #fff;
+        }
+        .settings-card h2 { font-size: 16px; margin: 0 0 4px; }
+        .settings-card .hint { font-size: 12px; color: #656d76; margin-bottom: 10px; }
+        .settings-row {
+            display: flex; justify-content: space-between; gap: 16px;
+            padding: 9px 0; border-bottom: 1px solid #f1f2f4; font-size: 13px;
+        }
+        .settings-row:last-child { border-bottom: none; }
+        .settings-row .k { color: #656d76; }
+        .settings-row .v { font-weight: 500; text-align: right; word-break: break-all; }
+
+        .msg { font-size: 13px; color: #656d76; min-height: 18px; }
+        .msg.err { color: #b91c1c; }
+
+        .placeholder {
+            border: 1px dashed #d0d7de; border-radius: 10px; padding: 22px 16px;
+            text-align: center; color: #9ca3af; font-size: 13px;
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="app-shell">
+  <div id="app-sidebar"></div>
+  <main class="app-main">
+    <div class="settings-page">
+        <div class="page-head">
+            <h1>⚙️ 设置</h1>
+            <p class="sub">查看当前配置（壳子阶段：只读展示，之后这里可以改）。</p>
+        </div>
+
+        <div class="settings-layout">
+            <nav class="settings-nav" id="settings-nav">
+                <button data-tab="model" class="active">🧠 模型</button>
+                <button data-tab="retrieval">🔍 检索</button>
+                <button data-tab="system">🛠 系统</button>
+                <button data-tab="account">👤 账户</button>
+                <button data-tab="about">ℹ️ 关于</button>
+            </nav>
+            <div class="settings-body">
+                <div class="msg" id="settings-msg"></div>
+                <section id="tab-model" class="settings-tab"></section>
+                <section id="tab-retrieval" class="settings-tab" style="display:none"></section>
+                <section id="tab-system" class="settings-tab" style="display:none"></section>
+                <section id="tab-account" class="settings-tab" style="display:none"></section>
+                <section id="tab-about" class="settings-tab" style="display:none"></section>
+            </div>
+        </div>
+    </div>
+  </main>
+</div>
+
+<script src="js/shell.js?v=18"></script>
+<script src="js/settings.js?v=18"></script>
+
+</body>
+
+</html>

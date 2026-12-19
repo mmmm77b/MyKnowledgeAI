@@ -30,6 +30,12 @@ otifications 表（migration v5）+ GET /notifications + POST /notifications/{id
 - **HTTPS 可选配置**：`docker/nginx.ssl.conf.example`（80→443 跳转 + 443 server）
 - **前端 JS 单测**（node:test，4 个）+ **docker build 进 CI**
 
+### 设置页（壳子）
+
+- `frontend/settings.html` + `js/settings.js`：⚙️ 设置页壳子 —— 左侧 5 个 tab（模型 / 检索 / 系统 / 账户 / 关于），只读展示
+- 后端 `GET /settings`：聚合只读配置快照（`model` / `retrieval` / `system` / `account`）
+- 侧栏菜单加「⚙️ 设置」；前端资源 v18
+
 ## [0.1.0] - 2026-12-18
 
 首个正式版本：**本地优先的 AI 技术热点采集 + 个人知识库**（FastAPI + SQLite / Ollama）。
