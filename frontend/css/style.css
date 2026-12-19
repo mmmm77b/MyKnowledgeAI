@@ -466,3 +466,15 @@ body {
 /* 反馈按钮（聊天回答下方 👍/👎） */
 .feedback-bar { margin-top: 6px; display: flex; gap: 6px; }
 .feedback-bar button { font-size: 12px; padding: 2px 8px; border: 1px solid #d0d7de; border-radius: 6px; background: #fff; cursor: pointer; }
+
+/* 顶部通知条（定时研究结果，点击全部已读） */
+.notification-bar {
+    margin: 10px 16px 0;
+    padding: 8px 14px;
+    font-size: 13px;
+    border-radius: 8px;
+    background: #eef6ff;
+    border: 1px solid #b8d8ff;
+    color: #1d4ed8;
+    cursor: pointer;
+}

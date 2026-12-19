@@ -220,8 +220,15 @@ def auth_me(request: Request):
     user = getattr(request.state, "user", None)
     if not user:
         raise HTTPException(status_code=401, detail="未登录")
-    return {"auth_enabled": True, "user": {"id": user.get("sub"),
-                                             "username": user.get("username")}}
+    uid = user.get("sub")
+    conn = get_connection()
+    try:
+        row = conn.execute("SELECT is_admin FROM users WHERE id = ?", (uid,)).fetchone()
+    finally:
+        conn.close()
+    return {"auth_enabled": True,
+            "user": {"id": uid, "username": user.get("username"),
+                     "is_admin": bool(row and row["is_admin"])}}
 
 
 @app.get("/auth/status")
@@ -807,7 +814,8 @@ def refresh_status():
 
 
 @app.get("/hotspots")
-def list_hotspots(hours: int = 24, limit: int = 20, per_source_cap: int = 0):
+def list_hotspots(hours: int = 24, limit: int = 20, offset: int = 0,
+                  per_source_cap: int = 0):
     """按时间窗口聚合出热点榜，同一事件的多条记录合并成一条。
 
     per_source_cap=0 表示用默认规则（每个源最多占 1/3）。
@@ -816,13 +824,18 @@ def list_hotspots(hours: int = 24, limit: int = 20, per_source_cap: int = 0):
         raise HTTPException(status_code=400, detail="hours 必须在 1 到 720 之间")
     if limit < 1 or limit > 100:
         raise HTTPException(status_code=400, detail="limit 必须在 1 到 100 之间")
+    if offset < 0:
+        raise HTTPException(status_code=400, detail="offset 不能为负")
     if per_source_cap < 0 or per_source_cap > 50:
         raise HTTPException(status_code=400, detail="per_source_cap 必须在 0 到 50 之间")
-    return hotspot.list_hotspots(
+    res = hotspot.list_hotspots(
         hours=hours,
         limit=limit,
         per_source_cap=per_source_cap or None,
     )
+    res["offset"] = offset
+    res["hotspots"] = res["hotspots"][offset:offset + limit]
+    return res
 
 
 class IngestRequest(BaseModel):
@@ -948,9 +961,15 @@ def scheduler_run_now(background_tasks: BackgroundTasks):
 # ==================== 会话（多轮对话） ====================
 
 @app.get("/sessions")
-def list_sessions(request: Request):
+def list_sessions(request: Request, limit: int = 50, offset: int = 0):
     """会话列表：前端侧边栏显示历史对话（只看当前用户的）。"""
-    return {"sessions": session_store.list_sessions(user_id=_uid(request))}
+    if limit < 1 or limit > 500:
+        raise HTTPException(status_code=400, detail="limit 必须在 1 到 500 之间")
+    if offset < 0:
+        raise HTTPException(status_code=400, detail="offset 不能为负")
+    uid = _uid(request)
+    return {"sessions": session_store.list_sessions(user_id=uid, limit=limit, offset=offset),
+            "total": session_store.count_sessions(user_id=uid)}
 
 
 @app.post("/sessions")
@@ -1124,9 +1143,14 @@ class AutomationIn(BaseModel):
 
 
 @app.get("/automations")
-def api_list_automations(request: Request):
+def api_list_automations(request: Request, limit: int = 0, offset: int = 0):
     from backend import automations
-    return {"automations": automations.list_automations(user_id=_uid(request))}
+    if limit < 0 or limit > 500:
+        raise HTTPException(status_code=400, detail="limit 必须在 0 到 500 之间（0=全部）")
+    if offset < 0:
+        raise HTTPException(status_code=400, detail="offset 不能为负")
+    return {"automations": automations.list_automations(user_id=_uid(request),
+                                                        limit=limit, offset=offset)}
 
 
 @app.post("/automations")
@@ -1198,6 +1222,30 @@ def feedback_stats(request: Request):
     counts = {int(r["rating"]): r["c"] for r in rows}
     likes, dislikes = counts.get(1, 0), counts.get(-1, 0)
     return {"likes": likes, "dislikes": dislikes, "total": likes + dislikes}
+
+
+# ==================== 站内通知 ====================
+
+@app.get("/notifications")
+def api_list_notifications(request: Request):
+    from backend import notifications
+    items = notifications.list_notifications(user_id=_uid(request))
+    return {"notifications": items, "unread": notifications.unread_count(user_id=_uid(request))}
+
+
+@app.post("/notifications/{nid}/read")
+def api_read_notification(nid: int, request: Request):
+    from backend import notifications
+    if not notifications.mark_read(nid, user_id=_uid(request)):
+        raise HTTPException(status_code=404, detail="通知不存在")
+    return {"ok": True}
+
+
+@app.post("/notifications/read-all")
+def api_read_all_notifications(request: Request):
+    from backend import notifications
+    notifications.mark_all_read(user_id=_uid(request))
+    return {"ok": True}
 
 
 # ==================== 用户管理（管理员） ====================

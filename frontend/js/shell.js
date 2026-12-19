@@ -44,7 +44,7 @@
         try { return localStorage.getItem("mkai_username") || ""; } catch (e) { return ""; }
     };
 
-    // 包一层 fetch：先加 Authorization 头；401（非 /auth/*）→ 跳登录页
+    // 包一层 fetch：先加 Authorization 头；401（非公开 auth 接口）→ 跳登录页
     if (!window.__mkaiFetchWrapped) {
         window.__mkaiFetchWrapped = true;
         const _origFetch = window.fetch.bind(window);
@@ -52,14 +52,16 @@
             init = Object.assign({}, init || {});
             const url = typeof input === "string" ? input : (input && input.url) || "";
             const token = window.MKAI.getToken();
-            if (token && url.indexOf("/auth/") === -1) {
+            // 只有 login/register/status 是公开的；/auth/users 之类要带 token
+            const isPublicAuth = /\/auth\/(login|register|status)(\?|$)/.test(url);
+            if (token && !isPublicAuth) {
                 init.headers = Object.assign({}, init.headers || {});
                 if (!init.headers.Authorization) {
                     init.headers.Authorization = "Bearer " + token;
                 }
             }
             return _origFetch(input, init).then(function (resp) {
-                if (resp.status === 401 && url.indexOf("/auth/") === -1) {
+                if (resp.status === 401 && !isPublicAuth) {
                     window.MKAI.clearToken();
                     if (!/login\.html/.test(window.location.pathname)) {
                         window.location.href = "login.html";
@@ -77,6 +79,7 @@
         { file: "hotspots.html", href: "hotspots.html", icon: "🔥", label: "AI 热点" },
         { file: "sources.html", href: "sources.html", icon: "🔧", label: "抓取设置" },
         { file: "agent.html", href: "agent.html", icon: "🤖", label: "ReAct Agent" },
+        { file: "admin.html", href: "admin.html", icon: "👥", label: "用户管理" },
     ];
 
     function currentFile() {

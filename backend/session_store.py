@@ -61,8 +61,8 @@ def get_history(session_id, limit=MAX_HISTORY):
     return [{"role": row["role"], "content": row["content"]} for row in rows]
 
 
-def list_sessions(user_id=None):
-    """user_id=None 列全部（单机/兼容）；给了就只列这个用户的。"""
+def list_sessions(user_id=None, limit=50, offset=0):
+    """user_id=None 列全部（单机/兼容）；给了就只列这个用户的。limit=0 表示全部。"""
     conn = get_connection()
     try:
         sql = """
@@ -71,17 +71,35 @@ def list_sessions(user_id=None):
             FROM sessions s
             {where}
             ORDER BY s.id DESC
-            LIMIT 50
         """
-        if user_id is None:
-            rows = conn.execute(sql.format(where="")).fetchall()
+        args = []
+        if user_id is not None:
+            sql = sql.format(where="WHERE s.user_id = ?")
+            args.append(user_id)
         else:
-            rows = conn.execute(
-                sql.format(where="WHERE s.user_id = ?"), (user_id,)
-            ).fetchall()
+            sql = sql.format(where="")
+        if limit > 0:
+            sql += " LIMIT ? OFFSET ?"
+            args.extend([limit, offset])
+        rows = conn.execute(sql, args).fetchall()
     finally:
         conn.close()
     return [dict(row) for row in rows]
+
+
+def count_sessions(user_id=None):
+    """会话总数（分页 total 用）。"""
+    conn = get_connection()
+    try:
+        if user_id is None:
+            row = conn.execute("SELECT COUNT(*) c FROM sessions").fetchone()
+        else:
+            row = conn.execute(
+                "SELECT COUNT(*) c FROM sessions WHERE user_id = ?", (user_id,)
+            ).fetchone()
+        return row["c"] if row else 0
+    finally:
+        conn.close()
 
 
 def get_session(session_id):

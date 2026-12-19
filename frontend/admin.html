@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>用户管理 - MyKnowledgeAI</title>
+    <link rel="stylesheet" href="css/style.css?v=15">
+    <style>
+        .admin-page { max-width: 920px; margin: 0 auto; padding: 32px 20px 100px; }
+        .page-head h1 { font-size: 24px; }
+        .page-head .sub { color: #64748b; font-size: 13px; margin-top: 6px; }
+        table.users { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 13px; }
+        table.users th, table.users td {
+            border-bottom: 1px solid #e5e7eb; padding: 8px 10px; text-align: left;
+        }
+        .btn {
+            font-size: 12px; padding: 4px 10px; border: 1px solid #d0d7de;
+            border-radius: 6px; background: #fff; cursor: pointer;
+        }
+        .msg { font-size: 13px; color: #64748b; }
+    </style>
+</head>
+
+<body>
+
+<div class="app-shell">
+  <div id="app-sidebar"></div>
+  <main class="app-main">
+    <div class="admin-page">
+        <div class="page-head">
+            <h1>用户管理</h1>
+            <p class="sub">管理员可查看用户列表、设管理员、禁用、删除</p>
+        </div>
+        <div class="msg" id="admin-msg"></div>
+        <div id="users-wrap"></div>
+    </div>
+  </main>
+</div>
+
+<script src="js/shell.js?v=15"></script>
+<script src="js/admin.js?v=15"></script>
+
+</body>
+
+</html>

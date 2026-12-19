@@ -14,6 +14,14 @@
 - **反馈（赞/踩）**：eedback 表 + POST /feedback + GET /feedback/stats；聊天回答下方 👍/👎 按钮
 - **用户管理**：users.is_admin / disabled（migration v4）；第一个注册用户 = 管理员；GET/PATCH/DELETE /auth/users；禁用用户不能登录
 
+### Phase A（管理员 UI + 通知 + 分页 + 评估集扩题）
+
+- **管理员 UI**：rontend/admin.html + js/admin.js（用户表：设管理员/禁用/删除）；/auth/me 补 is_admin；shell.js 的 fetch 现在只对 login/register/status 不附 token
+- **站内通知**：
+otifications 表（migration v5）+ GET /notifications + POST /notifications/{id}/read + /notifications/read-all；automation 跑完自动插一条；index 顶部未读条
+- **分页**：/sessions 支持 limit/offset + 	otal；/hotspots 加 offset；/automations 加 limit/offset
+- **评估集扩题**：data/eval_set.json 10 → 30 题（v2）；hit@3 100% / MRR 1.000
+
 ## [0.1.0] - 2026-12-18
 
 首个正式版本：**本地优先的 AI 技术热点采集 + 个人知识库**（FastAPI + SQLite / Ollama）。

@@ -292,12 +292,26 @@ def _migration_004_automations_feedback_admin(conn):
     _ensure_column(conn, "users", "disabled", "INTEGER DEFAULT 0")
 
 
+def _migration_005_notifications(conn):
+    """自动化通知：automations 跑完 → 一条未读通知。"""
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS notifications (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER DEFAULT 0,
+            text TEXT NOT NULL,
+            read INTEGER DEFAULT 0,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+
+
 MIGRATIONS = [
     (1, "baseline: documents/chunks/sources/items/ingest_tasks/sessions/messages/chunk_vec/crawl_lock",
      _migration_001_baseline),
     (2, "users: 用户表（认证/多用户）", _migration_002_users),
     (3, "user_isolation: documents.user_id / sessions.user_id", _migration_003_user_isolation),
     (4, "automations + feedback + users.is_admin/disabled", _migration_004_automations_feedback_admin),
+    (5, "notifications: 自动化通知", _migration_005_notifications),
 ]
 
 

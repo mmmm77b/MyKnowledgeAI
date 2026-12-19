@@ -1,4 +1,4 @@
-"""Postgres 版的建表 DDL（和 SQLite 的 baseline + v2 users + v3 user_id 等价）。
+﻿"""Postgres 版的建表 DDL（和 SQLite 的 baseline + v2 users + v3 user_id 等价）。
 
 设了 MKAI_DB_URL 时 database.init_db() 会走这里。没有 chunk_vec 虚表
 （sqlite-vec 是 SQLite 的）→ 检索自动走全表余弦（retryeval._scan_search）。
@@ -127,6 +127,14 @@ CREATE TABLE IF NOT EXISTS feedback (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS notifications (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER DEFAULT 0,
+    text TEXT NOT NULL,
+    read INTEGER DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS schema_migrations (
     version INTEGER PRIMARY KEY,
     name TEXT,
@@ -146,4 +154,5 @@ PG_MIGRATION_ROWS = [
     (2, "users: 用户表（认证/多用户）"),
     (3, "user_isolation: documents.user_id / sessions.user_id"),
     (4, "automations + feedback + users.is_admin/disabled"),
+    (5, "notifications: 自动化通知"),
 ]

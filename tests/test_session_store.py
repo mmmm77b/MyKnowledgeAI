@@ -38,3 +38,21 @@ def test_delete_session_cleans_messages(test_db):
 
 def test_get_history_missing_session_is_empty(test_db):
     assert session_store.get_history(999999) == []
+
+
+def test_list_sessions_pagination(test_db):
+    for i in range(5):
+        session_store.create_session(f"会话{i}")
+
+    all_rows = session_store.list_sessions(limit=0, offset=0)
+    assert len(all_rows) == 5
+    assert session_store.count_sessions() == 5
+
+    page = session_store.list_sessions(limit=2, offset=0)
+    assert len(page) == 2
+    page2 = session_store.list_sessions(limit=2, offset=2)
+    assert len(page2) == 2
+    # 降序 + offset 不重叠
+    ids = {r["id"] for r in page} | {r["id"] for r in page2}
+    assert len(ids) == 4
+

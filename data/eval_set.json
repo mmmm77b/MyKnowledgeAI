@@ -1,46 +1,193 @@
 {
-  "version": 1,
+  "version": 2,
   "description": "检索评估集：每条给一个提问 + 期望命中的关键词（在检索到的 chunk 文本里出现即算命中）。跑 scripts/eval_retrieval.py 计 hit@k / MRR。",
   "items": [
     {
       "question": "Hyper3D Low-Poly 是什么，能做什么？",
-      "expect_keywords": ["Hyper3D", "Low-Poly"]
+      "expect_keywords": [
+        "Hyper3D",
+        "Low-Poly"
+      ]
     },
     {
       "question": "AI 生成的 200 万面高模能被压到多少面？",
-      "expect_keywords": ["5354", "5169"]
+      "expect_keywords": [
+        "5354",
+        "5169"
+      ]
     },
     {
       "question": "Hyper3D Rigging 自动绑骨是怎么做的？",
-      "expect_keywords": ["Rigging"]
+      "expect_keywords": [
+        "Rigging"
+      ]
     },
     {
       "question": "AI 3D 模型减面为什么容易把细节削平？",
-      "expect_keywords": ["减面"]
+      "expect_keywords": [
+        "减面"
+      ]
     },
     {
       "question": "游戏里角色模型面数一般多少合适？",
-      "expect_keywords": ["面数", "8000"]
+      "expect_keywords": [
+        "面数",
+        "8000"
+      ]
     },
     {
       "question": "影视飓风做的多模态评测基准叫什么？",
-      "expect_keywords": ["MediaStormBench"]
+      "expect_keywords": [
+        "MediaStormBench"
+      ]
     },
     {
       "question": "怎么判断一段视频是用哪种 Log 曲线拍的？",
-      "expect_keywords": ["Log"]
+      "expect_keywords": [
+        "Log"
+      ]
     },
     {
       "question": "索尼、大疆的 Log 曲线编码分别叫什么？",
-      "expect_keywords": ["S-Log3", "D-Log"]
+      "expect_keywords": [
+        "S-Log3",
+        "D-Log"
+      ]
     },
     {
       "question": "视频元数据丢了还能怎么还原色彩？",
-      "expect_keywords": ["元数据"]
+      "expect_keywords": [
+        "元数据"
+      ]
     },
     {
       "question": "影视飓风 benchmark 有哪些合作机构？",
-      "expect_keywords": ["国科大"]
+      "expect_keywords": [
+        "国科大"
+      ]
+    },
+    {
+      "question": "AI 做 3D 模型的工具 Hyper3D 主要能干啥？",
+      "expect_keywords": [
+        "Hyper3D"
+      ]
+    },
+    {
+      "question": "Hyper3D 的低多边形风格模型叫什么？",
+      "expect_keywords": [
+        "Low-Poly"
+      ]
+    },
+    {
+      "question": "200 万面的高模减到低模，面数大概剩多少？",
+      "expect_keywords": [
+        "5354",
+        "5169"
+      ]
+    },
+    {
+      "question": "Hyper3D 给模型自动加骨骼的模块叫什么？",
+      "expect_keywords": [
+        "Rigging"
+      ]
+    },
+    {
+      "question": "AI 减面为什么容易把细节削平？",
+      "expect_keywords": [
+        "减面"
+      ]
+    },
+    {
+      "question": "游戏角色模型常见的面数上限是多少？",
+      "expect_keywords": [
+        "8000"
+      ]
+    },
+    {
+      "question": "影视飓风做的那个多模态评测基准是什么？",
+      "expect_keywords": [
+        "MediaStormBench"
+      ]
+    },
+    {
+      "question": "视频用 Log 曲线拍完，后期怎么还原色彩？",
+      "expect_keywords": [
+        "Log",
+        "元数据"
+      ]
+    },
+    {
+      "question": "索尼相机的 Log 曲线编码叫什么？",
+      "expect_keywords": [
+        "S-Log3"
+      ]
+    },
+    {
+      "question": "大疆的 Log 曲线编码叫什么？",
+      "expect_keywords": [
+        "D-Log"
+      ]
+    },
+    {
+      "question": "Log 视频的元数据丢了，色彩还能还原吗？",
+      "expect_keywords": [
+        "元数据"
+      ]
+    },
+    {
+      "question": "AI 模型减面的副作用是什么？",
+      "expect_keywords": [
+        "减面"
+      ]
+    },
+    {
+      "question": "哪个工具能生成低多边形（Low-Poly）3D 模型？",
+      "expect_keywords": [
+        "Low-Poly"
+      ]
+    },
+    {
+      "question": "自动绑骨（Rigging）是做什么的？",
+      "expect_keywords": [
+        "Rigging"
+      ]
+    },
+    {
+      "question": "200 万面压到五千多面是什么概念？",
+      "expect_keywords": [
+        "5354"
+      ]
+    },
+    {
+      "question": "MediaStormBench 是评测什么的？",
+      "expect_keywords": [
+        "MediaStormBench"
+      ]
+    },
+    {
+      "question": "怎么判断一段视频用的是哪种 Log 曲线？",
+      "expect_keywords": [
+        "Log"
+      ]
+    },
+    {
+      "question": "S-Log3 和 D-Log 分别是哪家厂商的？",
+      "expect_keywords": [
+        "S-Log3",
+        "D-Log"
+      ]
+    },
+    {
+      "question": "角色模型 8000 个面够不够用？",
+      "expect_keywords": [
+        "8000"
+      ]
+    },
+    {
+      "question": "AI 生成 3D 模型时面数一般怎么控制？",
+      "expect_keywords": [
+        "面数"
+      ]
     }
   ]
 }

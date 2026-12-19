@@ -7,7 +7,7 @@
     <title>MyKnowledgeAI - 个人 AI 知识中枢</title>
 
     <!-- 引入 CSS 样式（?v= 版本号：改样式后改这里，强制浏览器拉新文件） -->
-    <link rel="stylesheet" href="css/style.css?v=14">
+    <link rel="stylesheet" href="css/style.css?v=15">
 </head>
 
 <body>
@@ -25,6 +25,9 @@
             <h3>AI 知识问答</h3>
             <span>Qwen3:8B</span>
         </header>
+
+        <!-- 通知条（有未读通知时显示，点击全部已读） -->
+        <div id="notification-bar" class="notification-bar" style="display: none"></div>
 
         <!-- 聊天区域 -->
         <section class="chat-container">
@@ -72,9 +75,9 @@
 </div>
 
 <!-- 应用外壳（统一左侧栏）必须在 app.js 之前；api.js 提供 API_BASE 也要先加载 -->
-<script src="js/shell.js?v=14"></script>
-<script src="js/api.js?v=14"></script>
-<script src="js/app.js?v=14"></script>
+<script src="js/shell.js?v=15"></script>
+<script src="js/api.js?v=15"></script>
+<script src="js/app.js?v=15"></script>
 
 </body>
 

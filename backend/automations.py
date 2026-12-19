@@ -29,15 +29,20 @@ def _parse_ts(value):
         return None
 
 
-def list_automations(user_id=None):
+def list_automations(user_id=None, limit=0, offset=0):
+    """列自动化；limit=0 表示全部。"""
     conn = get_connection()
     try:
-        if user_id is None:
-            rows = conn.execute("SELECT * FROM automations ORDER BY id DESC").fetchall()
-        else:
-            rows = conn.execute(
-                "SELECT * FROM automations WHERE user_id = ? ORDER BY id DESC", (user_id,)
-            ).fetchall()
+        sql = "SELECT * FROM automations"
+        args = []
+        if user_id is not None:
+            sql += " WHERE user_id = ?"
+            args.append(user_id)
+        sql += " ORDER BY id DESC"
+        if limit > 0:
+            sql += " LIMIT ? OFFSET ?"
+            args.extend([limit, offset])
+        rows = conn.execute(sql, args).fetchall()
         return [dict(r) for r in rows]
     finally:
         conn.close()
@@ -81,7 +86,7 @@ def delete_automation(aid, user_id=None):
 
 
 def run_automation(aid):
-    """立刻跑一次：answer_question(query) → 存 last_result / last_run_at。"""
+    """立刻跑一次：answer_question(query) → 存 last_result / last_run_at → 插通知。"""
     row = get_automation(aid)
     if row is None:
         return None
@@ -99,7 +104,26 @@ def run_automation(aid):
         conn.commit()
     finally:
         conn.close()
+
+    text = f"🤖 定时研究有结果了：{row['query']}\n{answer[:200]}"
+    from backend import notifications
+    notifications.add(row["user_id"], text)
+
+    _maybe_webhook(text)
     return {"id": aid, "query": row["query"], "answer": answer}
+
+
+def _maybe_webhook(text):
+    """可选：设了 MKAI_WEBHOOK_URL 就 POST 一条 JSON（失败不影响）。"""
+    import os
+    url = (os.environ.get("MKAI_WEBHOOK_URL") or "").strip()
+    if not url:
+        return
+    try:
+        import requests
+        requests.post(url, json={"text": text}, timeout=5)
+    except Exception as exc:
+        print(f"[automations] webhook 失败：{exc}")
 
 
 def is_due(row, now=None):

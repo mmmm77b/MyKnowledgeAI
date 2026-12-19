@@ -378,5 +378,24 @@ questionInput.addEventListener("keydown", function (event) {
     }
 });
 
+// 加载未读通知：有 → 顶部通知条，点击标为全部已读
+async function loadNotifications() {
+    const bar = document.getElementById("notification-bar");
+    if (!bar) return;
+    try {
+        const data = await (await fetch(API_BASE + "/notifications")).json();
+        if (!data.unread) return;
+        bar.textContent = "🔔 有 " + data.unread + " 条新通知（定时研究结果）· 点击标为已读";
+        bar.style.display = "";
+        bar.addEventListener("click", async function () {
+            try {
+                await fetch(API_BASE + "/notifications/read-all", { method: "POST" });
+            } catch (e) {}
+            bar.style.display = "none";
+        });
+    } catch (e) { /* 通知失败不影响主流程 */ }
+}
+
 // 页面加载时拉一次历史会话列表
 loadSessions();
+loadNotifications();
