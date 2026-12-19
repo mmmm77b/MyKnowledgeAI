@@ -11,3 +11,5 @@ httpx
 redis
 psycopg[binary]
 pdfplumber
+mcp
+

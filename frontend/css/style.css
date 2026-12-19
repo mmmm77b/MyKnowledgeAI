@@ -478,3 +478,7 @@ body {
     color: #1d4ed8;
     cursor: pointer;
 }
+
+/* 回答里的 [n] 引用角标（点了跳到对应来源） */
+.cite { color: #1d4ed8; cursor: pointer; font-weight: 600; padding: 0 1px; }
+.cite:hover { text-decoration: underline; }

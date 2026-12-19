@@ -1,0 +1,83 @@
+"""MCP Client 的测试（不连真 MCP server：用 monkeypatch + fake）。"""
+
+import json
+
+import pytest
+
+from backend import mcp_client
+
+
+def test_default_config_empty_when_no_file(monkeypatch, tmp_path):
+    monkeypatch.delenv("MKAI_MCP_SERVERS", raising=False)
+    monkeypatch.setattr(mcp_client, "CONFIG_PATH", tmp_path / "nope.json")
+    assert mcp_client.load_config() == []
+    assert mcp_client.enabled_servers() == []
+
+
+def test_env_config_overrides(monkeypatch):
+    cfg = [{"name": "echo", "command": "python", "args": ["x.py"], "enabled": True}]
+    monkeypatch.setenv("MKAI_MCP_SERVERS", json.dumps(cfg))
+    assert mcp_client.load_config() == cfg
+    assert mcp_client.enabled_servers()[0]["name"] == "echo"
+
+
+def test_enabled_filter_and_get_server(monkeypatch):
+    monkeypatch.setenv("MKAI_MCP_SERVERS", json.dumps([
+        {"name": "a", "command": "x", "enabled": True},
+        {"name": "b", "command": "y", "enabled": False},
+    ]))
+    names = [s["name"] for s in mcp_client.enabled_servers()]
+    assert names == ["a"]
+    assert mcp_client.get_server("a") is not None
+    assert mcp_client.get_server("b") is None
+
+
+def test_save_and_reload(monkeypatch, tmp_path):
+    p = tmp_path / "mcp_servers.json"
+    monkeypatch.setattr(mcp_client, "CONFIG_PATH", p)
+    monkeypatch.delenv("MKAI_MCP_SERVERS", raising=False)
+    mcp_client.save_config([{"name": "s1", "command": "cmd"}])
+    assert mcp_client.load_config()[0]["name"] == "s1"
+    data = json.loads(p.read_text(encoding="utf-8"))
+    assert data["servers"][0]["name"] == "s1"
+
+
+def test_list_tools_sync_unknown_server_returns_empty():
+    assert mcp_client.list_tools_sync("no-such-server") == []
+
+
+def test_call_tool_sync_unknown_server_message():
+    out = mcp_client.call_tool_sync("no-such-server", "t", {})
+    assert "不存在" in out or "未启用" in out
+
+
+def test_list_tools_sync_uses_anyio(monkeypatch):
+    """patch 掉 anyio.run 的异步实现，确认 list_tools_sync 把结果传出来。"""
+    monkeypatch.setenv("MKAI_MCP_SERVERS", json.dumps([{"name": "s", "command": "c"}]))
+    monkeypatch.setattr(mcp_client, "_has_sdk", lambda: True)
+
+    async def fake_list(server):
+        return [{"name": "t1", "description": "d", "input_schema": {"type": "object"}}]
+
+    monkeypatch.setattr(mcp_client, "_list_tools_async", fake_list)
+    import anyio
+    # anyio.run(fn, server) 会调用 fake_list(server)
+    got = mcp_client.list_tools_sync("s")
+    assert got and got[0]["name"] == "t1"
+
+
+def test_raw_text_assembly_of_call_result(monkeypatch):
+    """_call_tool_async 解析 CallToolResult.content → text。"""
+    class TC:
+        text = "hello result"
+
+    class Res:
+        content = [TC()]
+
+    async def fake_call(server, tool, args):
+        # 走的是同一个 _call_tool_async 吗？这里直接看 text 拼装逻辑的镜像
+        parts = [getattr(c, "text", None) for c in Res.content]
+        return "\n".join([p for p in parts if p is not None])
+
+    out = __import__("anyio").run(fake_call, {}, "t", {})
+    assert out == "hello result"

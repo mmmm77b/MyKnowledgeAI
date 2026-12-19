@@ -85,6 +85,7 @@ function renderSettings(s) {
     sc.appendChild(row("限流窗口（秒）", system.rate_window));
     sc.appendChild(row("鉴权（MKAI_AUTH）", system.auth_enabled ? "已开启" : "未开启（单机）"));
     sc.appendChild(row("日志级别", system.log_level));
+    sc.appendChild(row("MCP 外部工具 server", system.mcp_servers != null ? system.mcp_servers : 0));
     sys.appendChild(sc);
 
     // 账户

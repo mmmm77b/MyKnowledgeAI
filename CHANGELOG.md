@@ -36,6 +36,12 @@ otifications 表（migration v5）+ GET /notifications + POST /notifications/{id
 - 后端 `GET /settings`：聚合只读配置快照（`model` / `retrieval` / `system` / `account`）
 - 侧栏菜单加「⚙️ 设置」；前端资源 v18
 
+### P0 架构优化（引用溯源 + MCP Client）
+
+- **引用溯源**：`rag_sevice._build_context` 给每条资料编号 `[1] [2]`；prompt 要求句末标 [n]；`parse_citations()` 解析 [n] → 映射回 sources；`/chat` 响应加 `citations`；`/chat/stream` 的 sources 带 `n` + 新增 `citations` 事件；前端回答里的 [n] 变可点角标（跳到对应来源）
+- **MCP Client**：`backend/mcp_client.py`（data/mcp_servers.json 配置 · `MKAI_MCP_SERVERS` env · stdio · mcp SDK 2.x）+ `agent.MCP_TOOLS`（注册成 `mcp__{server}__{tool}`，Action Input 整包传）+ `GET /mcp/servers` `/mcp/tools` `POST /mcp/refresh`；`/settings.system.mcp_servers`
+- requirements 加 `mcp`；前端 v18 → v19
+
 ## [0.1.0] - 2026-12-18
 
 首个正式版本：**本地优先的 AI 技术热点采集 + 个人知识库**（FastAPI + SQLite / Ollama）。

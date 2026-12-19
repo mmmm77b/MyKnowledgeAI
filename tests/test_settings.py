@@ -29,3 +29,22 @@ def test_settings_reflects_env(client, monkeypatch):
     data = client.get("/settings").json()
     assert data["retrieval"]["rerank"] is False
     assert data["retrieval"]["semantic_chunk"] is True
+
+
+def test_mcp_endpoints(client, monkeypatch):
+    from backend import mcp_client
+    monkeypatch.setattr(mcp_client, "load_config", lambda: [
+        {"name": "echo", "command": "python", "args": ["x.py"], "enabled": True}])
+    r = client.get("/mcp/servers")
+    assert r.status_code == 200
+    assert r.json()["servers"][0]["name"] == "echo"
+
+    monkeypatch.setattr(mcp_client, "list_all_tools", lambda: [
+        {"server": "echo", "name": "echo", "description": "d", "input_schema": {}}])
+    r = client.get("/mcp/tools")
+    assert r.status_code == 200
+    assert r.json()["total"] == 1
+
+    r = client.post("/mcp/refresh")
+    assert r.status_code == 200
+    assert "tools" in r.json()

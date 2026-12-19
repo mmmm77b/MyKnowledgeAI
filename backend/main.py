@@ -339,11 +339,13 @@ def get_settings(request: Request):
         "semantic_chunk": os.environ.get("MKAI_SEMANTIC_CHUNK") == "1",
     }
     # 系统
+    from backend import mcp_client
     system = {
         "rate_limit": ratelimit._get_limit(),
         "rate_window": ratelimit._get_window(),
         "auth_enabled": _auth.auth_enabled(),
         "log_level": os.environ.get("MKAI_LOG_LEVEL", "INFO"),
+        "mcp_servers": len(mcp_client.enabled_servers()),
     }
     # 账户（当前登录者）
     user = getattr(request.state, "user", None) or {}
@@ -1100,6 +1102,31 @@ def run_agent(payload: AgentRequest, request: Request):
     result = agent.run_agent(payload.question, max_steps=payload.max_steps,
                              history=messages, user_id=uid)
     return result
+
+
+# ==================== MCP（外部工具） ====================
+
+@app.get("/mcp/servers")
+def mcp_servers():
+    """MCP server 配置列表（data/mcp_servers.json）。"""
+    from backend import mcp_client
+    return {"servers": mcp_client.load_config()}
+
+
+@app.get("/mcp/tools")
+def mcp_tools():
+    """当前能用的 MCP 工具（连各 server 列出来）。"""
+    from backend import mcp_client
+    tools = mcp_client.list_all_tools()
+    return {"total": len(tools), "tools": tools}
+
+
+@app.post("/mcp/refresh")
+def mcp_refresh():
+    """重新拉一遍 MCP 工具表（agent.MCP_TOOLS）。"""
+    from backend import agent
+    n = agent.refresh_mcp_tools()
+    return {"tools": n, "names": list(agent.MCP_TOOLS)}
 
 
 # ==================== 数据导出 / 备份 ====================

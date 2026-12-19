@@ -102,16 +102,50 @@ function renderSources(container, sources) {
     sources.forEach(function (source, index) {
         const sourceItem = document.createElement("div");
         sourceItem.className = "source-item";
+        sourceItem.dataset.citeN = String(source.n || (index + 1));
         // 压缩空白（老数据切片里可能有大量网页噪音换行）+ 截断
         let text = (source.content || "")
             .replace(/\s+/g, " ")
             .trim();
         if (text.length > MAX_PREVIEW) text = text.slice(0, MAX_PREVIEW) + "…";
+        const num = source.n || (index + 1);
         sourceItem.textContent =
-            `片段 ${index + 1}（相似度：${Number(source.score).toFixed(4)}）：${text}`;
+            `[${num}]（相似度：${Number(source.score).toFixed(4)}）：${text}`;
         sourcesDiv.appendChild(sourceItem);
     });
     container.appendChild(sourcesDiv);
+}
+
+// 把回答里的 [n] 变成可点的引用角标（点击滚到对应来源片段）
+function decorateCitations(contentEl, answerMessage) {
+    if (!contentEl || !contentEl.textContent) return;
+    const text = contentEl.textContent;
+    const re = /\[(\d{1,2})\]/g;
+    if (!re.test(text)) return;
+    re.lastIndex = 0;
+
+    const frag = document.createDocumentFragment();
+    let last = 0;
+    let m;
+    while ((m = re.exec(text)) !== null) {
+        if (m.index > last) {
+            frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+        }
+        const n = m[1];
+        const span = document.createElement("span");
+        span.className = "cite";
+        span.textContent = "[" + n + "]";
+        span.title = "查看引用来源 " + n;
+        span.addEventListener("click", function () {
+            const target = answerMessage.querySelector('.source-item[data-cite-n="' + n + '"]');
+            if (target) target.scrollIntoView({ behavior: "smooth", block: "center" });
+        });
+        frag.appendChild(span);
+        last = re.lastIndex;
+    }
+    if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
+    contentEl.innerHTML = "";
+    contentEl.appendChild(frag);
 }
 
 // 发送问题给后端（流式 + 多轮）
@@ -205,7 +239,10 @@ async function sendMessage() {
         }
 
         if (!text) contentEl.textContent = "（没有生成内容）";
-        else addFeedback(answerMessage, question, text);
+        else {
+            decorateCitations(contentEl, answerMessage);
+            addFeedback(answerMessage, question, text);
+        }
     } catch (error) {
         // 用户主动中断（新建对话/切换会话/连发）：静默返回，不显示错误
         if (error.name === "AbortError") {

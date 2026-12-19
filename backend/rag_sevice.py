@@ -27,6 +27,7 @@ PROMPT_TEMPLATE = """你是一个个人知识库 AI 助手。
 3. 如果资料不足以回答，请明确说明知识库信息不足。
 4. 使用清晰、自然的中文回答。
 5. 如果存在对话历史，请结合上下文理解用户的追问（比如"那第二种呢"）。
+6. **每句用到资料的话，句末用 [编号] 标注来源**（比如：RAG 是检索增强生成 [1]）。只能引用下面「知识库资料」里给过的编号，不要编新编号；没用资料的话不用标。
 
 【对话历史】
 {history}
@@ -42,14 +43,41 @@ PROMPT_TEMPLATE = """你是一个个人知识库 AI 助手。
 
 NO_RESULT_ANSWER = "知识库中暂时没有找到相关内容。"
 
+import re as _re
+
+_CITATION_RE = _re.compile(r"\[(\d{1,2})\]")
+
+
+def parse_citations(answer, results):
+    """从回答文本里解析 [n] 引用标记 → 映射回 sources。
+
+    返回 [{n: 1, chunk_id, document_id, score, snippet}]（按 n 升序）。
+    只保留指向有效 sources 的 n；没有就返回 []。
+    """
+    if not answer or not results:
+        return []
+    seen = set()
+    for m in _CITATION_RE.finditer(answer):
+        n = int(m.group(1))
+        if 1 <= n <= len(results):
+            seen.add(n)
+    out = []
+    for n in sorted(seen):
+        r = results[n - 1]
+        out.append({
+            "n": n,
+            "chunk_id": r.get("chunk_id"),
+            "document_id": r.get("document_id"),
+            "score": r.get("score"),
+            "snippet": (r.get("content") or "")[:120],
+        })
+    return out
+
 
 def _build_context(results):
-    """把检索出来的多条文本拼成一段上下文。"""
+    """把检索出来的多条文本拼成一段上下文。编号 [1] [2] … 供模型引用。"""
     return "\n\n".join(
-        [
-            f"资料片段 {index + 1}：\n{item['content']}"
-            for index, item in enumerate(results)
-        ]
+        [f"[{index + 1}] {item['content']}" for index, item in enumerate(results)]
     )
 
 
@@ -82,7 +110,8 @@ def answer_question(question: str, top_k: int = 3, think: bool = False,
         return {
             "question": question,
             "answer": NO_RESULT_ANSWER,
-            "sources": []
+            "sources": [],
+            "citations": [],
         }
 
     answer = chat_with_llm(_build_prompt(question, results, history), think=think)
@@ -90,7 +119,8 @@ def answer_question(question: str, top_k: int = 3, think: bool = False,
     return {
         "question": question,
         "answer": answer,
-        "sources": results
+        "sources": results,
+        "citations": parse_citations(answer, results),
     }
 
 
@@ -98,23 +128,31 @@ def answer_question_stream(question: str, top_k: int = 3, think: bool = False,
                            history=None, user_id=None):
     """流式版本，yield 事件字典：
 
-    {"type": "sources", "sources": [...]}   先告诉前端引用了哪些片段
+    {"type": "sources", "sources": [...]}   先告诉前端引用了哪些片段（每项带 n=1..）
     {"type": "token",   "text": "..."}      一段一段的回答文字
+    {"type": "citations", "citations": [...]} 回答里用到 [n] → 对应的来源
     {"type": "done"}                        结束
     """
     results = hybrid_search(query=question, top_k=top_k, use_rerank=USE_RERANK,
                             user_id=user_id)
 
-    # 先把来源推给前端，用户能立刻看到"引用了哪几条"
-    yield {"type": "sources", "sources": results}
+    # 先把来源推给前端，用户能立刻看到"引用了哪几条"；每项带编号 n 方便 [n] 对得上
+    numbered = [dict(r, n=i + 1) for i, r in enumerate(results)]
+    yield {"type": "sources", "sources": numbered}
 
     if not results:
         yield {"type": "token", "text": NO_RESULT_ANSWER}
         yield {"type": "done"}
         return
 
+    pieces = []
     for piece in chat_with_llm_stream(_build_prompt(question, results, history), think=think):
+        pieces.append(piece)
         yield {"type": "token", "text": piece}
+
+    citations = parse_citations("".join(pieces), results)
+    if citations:
+        yield {"type": "citations", "citations": citations}
 
     yield {"type": "done"}
 
