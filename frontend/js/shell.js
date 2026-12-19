@@ -79,6 +79,7 @@
         { file: "hotspots.html", href: "hotspots.html", icon: "🔥", label: "AI 热点" },
         { file: "sources.html", href: "sources.html", icon: "🔧", label: "抓取设置" },
         { file: "agent.html", href: "agent.html", icon: "🤖", label: "ReAct Agent" },
+        { file: "automations.html", href: "automations.html", icon: "⏰", label: "定时研究" },
         { file: "admin.html", href: "admin.html", icon: "👥", label: "用户管理" },
     ];
 

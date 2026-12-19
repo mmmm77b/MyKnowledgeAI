@@ -86,3 +86,57 @@ agentRun.addEventListener("click", runAgent);
 agentQ.addEventListener("keydown", function (event) {
     if (event.key === "Enter") { event.preventDefault(); runAgent(); }
 });
+
+// ===== 联网搜索（GET /web/search）=====
+const webQ = document.getElementById("web-q");
+const webRun = document.getElementById("web-run");
+const webMsg = document.getElementById("web-msg");
+const webResults = document.getElementById("web-results");
+
+function setWebMsg(text, kind) {
+    webMsg.textContent = text || "";
+    webMsg.className = "msg" + (kind ? " " + kind : "");
+}
+
+async function runWebSearch() {
+    const q = webQ.value.trim();
+    if (!q) { setWebMsg("请输入搜索词", "err"); return; }
+    webRun.disabled = true;
+    webRun.textContent = "搜索中…";
+    setWebMsg("搜索中…");
+    webResults.innerHTML = "";
+    try {
+        const data = await apiGet("/web/search?q=" + encodeURIComponent(q) + "&top_k=5");
+        const items = data.results || [];
+        setWebMsg(items.length ? ("共 " + items.length + " 条结果") : "没有搜到结果（或网络不通）");
+        items.forEach(function (r, i) {
+            const box = document.createElement("div");
+            box.className = "step";
+
+            const a = document.createElement("a");
+            a.href = r.url;
+            a.target = "_blank";
+            a.rel = "noopener";
+            a.textContent = "[" + (i + 1) + "] " + (r.title || r.url);
+            a.style.cssText = "font-weight:600;color:#1d4ed8;text-decoration:none;";
+            box.appendChild(a);
+
+            const sn = document.createElement("div");
+            sn.textContent = r.snippet || "";
+            sn.style.cssText = "color:#656d76;margin-top:4px;";
+            box.appendChild(sn);
+
+            webResults.appendChild(box);
+        });
+    } catch (error) {
+        setWebMsg("搜索失败：" + error.message, "err");
+    } finally {
+        webRun.disabled = false;
+        webRun.textContent = "搜索";
+    }
+}
+
+webRun.addEventListener("click", runWebSearch);
+webQ.addEventListener("keydown", function (e) {
+    if (e.key === "Enter") { e.preventDefault(); runWebSearch(); }
+});

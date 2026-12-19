@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ReAct Agent - MyKnowledgeAI</title>
-    <link rel="stylesheet" href="css/style.css?v=16">
+    <link rel="stylesheet" href="css/style.css?v=17">
     <style>
         .agent-page {
             max-width: 920px;
@@ -134,7 +134,7 @@
     <div class="page-head">
         <h1>ReAct Agent</h1>
         <p class="sub">
-            手写 ReAct：模型自己决定要不要调工具（search_kb / fetch_url / summarize），
+            手写 ReAct：模型自己决定要不要调工具（search_kb / fetch_url / summarize / web_search），
             多步推理后给最终答案。下面是它的思考轨迹。
         </p>
     </div>
@@ -148,14 +148,22 @@
     <div id="agent-answer" class="answer-box" style="display:none;"></div>
     <div id="agent-steps"></div>
 
+    <div class="steps-title" style="margin-top:28px;">🌐 联网搜索（GET /web/search）</div>
+    <div class="agent-form">
+        <input id="web-q" type="text" placeholder="直接搜一下网上，比如：DeepSeek 最新进展">
+        <button id="web-run">搜索</button>
+    </div>
+    <div id="web-msg" class="msg"></div>
+    <div id="web-results"></div>
+
 </div>
 
   </main>
 </div>
 
-<script src="js/shell.js?v=16"></script>
-<script src="js/api.js?v=16"></script>
-<script src="js/agent.js?v=16"></script>
+<script src="js/shell.js?v=17"></script>
+<script src="js/api.js?v=17"></script>
+<script src="js/agent.js?v=17"></script>
 
 </body>
 

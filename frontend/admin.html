@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>用户管理 - MyKnowledgeAI</title>
-    <link rel="stylesheet" href="css/style.css?v=16">
+    <link rel="stylesheet" href="css/style.css?v=17">
     <style>
         .admin-page { max-width: 920px; margin: 0 auto; padding: 32px 20px 100px; }
         .page-head h1 { font-size: 24px; }
@@ -35,12 +35,18 @@
         <div class="msg" id="admin-mode"></div>
         <div class="msg" id="admin-msg"></div>
         <div id="users-wrap"></div>
+
+        <div class="page-head" style="margin-top:36px;">
+            <h1 style="font-size:20px;">👍 反馈统计</h1>
+            <p class="sub">来自 GET /feedback/stats（当前用户的赞/踩数）</p>
+        </div>
+        <div id="feedback-stats" class="msg">加载中…</div>
     </div>
   </main>
 </div>
 
-<script src="js/shell.js?v=16"></script>
-<script src="js/admin.js?v=16"></script>
+<script src="js/shell.js?v=17"></script>
+<script src="js/admin.js?v=17"></script>
 
 </body>
 

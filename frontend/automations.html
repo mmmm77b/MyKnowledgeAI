@@ -1,0 +1,78 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>定时研究 - MyKnowledgeAI</title>
+    <link rel="stylesheet" href="css/style.css?v=17">
+    <style>
+        .automation-page { max-width: 920px; margin: 0 auto; padding: 32px 20px 100px; }
+        .page-head { margin: 10px 0 18px; }
+        .page-head h1 { font-size: 24px; }
+        .page-head .sub { color: #64748b; font-size: 13px; margin-top: 6px; line-height: 1.7; }
+
+        .auto-form { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+        .auto-form input[type=text] {
+            flex: 1; min-width: 220px; font-size: 14px; padding: 9px 12px;
+            border: 1px solid #d0d7de; border-radius: 8px; font-family: inherit;
+        }
+        .auto-form input[type=number] {
+            width: 110px; font-size: 14px; padding: 9px 12px;
+            border: 1px solid #d0d7de; border-radius: 8px; font-family: inherit;
+        }
+        .auto-form button, .btn {
+            font-size: 13px; padding: 8px 14px; border-radius: 8px;
+            border: 1px solid #1f2328; background: #1f2328; color: #fff; cursor: pointer;
+        }
+        .btn.ghost { background: #fff; color: #1f2328; border-color: #d0d7de; }
+        .btn:disabled { opacity: .5; cursor: not-allowed; }
+
+        .auto-item {
+            border: 1px solid #e5e7eb; border-radius: 10px; padding: 14px 16px;
+            margin-bottom: 10px; font-size: 13px;
+        }
+        .auto-item .q { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
+        .auto-item .meta { color: #656d76; font-size: 12px; margin-bottom: 8px; }
+        .auto-item .result {
+            white-space: pre-wrap; background: #f6f8fa; border: 1px solid #e5e7eb;
+            border-radius: 8px; padding: 10px 12px; margin-top: 8px; line-height: 1.7;
+        }
+        .auto-item .actions { display: flex; gap: 6px; margin-top: 8px; }
+        .msg { font-size: 13px; color: #656d76; min-height: 18px; }
+        .msg.err { color: #b91c1c; }
+        .empty { color: #656d76; font-size: 13px; padding: 20px 0; }
+    </style>
+</head>
+
+<body>
+
+<div class="app-shell">
+  <div id="app-sidebar"></div>
+  <main class="app-main">
+    <div class="automation-page">
+        <div class="page-head">
+            <h1>⏰ 定时研究</h1>
+            <p class="sub">
+                设一条问题，后台每隔 N 分钟自动跑一次 RAG 问答，结果存在这里（跑完会出站内通知）。
+            </p>
+        </div>
+
+        <div class="auto-form">
+            <input id="auto-q" type="text" placeholder="要定期研究的问题，比如「本周 AI 热点」">
+            <input id="auto-min" type="number" value="1440" min="1" max="43200" title="间隔（分钟）">
+            <button id="auto-create">＋ 新建</button>
+        </div>
+        <div class="msg" id="auto-msg"></div>
+
+        <div id="auto-list"></div>
+    </div>
+  </main>
+</div>
+
+<script src="js/shell.js?v=17"></script>
+<script src="js/automations.js?v=17"></script>
+
+</body>
+
+</html>

@@ -7,7 +7,7 @@
     <title>MyKnowledgeAI - 个人 AI 知识中枢</title>
 
     <!-- 引入 CSS 样式（?v= 版本号：改样式后改这里，强制浏览器拉新文件） -->
-    <link rel="stylesheet" href="css/style.css?v=16">
+    <link rel="stylesheet" href="css/style.css?v=17">
 </head>
 
 <body>
@@ -23,7 +23,7 @@
         <!-- 顶部导航 -->
         <header class="top-header">
             <h3>AI 知识问答</h3>
-            <span>Qwen3:8B</span>
+            <span id="llm-model" title="当前模型（GET /llm/info）">…</span>
         </header>
 
         <!-- 通知条（有未读通知时显示，点击全部已读） -->
@@ -75,9 +75,9 @@
 </div>
 
 <!-- 应用外壳（统一左侧栏）必须在 app.js 之前；api.js 提供 API_BASE 也要先加载 -->
-<script src="js/shell.js?v=16"></script>
-<script src="js/api.js?v=16"></script>
-<script src="js/app.js?v=16"></script>
+<script src="js/shell.js?v=17"></script>
+<script src="js/api.js?v=17"></script>
+<script src="js/app.js?v=17"></script>
 
 </body>
 

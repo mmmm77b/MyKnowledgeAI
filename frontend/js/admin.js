@@ -168,4 +168,16 @@ async function init() {
     }
 }
 
+// 反馈统计（GET /feedback/stats）
+async function loadFeedbackStats() {
+    const el = document.getElementById("feedback-stats");
+    if (!el) return;
+    try {
+        const s = await api("/feedback/stats");
+        el.textContent = "👍 " + (s.likes || 0) + "   👎 " + (s.dislikes || 0) +
+            "   （共 " + (s.total || 0) + " 条）";
+    } catch (e) { el.textContent = "反馈统计不可用：" + e.message; }
+}
+
 init();
+loadFeedbackStats();

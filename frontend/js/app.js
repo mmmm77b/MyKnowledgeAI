@@ -396,6 +396,20 @@ async function loadNotifications() {
     } catch (e) { /* 通知失败不影响主流程 */ }
 }
 
+// 当前模型信息（GET /llm/info）：显示在顶部，替代写死的 "Qwen3:8B"
+async function loadLlmInfo() {
+    const el = document.getElementById("llm-model");
+    if (!el) return;
+    try {
+        const info = await (await fetch(API_BASE + "/llm/info")).json();
+        const name = info.model || "未知模型";
+        const provider = info.provider ? " · " + info.provider : "";
+        el.textContent = name + provider;
+        el.title = "provider: " + (info.provider || "") + " · base: " + (info.base_url || "");
+    } catch (e) { el.textContent = "模型信息不可用"; }
+}
+
 // 页面加载时拉一次历史会话列表
 loadSessions();
 loadNotifications();
+loadLlmInfo();
