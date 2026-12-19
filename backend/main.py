@@ -1281,6 +1281,39 @@ def auth_users(request: Request):
     return {"users": [dict(r) for r in rows]}
 
 
+class AdminCreateUserIn(BaseModel):
+    username: str
+    password: str
+    is_admin: bool = False
+
+
+@app.post("/auth/users")
+def auth_create_user(payload: AdminCreateUserIn, request: Request):
+    """管理员直接建用户（页面上「新建用户」用）。"""
+    if not _is_admin(request):
+        raise HTTPException(status_code=403, detail="需要管理员权限")
+    username = (payload.username or "").strip()
+    password = payload.password or ""
+    if not (3 <= len(username) <= 32):
+        raise HTTPException(status_code=400, detail="用户名需 3-32 个字符")
+    if len(password) < 4:
+        raise HTTPException(status_code=400, detail="密码至少 4 位")
+    from backend import auth as _auth
+    if _auth.get_user_by_username(username):
+        raise HTTPException(status_code=409, detail="用户名已存在")
+    uid = _auth.create_user(username, password)
+    if uid is None:
+        raise HTTPException(status_code=409, detail="用户名已存在")
+    conn = get_connection()
+    try:
+        if payload.is_admin:
+            conn.execute("UPDATE users SET is_admin = 1 WHERE id = ?", (uid,))
+            conn.commit()
+    finally:
+        conn.close()
+    return {"id": uid, "username": username, "is_admin": payload.is_admin}
+
+
 @app.patch("/auth/users/{user_id}")
 def auth_update_user(user_id: int, payload: dict, request: Request):
     if not _is_admin(request):

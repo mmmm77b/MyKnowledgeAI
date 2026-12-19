@@ -1,7 +1,10 @@
-// 用户管理页（管理员）：GET /auth/users + PATCH /auth/users/{id} + DELETE
+﻿// 用户管理页（管理员）：GET /auth/users + PATCH /auth/users/{id} + DELETE
 const API = window.MKAI_API_BASE || "http://127.0.0.1:8000";
 
 const msg = document.getElementById("admin-msg");
+const modeEl = document.getElementById("admin-mode");
+
+function setMode(text) { if (modeEl) modeEl.textContent = text || ""; }
 const wrap = document.getElementById("users-wrap");
 
 function setMsg(text) { msg.textContent = text || ""; }
@@ -38,10 +41,59 @@ async function loadUsers() {
     wrap.innerHTML = "";
 
     if (!users.length) {
-        setMsg("还没有用户。注册第一个用户会自动成为管理员。");
+        setMsg("还没有用户——用下面的表单新建一个，或保持单机模式（不建用户也能用）。");
+        wrap.appendChild(buildCreateForm());
         return;
     }
 
+    wrap.appendChild(buildCreateForm());
+    wrap.appendChild(buildUserTable(users));
+}
+
+// 新建用户表单（管理员直接用；不用去登录页注册）
+function buildCreateForm() {
+    const box = document.createElement("div");
+    box.className = "create-user";
+    box.style.cssText = "display:flex;gap:8px;align-items:center;margin:14px 0;flex-wrap:wrap;";
+
+    const u = document.createElement("input");
+    u.placeholder = "用户名（3-32 位）";
+    u.style.cssText = "padding:6px 10px;border:1px solid #d0d7de;border-radius:6px;font-size:13px;";
+    const p = document.createElement("input");
+    p.type = "password";
+    p.placeholder = "密码（至少 4 位）";
+    p.style.cssText = u.style.cssText;
+    const adm = document.createElement("label");
+    adm.style.cssText = "font-size:13px;color:#374151;";
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    adm.appendChild(cb);
+    adm.appendChild(document.createTextNode(" 管理员"));
+
+    const btn = document.createElement("button");
+    btn.className = "btn";
+    btn.textContent = "＋ 新建用户";
+    btn.addEventListener("click", async function () {
+        const username = u.value.trim();
+        const password = p.value;
+        if (!username || !password) { setMsg("用户名和密码都要填"); return; }
+        try {
+            await api("/auth/users", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ username: username, password: password,
+                                       is_admin: cb.checked }),
+            });
+            setMsg("已创建用户 " + username);
+            await loadUsers();
+        } catch (e) { setMsg("创建失败：" + e.message); }
+    });
+
+    [u, p, adm, btn].forEach(function (el) { box.appendChild(el); });
+    return box;
+}
+
+function buildUserTable(users) {
     const table = document.createElement("table");
     table.className = "users";
     const head = document.createElement("tr");
@@ -97,14 +149,15 @@ async function loadUsers() {
         table.appendChild(tr);
     });
 
-    wrap.appendChild(table);
+    return table;
 }
 
 async function init() {
     try {
         const me = await api("/auth/me");
         if (me.auth_enabled === false) {
-            setMsg("当前没开鉴权（MKAI_AUTH=0）—— 本地单机模式，视作管理员。");
+            setMode("当前没开鉴权（MKAI_AUTH=0）—— 本地单机模式，视作管理员。" +
+                    "想在别处登录，就在下面新建用户并设 MKAI_AUTH=1。");
         } else if (!me.user || !me.user.is_admin) {
             setMsg("需要管理员权限。请用管理员账号登录。");
             return;

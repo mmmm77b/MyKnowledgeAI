@@ -74,3 +74,38 @@ def test_admin_promote_and_delete_user(client, monkeypatch):
 def test_user_admin_when_auth_disabled(client):
     # 没开鉴权：本地单机 → 视作管理员，可以列用户
     assert client.get("/auth/users").status_code == 200
+
+
+def test_admin_create_user(client, monkeypatch):
+    monkeypatch.setenv("MKAI_AUTH", "1")
+    _, ha = _reg(client, "alice")
+
+    r = client.post("/auth/users", json={"username": "carol", "password": "pw1234",
+                                          "is_admin": False}, headers=ha)
+    assert r.status_code == 200
+    assert r.json()["username"] == "carol"
+
+    # 新建的能登录
+    r = client.post("/auth/login", json={"username": "carol", "password": "pw1234"})
+    assert r.status_code == 200
+
+    # 重名 409 / 密码太短 400
+    assert client.post("/auth/users", json={"username": "carol", "password": "pw1234"},
+                       headers=ha).status_code == 409
+    assert client.post("/auth/users", json={"username": "dave", "password": "x"},
+                       headers=ha).status_code == 400
+
+
+def test_admin_create_user_requires_admin(client, monkeypatch):
+    monkeypatch.setenv("MKAI_AUTH", "1")
+    _reg(client, "alice")
+    _, hb = _reg(client, "bobby")
+    r = client.post("/auth/users", json={"username": "carol", "password": "pw1234"},
+                    headers=hb)
+    assert r.status_code == 403
+
+
+def test_admin_create_user_when_auth_disabled(client):
+    r = client.post("/auth/users", json={"username": "solo", "password": "pw1234"})
+    assert r.status_code == 200
+    assert any(u["username"] == "solo" for u in client.get("/auth/users").json()["users"])
