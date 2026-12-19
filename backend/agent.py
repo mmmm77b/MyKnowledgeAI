@@ -1,19 +1,26 @@
-"""手写 ReAct Agent：思考 -> 行动 -> 观察，循环直到最终答案。
+﻿"""ReAct Agent（LangGraph StateGraph）：思考 -> 行动 -> 观察，循环直到最终答案。
 
 设计（简单能跑 + 预留升级）：
 - 工具注册在 TOOLS 字典里，加工具只加一项（名字 + 描述 + 函数）。
 - 用「提示词驱动」的 ReAct，不依赖模型原生 function calling，
   兼容性最好，也最容易讲清原理。
-- run_agent() 是唯一入口；以后换成 LangGraph 的 StateGraph，
-  只重写内部循环，main.py 的调用处不变。
+- 流程编排用 LangGraph 的 StateGraph（`backend.agent.build_graph()`）：
+    START → call_model → (有 Final Answer ? END
+                         : 有 Action ? run_tool → call_model
+                         : 格式不对 → call_model)
+  state = {messages, steps, answer, step, action, args}
+- run_agent() 是唯一入口（对外形状不变：返回 {answer, steps}）；
+  main.py / 测试 / 前端都不用改。
 
-安全边界：max_steps 防无限循环；工具异常会被捕获转成 Observation，
-不会让整个 agent 崩掉。
+安全边界：max_steps 防无限循环（图里 step 计数 + 路由判断）；
+工具异常会被捕获转成 Observation，不会让整个 agent 崩掉。
 """
 
 import contextvars
 import json
 import re
+from operator import add
+from typing import Annotated, TypedDict
 
 from backend import extract as extract_text
 from backend import hybrid_search
@@ -194,13 +201,176 @@ def _parse(text):
     }
 
 
-# ---------------------------------------------------------------- 主循环
+# ---------------------------------------------------------------- LangGraph StateGraph
+
+from langgraph.graph import END, START, StateGraph
+
+
+class AgentState(TypedDict):
+    """LangGraph 的 state（每个 node 返回要 merge 进去的字段）。
+
+    messages —— 对话消息（list[dict]，operator.add 追加）
+    steps    —— 轨迹（给前端 / 调试看，同原 steps 结构）
+    answer   —— 终局答案（None = 还没到 Final Answer）
+    step     —— 已经调过几次模型（≈ 原 for 循环的 i）
+    raw/action/args —— 本轮模型原文与解析结果（给 run_tool 用）
+    """
+    messages: Annotated[list, add]
+    steps: Annotated[list, add]
+    answer: str | None
+    step: int
+    max_steps: int
+    raw: str
+    action: str | None
+    args: dict | None
+
+
+def _node_call_model(state):
+    """节点：调模型 → 解析 → 决定下一跳（final / action / retry / bad_tool）。"""
+    messages = state.get("messages") or []
+    step = state.get("step", 0)
+
+    try:
+        raw = chat_with_messages(messages)
+    except Exception as exc:
+        log.error("agent 调模型失败：%s", exc)
+        return {"answer": f"调用模型失败：{exc}", "step": step + 1}
+
+    parsed = _parse(raw)
+
+    if "final" in parsed:
+        answer = parsed["final"]
+        return {
+            "answer": answer,
+            "steps": [{"type": "final", "text": answer}],
+            "step": step + 1,
+        }
+
+    if "unparseable" in parsed:
+        # 模型没按格式输出，把它当观察喂回去，引导它重试
+        return {
+            "messages": [
+                {"role": "assistant", "content": raw},
+                {"role": "user",
+                 "content": "你的输出格式不对，请按 Thought/Action 或 Final Answer 输出。"},
+            ],
+            "steps": [{"type": "retry", "raw": raw[:200]}],
+            "step": step + 1,
+        }
+
+    tool_name = parsed["action"]
+    tool = _all_tools().get(tool_name)
+    if tool is None:
+        return {
+            "messages": [
+                {"role": "assistant", "content": raw},
+                {"role": "user",
+                 "content": f"工具 {tool_name} 不存在，可用工具：{', '.join(_all_tool_names())}。"},
+            ],
+            "steps": [{"type": "bad_tool", "tool": tool_name}],
+            "step": step + 1,
+        }
+
+    # 有 Action → 留给 run_tool 节点执行
+    return {
+        "raw": raw,
+        "action": tool_name,
+        "args": parsed.get("args") or {},
+        "step": step + 1,
+    }
+
+
+def _route_after_model(state):
+    """call_model 之后往哪走：final → END；有 action → run_tool；否 → 再调模型。"""
+    if state.get("answer") is not None:
+        return END
+    if state.get("action"):
+        return "run_tool"
+    # retry / bad_tool：还有步数就继续循环，没步数就去收尾
+    if state.get("step", 0) >= state.get("max_steps", MAX_STEPS):
+        return "give_up"
+    return "call_model"
+
+
+def _node_run_tool(state):
+    """节点：执行工具 → 把 Observation 塞回 messages。"""
+    tool_name = state.get("action")
+    args = state.get("args") or {}
+    tool = _all_tools().get(tool_name)
+    raw = state.get("raw") or ""
+
+    arg_value = (args.get("query") or args.get("url") or args.get("text")
+                 or json.dumps(args, ensure_ascii=False))
+    log.info("agent step %s：调用工具 %s(%s)", state.get("step", 0), tool_name,
+             str(arg_value)[:60])
+
+    if tool is None:
+        observation = f"工具 {tool_name} 不存在"
+    else:
+        try:
+            observation = tool.fn(args)
+        except Exception as exc:
+            observation = f"工具 {tool_name} 执行出错：{exc}"
+
+    return {
+        "messages": [
+            {"role": "assistant", "content": raw},
+            {"role": "user", "content": f"Observation: {observation}"},
+        ],
+        "steps": [{
+            "type": "tool",
+            "tool": tool_name,
+            "input": str(arg_value)[:200],
+            "observation": observation[:300],
+        }],
+        "action": None,
+        "args": None,
+    }
+
+
+def _route_after_tool(state):
+    """run_tool 之后：步数用完 → give_up，否则回去再调模型。"""
+    if state.get("step", 0) >= state.get("max_steps", MAX_STEPS):
+        return "give_up"
+    return "call_model"
+
+
+def _node_give_up(state):
+    """步数用完还没 Final Answer → 兜底回答。"""
+    return {"answer": "抱歉，我在限定步骤内没能得出答案，请换个问法或补充信息。"}
+
+
+def build_graph(max_steps=MAX_STEPS):
+    """建一张 LangGraph StateGraph（每次 run_agent 用 max_steps 编一张）。
+
+    START → call_model → [conditional]
+                ├─ final          → END
+                ├─ action         → run_tool → call_model（或步数用完 → give_up）
+                └─ retry/bad_tool → call_model（或步数用完 → give_up）
+    """
+    g = StateGraph(AgentState)
+    g.add_node("call_model", _node_call_model)
+    g.add_node("run_tool", _node_run_tool)
+    g.add_node("give_up", _node_give_up)
+
+    g.add_edge(START, "call_model")
+    g.add_conditional_edges("call_model", _route_after_model,
+                            {"run_tool": "run_tool", "call_model": "call_model",
+                             "give_up": "give_up", END: END})
+    g.add_conditional_edges("run_tool", _route_after_tool,
+                            {"call_model": "call_model", "give_up": "give_up"})
+    g.add_edge("give_up", END)
+    return g.compile()
+
+
+# ---------------------------------------------------------------- 入口
 
 def run_agent(question, max_steps=MAX_STEPS, history=None, user_id=None):
-    """运行 ReAct agent，返回 dict：{answer, steps}。
+    """运行 ReAct agent（LangGraph StateGraph），返回 dict：{answer, steps}。
 
     steps 记录每一步（thought/action/observation），方便调试和前端展示。
     user_id 给了 → search_kb 工具只搜该用户的文档。
+    对外形状与之前的手写循环完全一致。
     """
     _CURRENT_USER.set(user_id)
 
@@ -215,67 +385,27 @@ def run_agent(question, max_steps=MAX_STEPS, history=None, user_id=None):
         messages.extend(history)  # 多轮上下文（预留，复用 session_store 的历史）
     messages.append({"role": "user", "content": question})
 
-    steps = []
-    answer = None
+    initial = {
+        "messages": messages,
+        "steps": [],
+        "answer": None,
+        "step": 0,
+        "raw": "",
+        "action": None,
+        "args": None,
+        "max_steps": max_steps,
+    }
 
-    for step in range(max_steps):
-        try:
-            raw = chat_with_messages(messages)
-        except Exception as exc:
-            log.error("agent 调模型失败：%s", exc)
-            answer = f"调用模型失败：{exc}"
-            break
+    graph = build_graph(max_steps)
+    # recursion_limit：每次循环最多 2~3 个 node，留足余量
+    try:
+        final_state = graph.invoke(initial, config={"recursion_limit": max(25, max_steps * 3 + 5)})
+    except Exception as exc:  # 图执行异常 → 给兜底答案（不抛）
+        log.error("LangGraph 执行失败：%s", exc)
+        return {"answer": f"调用模型失败：{exc}", "steps": []}
 
-        parsed = _parse(raw)
-
-        if "final" in parsed:
-            answer = parsed["final"]
-            steps.append({"type": "final", "text": answer})
-            break
-
-        if "unparseable" in parsed:
-            # 模型没按格式输出，把它当观察喂回去，引导它重试
-            messages.append({"role": "assistant", "content": raw})
-            messages.append({
-                "role": "user",
-                "content": "你的输出格式不对，请按 Thought/Action 或 Final Answer 输出。",
-            })
-            steps.append({"type": "retry", "raw": raw[:200]})
-            continue
-
-        tool_name = parsed["action"]
-        tool = _all_tools().get(tool_name)
-        if tool is None:
-            messages.append({"role": "assistant", "content": raw})
-            messages.append({
-                "role": "user",
-                "content": f"工具 {tool_name} 不存在，可用工具：{', '.join(_all_tool_names())}。",
-            })
-            steps.append({"type": "bad_tool", "tool": tool_name})
-            continue
-
-        args = parsed.get("args") or {}
-        arg_value = args.get("query") or args.get("url") or args.get("text") or json.dumps(args, ensure_ascii=False)
-        log.info("agent step %s：调用工具 %s(%s)", step + 1, tool_name, str(arg_value)[:60])
-
-        try:
-            observation = tool.fn(args)
-        except Exception as exc:
-            observation = f"工具 {tool_name} 执行出错：{exc}"
-
-        messages.append({"role": "assistant", "content": raw})
-        messages.append({"role": "user", "content": f"Observation: {observation}"})
-        steps.append({
-            "type": "tool",
-            "tool": tool_name,
-            "input": str(arg_value)[:200],
-            "observation": observation[:300],
-        })
-
-    if answer is None:
-        answer = "抱歉，我在限定步骤内没能得出答案，请换个问法或补充信息。"
-
-    return {"answer": answer, "steps": steps}
+    answer = final_state.get("answer") or "抱歉，我在限定步骤内没能得出答案，请换个问法或补充信息。"
+    return {"answer": answer, "steps": final_state.get("steps") or []}
 
 
 if __name__ == "__main__":

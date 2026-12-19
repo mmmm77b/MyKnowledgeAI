@@ -1,0 +1,73 @@
+"""LangGraph 版 ReAct agent 的测试（不调真模型）。"""
+
+from backend import agent
+
+
+def test_build_graph_returns_compiled_app():
+    g = agent.build_graph(3)
+    assert hasattr(g, "invoke")
+
+
+def test_graph_final_answer_first_call(monkeypatch):
+    monkeypatch.setattr(agent, "chat_with_messages",
+                        lambda msgs: "Final Answer: 直接回答")
+    out = agent.run_agent("q")
+    assert out["answer"] == "直接回答"
+    assert out["steps"][-1] == {"type": "final", "text": "直接回答"}
+
+
+def test_graph_tool_then_final(monkeypatch):
+    monkeypatch.setattr(agent, "hybrid_search",
+                        lambda q, top_k=3, user_id=None: [{"content": "片段A"}])
+
+    def fake(msgs):
+        if "Observation:" in msgs[-1]["content"]:
+            return "Final Answer: 有片段"
+        return 'Thought: 查\nAction: search_kb\nAction Input: {"query": "x"}'
+
+    monkeypatch.setattr(agent, "chat_with_messages", fake)
+    out = agent.run_agent("q")
+    assert out["answer"] == "有片段"
+    assert [s["type"] for s in out["steps"]] == ["tool", "final"]
+    assert out["steps"][0]["tool"] == "search_kb"
+
+
+def test_graph_unparseable_then_retry(monkeypatch):
+    seq = ["这里完全不符合格式", "Final Answer: 第二次对了"]
+    it = iter(seq)
+    monkeypatch.setattr(agent, "chat_with_messages", lambda msgs: next(it))
+    out = agent.run_agent("q")
+    assert out["answer"] == "第二次对了"
+    assert out["steps"][0]["type"] == "retry"
+
+
+def test_graph_bad_tool_then_final(monkeypatch):
+    seq = ['Action: nope\nAction Input: {"query": "x"}', "Final Answer: 换了个说法"]
+    it = iter(seq)
+    monkeypatch.setattr(agent, "chat_with_messages", lambda msgs: next(it))
+    out = agent.run_agent("q")
+    assert out["steps"][0]["type"] == "bad_tool"
+    assert out["answer"] == "换了个说法"
+
+
+def test_graph_respects_max_steps(monkeypatch):
+    calls = {"n": 0}
+
+    def fake(msgs):
+        calls["n"] += 1
+        return 'Thought: 查\nAction: search_kb\nAction Input: {"query": "x"}'
+
+    monkeypatch.setattr(agent, "chat_with_messages", fake)
+    monkeypatch.setattr(agent, "hybrid_search",
+                        lambda q, top_k=3, user_id=None: [{"content": "c"}])
+    out = agent.run_agent("q", max_steps=2)
+    assert calls["n"] == 2
+    assert "限定步骤" in out["answer"]
+
+
+def test_graph_model_error_returns_message(monkeypatch):
+    def boom(msgs):
+        raise RuntimeError("ollama down")
+    monkeypatch.setattr(agent, "chat_with_messages", boom)
+    out = agent.run_agent("q")
+    assert "调用模型失败" in out["answer"]

@@ -12,4 +12,4 @@ redis
 psycopg[binary]
 pdfplumber
 mcp
-
+langgraph

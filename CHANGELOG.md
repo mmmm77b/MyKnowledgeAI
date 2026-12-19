@@ -49,6 +49,12 @@ otifications 表（migration v5）+ GET /notifications + POST /notifications/{id
 - **检索埋点**：`metrics.record_retrieval()` / `retrieval_stats()` + `GET /metrics/retrieval`（JSON：calls / avg_seconds / rerank_calls / rerank_changed_top1 / last 明细）；`/metrics` 新增 `mkai_retrieval_*` 计数器；`hybrid_search` 里记（candidates / top_score / before-after top1）
 - 测试 249 → 260（tools 5 · backend chain 2 · retrieval metrics 4）
 
+### ReAct 迁移到 LangGraph StateGraph
+
+- `backend/agent.py`：手写 for 循环 → **LangGraph StateGraph**（`build_graph()`，节点 `call_model` / `run_tool` / `give_up`，conditional edges 管 final/action/retry/bad_tool 分流 + `step` 计数 `max_steps` 上限）
+- 对外 `run_agent(question, max_steps, history, user_id)` → `{answer, steps}` 形状不变；`TOOLS`/`MCP_TOOLS`/`_parse`/SYSTEM_PROMPT 原样复用
+- `requirements.txt` += `langgraph`（1.3.5）；测试 260 → 267（`tests/test_agent_graph.py` 7 个）
+
 ## [0.1.0] - 2026-12-18
 
 首个正式版本：**本地优先的 AI 技术热点采集 + 个人知识库**（FastAPI + SQLite / Ollama）。
