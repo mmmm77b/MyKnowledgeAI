@@ -2,7 +2,7 @@ import json
 import os
 import re
 
-from backend.database import get_connection, vec_available
+from backend.database import get_connection, vec_available, pgvector_available
 from backend.chunking import split_text
 from backend.embedding import BATCH_SIZE, get_embeddings
 
@@ -49,6 +49,7 @@ def save_document_chunks(document_id: int, text: str):
     conn = get_connection()
     cursor = conn.cursor()
     use_vec = bool(vec_available())
+    use_pgvec = bool(pgvector_available()) if not use_vec else False
 
     try:
         # 删除该文档以前的知识片段
@@ -82,6 +83,11 @@ def save_document_chunks(document_id: int, text: str):
                     cursor.execute(
                         "INSERT INTO chunk_vec (chunk_id, embedding) VALUES (?, ?)",
                         (chunk_id, _serialize_vector(vector)),
+                    )
+                elif use_pgvec:
+                    cursor.execute(
+                        "UPDATE chunks SET embedding_vec = ?::vector WHERE id = ?",
+                        ("[" + ",".join(str(float(x)) for x in vector) + "]", chunk_id),
                     )
 
         conn.commit()

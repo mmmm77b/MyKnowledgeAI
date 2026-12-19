@@ -10,17 +10,25 @@
 - **多模型接入**：MKAI_LLM_BASE_URL 设了 → OpenAI 兼容 /chat/completions（DeepSeek / vLLM / LM Studio / OpenAI…）；MKAI_LLM_API_KEY / MKAI_LLM_MODEL；GET /llm/info。不设 → 还是 Ollama
 - **文档解析深度**：PDF 表格（pdfplumber → "a | b" 文本，拼进正文）；扫描版 PDF 无文本 → OCR 兜底（pytesseract，可选）；支持 .png/.jpg 图片 OCR
 - **联网搜索**：GET /web/search（DuckDuckGo HTML，不需要 key）+ Agent 新工具 web_search
-- **自动化（定时研究）**：utomations 表 + /automations CRUD + /automations/{id}/run；后台 loop 到点自动跑 RAG 问答，结果存 last_result
-- **反馈（赞/踩）**：eedback 表 + POST /feedback + GET /feedback/stats；聊天回答下方 👍/👎 按钮
+- **自动化（定时研究）**：automations 表 + /automations CRUD + /automations/{id}/run；后台 loop 到点自动跑 RAG 问答，结果存 last_result
+- **反馈（赞/踩）**：feedback 表 + POST /feedback + GET /feedback/stats；聊天回答下方 👍/👎 按钮
 - **用户管理**：users.is_admin / disabled（migration v4）；第一个注册用户 = 管理员；GET/PATCH/DELETE /auth/users；禁用用户不能登录
 
 ### Phase A（管理员 UI + 通知 + 分页 + 评估集扩题）
 
-- **管理员 UI**：rontend/admin.html + js/admin.js（用户表：设管理员/禁用/删除）；/auth/me 补 is_admin；shell.js 的 fetch 现在只对 login/register/status 不附 token
+- **管理员 UI**：frontend/admin.html + js/admin.js（用户表：设管理员/禁用/删除）；/auth/me 补 is_admin；shell.js 的 fetch 现在只对 login/register/status 不附 token
 - **站内通知**：
 otifications 表（migration v5）+ GET /notifications + POST /notifications/{id}/read + /notifications/read-all；automation 跑完自动插一条；index 顶部未读条
-- **分页**：/sessions 支持 limit/offset + 	otal；/hotspots 加 offset；/automations 加 limit/offset
+- **分页**：/sessions 支持 limit/offset + total；/hotspots 加 offset；/automations 加 limit/offset
 - **评估集扩题**：data/eval_set.json 10 → 30 题（v2）；hit@3 100% / MRR 1.000
+
+### Phase B（基础设施）
+
+- **pgvector**：PG 模式 `chunks.embedding_vec vector(1024)` + hnsw 余弦索引 + `<=>` KNN（`retryeval._pgvector_search`）；compose 的 postgres 镜像换 `pgvector/pgvector:pg16`；没扩展自动回退全表余弦
+- **限流外移 Redis**：`MKAI_REDIS_URL` 设了走 Redis sorted set 滑窗（`ratelimit.check_redis`）+ 挂了回退内存
+- **Prometheus 指标**：`backend/metrics.py` + `GET /metrics`（进程内计数：请求数 / 耗时 / inflight）
+- **HTTPS 可选配置**：`docker/nginx.ssl.conf.example`（80→443 跳转 + 443 server）
+- **前端 JS 单测**（node:test，4 个）+ **docker build 进 CI**
 
 ## [0.1.0] - 2026-12-18
 

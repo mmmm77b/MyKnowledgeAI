@@ -1,4 +1,4 @@
-# MyKnowledgeAI — Docker Compose
+﻿# MyKnowledgeAI — Docker Compose
 #
 #   docker compose up -d --build
 #   浏览器打开 http://127.0.0.1:5500/index.html
@@ -51,7 +51,8 @@ services:
     # 只在 compose 内网用，不暴露端口
 
   postgres:
-    image: postgres:16-alpine
+    # pgvector 镜像（PostgreSQL 16 + vector 扩展）：PG 模式也能走向量 KNN
+    image: pgvector/pgvector:pg16
     environment:
       POSTGRES_USER: mkai
       POSTGRES_PASSWORD: mkai

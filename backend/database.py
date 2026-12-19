@@ -58,6 +58,34 @@ def vec_available():
     return bool(_vec_available)
 
 
+def pgvector_available():
+    """Postgres 模式是否有 pgvector（chunks.embedding_vec 列 + 扩展）。
+
+    非 PG 模式 → False（走 SQLite 的 sqlite-vec 路径）。
+    每次调用都探测（便宜：查 pg_extension 表）；失败返回 False。
+    """
+    from backend import pg_compat
+    if not pg_compat.using_postgres():
+        return False
+    try:
+        conn = get_connection()
+        try:
+            row = conn.execute(
+                "SELECT 1 AS ok FROM pg_extension WHERE extname = 'vector'"
+            ).fetchone()
+            if not row:
+                return False
+            col = conn.execute(
+                "SELECT 1 AS ok FROM information_schema.columns "
+                "WHERE table_name = 'chunks' AND column_name = 'embedding_vec'"
+            ).fetchone()
+            return bool(col)
+        finally:
+            conn.close()
+    except Exception:
+        return False
+
+
 def get_connection():
     """获取数据库连接。
 
@@ -339,14 +367,40 @@ def get_schema_version():
 
 
 def _pg_init():
-    """Postgres 模式的初始化：DDL 建表 + 记 schema_migrations（幂等）。"""
+    """Postgres 模式的初始化：DDL 建表 + 记 schema_migrations（幂等）。
+
+    pgvector 的部分（CREATE EXTENSION / vector 列 / hnsw 索引）容错：
+    没装扩展或没权限就跳过 → 检索自动退回全表余弦。
+    """
     from backend.pg_schema import PG_SCHEMA_SQL, PG_MIGRATION_ROWS
 
     conn = get_connection()
     try:
         for stmt in PG_SCHEMA_SQL.split(";"):
-            if stmt.strip():
+            if not stmt.strip():
+                continue
+            try:
                 conn.execute(stmt)
+            except Exception as exc:
+                # pgvector 相关（扩展/列/索引）失败不影响其它表
+                msg = str(exc).lower()
+                if "vector" in msg or "extension" in msg:
+                    print(f"[pg_init] 跳过 pgvector 语句：{exc}")
+                    conn.rollback()
+                else:
+                    raise
+        # 老库补列（CREATE TABLE IF NOT EXISTS 不会给已有表加列）
+        try:
+            conn.execute(
+                "ALTER TABLE chunks ADD COLUMN IF NOT EXISTS embedding_vec vector(1024)"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_chunks_embedding_vec ON chunks "
+                "USING hnsw (embedding_vec vector_cosine_ops)"
+            )
+        except Exception as exc:
+            print(f"[pg_init] pgvector 列/索引补齐失败：{exc}")
+            conn.rollback()
         for version, name in PG_MIGRATION_ROWS:
             conn.execute(
                 "INSERT INTO schema_migrations (version, name) VALUES (?, ?) "

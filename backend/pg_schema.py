@@ -1,10 +1,12 @@
-﻿"""Postgres 版的建表 DDL（和 SQLite 的 baseline + v2 users + v3 user_id 等价）。
+"""Postgres 版的建表 DDL（和 SQLite 的 baseline + v2 users + v3 user_id 等价）。
 
 设了 MKAI_DB_URL 时 database.init_db() 会走这里。没有 chunk_vec 虚表
 （sqlite-vec 是 SQLite 的）→ 检索自动走全表余弦（retryeval._scan_search）。
 """
 
 PG_SCHEMA_SQL = """
+CREATE EXTENSION IF NOT EXISTS vector;
+
 CREATE TABLE IF NOT EXISTS documents (
     id SERIAL PRIMARY KEY,
     filename TEXT NOT NULL,
@@ -22,8 +24,12 @@ CREATE TABLE IF NOT EXISTS chunks (
     chunk_index INTEGER NOT NULL,
     content TEXT NOT NULL,
     embedding TEXT,
+    embedding_vec vector(1024),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE INDEX IF NOT EXISTS idx_chunks_embedding_vec ON chunks
+    USING hnsw (embedding_vec vector_cosine_ops);
 
 CREATE TABLE IF NOT EXISTS sources (
     id SERIAL PRIMARY KEY,

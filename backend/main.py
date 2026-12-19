@@ -42,12 +42,22 @@ app.add_middleware(
 )
 
 from backend import ratelimit
+from backend import metrics as _metrics
 
 
-# 请求上下文中间件：请求 ID + 限流。
+def _metric_path(request: Request) -> str:
+    """指标里的 path：优先用路由模板（/documents/{document_id}），否则原路径。"""
+    route = request.scope.get("route")
+    if route is not None and getattr(route, "path", None):
+        return route.path
+    return request.url.path
+
+
+# 请求上下文中间件：请求 ID + 限流 + 指标。
 # 每个响应都带 X-Request-ID（也可从请求头传进来，方便链路追踪）
 @app.middleware("http")
 async def request_context(request: Request, call_next):
+    import time as _time
     request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:12]
     request.state.request_id = request_id
 
@@ -57,13 +67,23 @@ async def request_context(request: Request, call_next):
               or (request.client.host if request.client else "local"))
     allowed, retry_after = ratelimit.check(client)
     if not allowed:
+        _metrics.record(_metric_path(request), 429, 0.0)
         return JSONResponse(
             status_code=429,
             content={"detail": "请求太频繁，请稍后再试", "request_id": request_id},
             headers={"Retry-After": str(retry_after), "X-Request-ID": request_id},
         )
 
-    response = await call_next(request)
+    _metrics.inc_inflight()
+    t0 = _time.perf_counter()
+    try:
+        response = await call_next(request)
+    except Exception:
+        _metrics.dec_inflight()
+        _metrics.record(_metric_path(request), 500, _time.perf_counter() - t0)
+        raise
+    _metrics.dec_inflight()
+    _metrics.record(_metric_path(request), response.status_code, _time.perf_counter() - t0)
     response.headers["X-Request-ID"] = request_id
     return response
 
@@ -277,6 +297,15 @@ def home():
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+@app.get("/metrics")
+def prometheus_metrics():
+    """Prometheus 文本格式指标（进程内计数，手写 exposition 格式）。"""
+    from fastapi.responses import PlainTextResponse
+    from backend import metrics
+    return PlainTextResponse(metrics.render(),
+                             media_type="text/plain; version=0.0.4; charset=utf-8")
 
 
 @app.get("/llm/info")

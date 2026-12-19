@@ -85,11 +85,43 @@ def _scan_search(conn, query_vector, top_k, user_id=None):
     return results[:top_k]
 
 
+def _pgvector_search(conn, query_vector, top_k, user_id=None):
+    """Postgres pgvector KNN（`<=>` 余弦距离）。返回 [] 表示没有向量索引可用。"""
+    try:
+        vec_literal = "[" + ",".join(str(float(x)) for x in query_vector) + "]"
+        sql = """
+            SELECT c.id AS chunk_id, c.document_id, c.chunk_index, c.content,
+                   (c.embedding_vec <=> ?::vector) AS distance
+            FROM chunks c
+            WHERE c.embedding_vec IS NOT NULL
+        """
+        params = [vec_literal]
+        if user_id is not None:
+            sql += " AND c.document_id IN (SELECT id FROM documents WHERE user_id = ?)"
+            params.append(user_id)
+        sql += " ORDER BY c.embedding_vec <=> ?::vector LIMIT ?"
+        params.extend([vec_literal, top_k])
+        rows = conn.execute(sql, tuple(params)).fetchall()
+    except Exception:
+        return []
+
+    return [
+        {
+            "chunk_id": row["chunk_id"],
+            "document_id": row["document_id"],
+            "chunk_index": row["chunk_index"],
+            "content": row["content"],
+            "score": round(1.0 - float(row["distance"]), 6),
+        }
+        for row in rows
+    ]
+
+
 def search_similar_chunks(query: str, top_k: int = 3, user_id=None):
     """根据用户问题，从知识库中检索最相关的知识片段。
 
-    优先走 sqlite-vec 的 vec0 KNN（chunk_vec 虚表）；扩展没装或索引没建
-    就退回原来的全表 cosine 扫描。
+    优先走 sqlite-vec 的 vec0 KNN（chunk_vec 虚表）；PG 模式走 pgvector
+    的 `<=>` 余弦 KNN；都没有就退回原来的全表 cosine 扫描。
     user_id 给了 → 只在该用户的文档里检索（多用户数据隔离）。
     """
     if not query.strip():
@@ -107,6 +139,15 @@ def search_similar_chunks(query: str, top_k: int = 3, user_id=None):
                     return results
             except Exception:
                 pass   # 索引/表异常 -> 退回扫描
+        else:
+            from backend.database import pgvector_available
+            if pgvector_available():
+                try:
+                    results = _pgvector_search(conn, query_vector, top_k, user_id=user_id)
+                    if results:
+                        return results
+                except Exception:
+                    pass
         return _scan_search(conn, query_vector, top_k, user_id=user_id)
     finally:
         conn.close()
