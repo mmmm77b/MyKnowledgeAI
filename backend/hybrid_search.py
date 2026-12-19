@@ -13,6 +13,7 @@
 关键词检索能兜住；反过来关键词不懂同义改写，向量能兜。两者互补。
 """
 
+import json
 import math
 import re
 
@@ -161,15 +162,41 @@ def _parse_order(raw, n):
     return [k - 1 for k in nums]
 
 
+def _apply_rerank_order(results, order):
+    """按 order（0-based 下标序列）重排；没被点到的按原序补最后。"""
+    n = len(results)
+    rest = [i for i in range(n) if i not in order]
+    return [results[i] for i in order] + [results[i] for i in rest]
+
+
+# rerank 缓存：LLM listwise 每次 +2~3 秒（风险点），同一 (query, 候选 chunk 序列) 命中就复用
+_RERANK_CACHE = {}     # (query, ids) -> (expire_at, order_list)
+_RERANK_CACHE_TTL = 600   # 秒
+_RERANK_CACHE_MAX = 256
+
+
+def reset_rerank_cache():
+    """测试用：清空 rerank 缓存。"""
+    _RERANK_CACHE.clear()
+
+
 def rerank(results, query):
     """用 qwen3:8b 做 listwise 重排。
 
     把 query + 候选片段（编号）发给模型，让它按相关性从高到低输出编号序列，
     按这个顺序重排。解析失败就原样返回（保守，绝不因为重排失败而丢结果）。
     返回结构不变（仍是 [{'chunk_id', content, score', ...}]），顺序变。
+    带 TTL 缓存（同样 query + 同样候选序列 → 不再调 LLM）。
     """
     if not results or len(results) < 2:
         return results
+
+    import time as _time
+    ids = tuple(r.get("chunk_id") for r in results)
+    cache_key = (query, ids)
+    hit = _RERANK_CACHE.get(cache_key)
+    if hit and hit[0] > _time.time():
+        return _apply_rerank_order(results, list(hit[1]))
 
     n = len(results)
     snippets = "\n".join(
@@ -187,17 +214,69 @@ def rerank(results, query):
     if not order:
         return results
 
-    # 没被点到的片段按原顺序补在最后
-    rest = [i for i in range(n) if i not in order]
-    ranked = [results[i] for i in order] + [results[i] for i in rest]
-    return ranked
+    if len(_RERANK_CACHE) >= _RERANK_CACHE_MAX:
+        _RERANK_CACHE.clear()
+    _RERANK_CACHE[cache_key] = (_time.time() + _RERANK_CACHE_TTL, list(order))
+    return _apply_rerank_order(results, order)
 
 
-def hybrid_search(query, top_k=3, use_rerank=False, user_id=None):
+def _allowed_document_ids(user_id=None, filters=None):
+    """按 metadata 过滤器 → 允许的 document_id 集合（None 表示不过滤）。
+
+    filters 支持（都可选）：
+      tag        —— 文档 summary JSON 里的 tags 包含它（不区分大小写）
+      date_from  —— 文档 created_at >= 该日期（'2026-12-01'）
+      date_to    —— 文档 created_at <= 该日期（含当天）
+      source     —— source_url 的 host 包含它（如 'qbitai.com'）
+
+    返回 set[int] 或 None。
+    """
+    if not filters:
+        return None
+    tag = (filters.get("tag") or "").strip().lower()
+    date_from = (filters.get("date_from") or "").strip()
+    date_to = (filters.get("date_to") or "").strip()
+    source = (filters.get("source") or "").strip().lower()
+    if not (tag or date_from or date_to or source):
+        return None
+
+    conn = get_connection()
+    try:
+        sql = "SELECT id, summary, created_at, source_url FROM documents"
+        args = []
+        if user_id is not None:
+            sql += " WHERE user_id = ?"
+            args.append(user_id)
+        rows = conn.execute(sql, args).fetchall()
+    finally:
+        conn.close()
+
+    allowed = set()
+    for row in rows:
+        if tag:
+            try:
+                note = json.loads(row["summary"] or "{}")
+            except Exception:
+                note = {}
+            tags = [str(t).lower() for t in (note.get("tags") or [])]
+            if tag not in tags:
+                continue
+        if date_from and str(row["created_at"] or "") < date_from:
+            continue
+        if date_to and str(row["created_at"] or "")[:10] > date_to:
+            continue
+        if source and source not in str(row["source_url"] or "").lower():
+            continue
+        allowed.add(row["id"])
+    return allowed
+
+
+def hybrid_search(query, top_k=3, use_rerank=False, user_id=None, filters=None):
     """双路召回 + RRF 融合 +（可选）LLM 重排。
 
     开了 use_rerank 时：多召回一些候选 -> RRF 融合 -> LLM 重排 -> 截 top_k。
     user_id 给了 → 只在该用户的文档里检索（多用户数据隔离）。
+    filters 给了 → 先按元数据（tag / date_from / date_to / source）限定文档范围。
     """
     if not (query or "").strip():
         raise ValueError("搜索问题不能为空")
@@ -209,8 +288,17 @@ def hybrid_search(query, top_k=3, use_rerank=False, user_id=None):
     # 开了重排就多召回一点候选（重排要从更大候选集里挑）
     candidate_k = max(top_k * 3, 10) if use_rerank else max(top_k * 2, 5)
 
+    allowed = _allowed_document_ids(user_id=user_id, filters=filters)
+    if allowed is not None:
+        # 有过滤 → 多召回一些（过滤后数量会变少）
+        candidate_k = max(candidate_k, top_k * 5, 20)
+
     keyword_results = keyword_search(query, top_k=candidate_k, user_id=user_id)
     vector_results = vector_search(query, top_k=candidate_k, user_id=user_id)
+
+    if allowed is not None:
+        keyword_results = [r for r in keyword_results if r.get("document_id") in allowed]
+        vector_results = [r for r in vector_results if r.get("document_id") in allowed]
 
     fused = _rrf_fuse(keyword_results, vector_results, candidate_k)
     before_top1 = fused[0]["chunk_id"] if fused else None

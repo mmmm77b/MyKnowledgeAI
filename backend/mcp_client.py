@@ -176,11 +176,18 @@ def call_tool_sync(server_name, tool_name, arguments=None):
 
 
 def list_all_tools():
-    """所有 enabled server 的全部工具，返回 [{server, name, description, input_schema}...]。"""
+    """所有 enabled server 的全部工具，返回 [{server, name, description, input_schema}...]。
+
+    server 配置可带 "allowed_tools": ["read_file", ...] → 只暴露白名单里的工具
+    （风险点：MCP 工具安全——默认全暴露，配了白名单就只放行这些）。
+    """
     out = []
     for server in enabled_servers():
         if not server.get("name"):
             continue
+        allowed = server.get("allowed_tools")
         for t in list_tools_sync(server):
+            if allowed is not None and t.get("name") not in allowed:
+                continue
             out.append({"server": server["name"], **t})
     return out

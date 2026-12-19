@@ -81,3 +81,26 @@ def test_raw_text_assembly_of_call_result(monkeypatch):
 
     out = __import__("anyio").run(fake_call, {}, "t", {})
     assert out == "hello result"
+
+
+def test_list_all_tools_respects_allowlist(monkeypatch):
+    """风险点：MCP 工具白名单 —— server 配了 allowed_tools 就只放行这些。"""
+    monkeypatch.setenv("MKAI_MCP_SERVERS", json.dumps([
+        {"name": "fs", "command": "cmd", "args": ["x"],
+         "enabled": True, "allowed_tools": ["read_file"]}]))
+    monkeypatch.setattr(mcp_client, "list_tools_sync", lambda server: [
+        {"name": "read_file", "description": "r", "input_schema": {}},
+        {"name": "delete_file", "description": "d", "input_schema": {}},
+    ])
+    tools = mcp_client.list_all_tools()
+    assert [t["name"] for t in tools] == ["read_file"]
+
+
+def test_list_all_tools_no_allowlist_exposes_all(monkeypatch):
+    monkeypatch.setenv("MKAI_MCP_SERVERS", json.dumps([
+        {"name": "fs", "command": "cmd", "args": ["x"], "enabled": True}]))
+    monkeypatch.setattr(mcp_client, "list_tools_sync", lambda server: [
+        {"name": "a", "description": "", "input_schema": {}},
+        {"name": "b", "description": "", "input_schema": {}},
+    ])
+    assert len(mcp_client.list_all_tools()) == 2

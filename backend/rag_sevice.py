@@ -1,4 +1,4 @@
-"""RAG 问答：检索 -> 组装上下文 -> 调模型。
+﻿"""RAG 问答：检索 -> 组装上下文 -> 调模型。
 
 提供两个入口：
 - answer_question()        一次性返回完整回答（老接口用）
@@ -101,10 +101,12 @@ def _build_prompt(question, results, history=None):
 
 
 def answer_question(question: str, top_k: int = 3, think: bool = False,
-                    history=None, user_id=None):
-    """RAG 问答（一次性返回）。history 可选，多轮时传最近几轮。"""
+                    history=None, user_id=None, filters=None):
+    """RAG 问答（一次性返回）。history 可选，多轮时传最近几轮。
+    filters 可选：{"tag","date_from","date_to","source"} 元数据过滤（见 hybrid_search）。
+    """
     results = hybrid_search(query=question, top_k=top_k, use_rerank=USE_RERANK,
-                            user_id=user_id)
+                            user_id=user_id, filters=filters)
 
     if not results:
         return {
@@ -125,7 +127,7 @@ def answer_question(question: str, top_k: int = 3, think: bool = False,
 
 
 def answer_question_stream(question: str, top_k: int = 3, think: bool = False,
-                           history=None, user_id=None):
+                           history=None, user_id=None, filters=None):
     """流式版本，yield 事件字典：
 
     {"type": "sources", "sources": [...]}   先告诉前端引用了哪些片段（每项带 n=1..）
@@ -134,7 +136,7 @@ def answer_question_stream(question: str, top_k: int = 3, think: bool = False,
     {"type": "done"}                        结束
     """
     results = hybrid_search(query=question, top_k=top_k, use_rerank=USE_RERANK,
-                            user_id=user_id)
+                            user_id=user_id, filters=filters)
 
     # 先把来源推给前端，用户能立刻看到"引用了哪几条"；每项带编号 n 方便 [n] 对得上
     numbered = [dict(r, n=i + 1) for i, r in enumerate(results)]

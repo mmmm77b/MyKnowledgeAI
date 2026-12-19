@@ -683,7 +683,11 @@ def get_chunk(chunk_id: int, request: Request):
 def search_knowledge(
     request: Request,
     query: str,
-    top_k: int = 3
+    top_k: int = 3,
+    tag: str = "",
+    date_from: str = "",
+    date_to: str = "",
+    source: str = "",
 ):
     if not query.strip():
         raise HTTPException(
@@ -697,11 +701,14 @@ def search_knowledge(
             detail="top_k 必须在 1 到 20 之间"
         )
 
+    filters = {k: v for k, v in (("tag", tag), ("date_from", date_from),
+                                  ("date_to", date_to), ("source", source)) if v}
     results = hybrid_search(
         query=query,
         top_k=top_k,
         use_rerank=True,
         user_id=_uid(request),
+        filters=filters or None,
     )
 
     return {

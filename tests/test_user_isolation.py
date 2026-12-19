@@ -1,4 +1,4 @@
-"""多用户数据隔离（user_id）测试：documents / sessions / search 都只属于当前用户。"""
+﻿"""多用户数据隔离（user_id）测试：documents / sessions / search 都只属于当前用户。"""
 
 import sys
 
@@ -117,7 +117,7 @@ def test_search_passes_user_id(client, monkeypatch):
 
     captured = {}
 
-    def fake_hybrid_search(query, top_k=3, use_rerank=False, user_id=None):
+    def fake_hybrid_search(query, top_k=3, use_rerank=False, user_id=None, filters=None):
         captured["user_id"] = user_id
         return []
 

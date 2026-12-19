@@ -105,3 +105,28 @@ def test_keyword_search_returns_chunk_id(test_db):
         assert "chunk_id" in r
     # 能直接喂给 _rrf_fuse 而不报 KeyError
     hybrid_search._rrf_fuse(results, [], top_k=3)
+
+
+def test_rerank_cache_avoids_second_llm_call(monkeypatch):
+    """风险点：rerank 慢 → TTL 缓存，同样的 query+候选只调一次 LLM。"""
+    from backend import hybrid_search as hs
+
+    hs.reset_rerank_cache()
+    calls = []
+
+    def fake(prompt, think=None):
+        calls.append(1)
+        return "3,1,2"
+
+    monkeypatch.setattr(hs, "chat_with_llm", fake)
+    data = [
+        {"chunk_id": 1, "content": "关于猫的介绍"},
+        {"chunk_id": 2, "content": "关于狗的讲解"},
+        {"chunk_id": 3, "content": "关于兔子的文章"},
+    ]
+    out1 = hs.rerank(data, "兔子")
+    out2 = hs.rerank(data, "兔子")
+    assert len(calls) == 1
+    assert [i["chunk_id"] for i in out1] == [3, 1, 2]
+    assert [i["chunk_id"] for i in out2] == [3, 1, 2]
+    hs.reset_rerank_cache()
