@@ -16,6 +16,46 @@ _requests = {}     # (path, status) -> count
 _durations = {}    # path -> total seconds
 _inflight = 0
 
+# ---- 检索埋点 ----
+_retrieval_calls = 0
+_retrieval_seconds = 0.0
+_retrieval_hits_sum = 0        # 每次返回的 top_k 数量之和
+_rerank_calls = 0
+_rerank_changed_top1 = 0       # rerank 后 top1 是否变了
+_retrieval_last = {}           # 最近一次：query / 各后端候选数 / top 分数
+
+
+def record_retrieval(seconds, returned=0, rerank_used=False, rerank_changed=False,
+                     detail=None):
+    """记一次 hybrid_search 调用。detail 是 dict（候选数、分数分布等，供 /metrics 展示）。"""
+    global _retrieval_calls, _retrieval_seconds, _retrieval_hits_sum
+    global _rerank_calls, _rerank_changed_top1, _retrieval_last
+    with _lock:
+        _retrieval_calls += 1
+        _retrieval_seconds += seconds
+        _retrieval_hits_sum += returned
+        if rerank_used:
+            _rerank_calls += 1
+            if rerank_changed:
+                _rerank_changed_top1 += 1
+        if detail:
+            _retrieval_last.clear()
+            _retrieval_last.update(detail)
+
+
+def retrieval_stats():
+    """当前检索埋点（给 /metrics/retrieval 之类用）。"""
+    with _lock:
+        avg = (_retrieval_seconds / _retrieval_calls) if _retrieval_calls else 0.0
+        return {
+            "calls": _retrieval_calls,
+            "avg_seconds": round(avg, 4),
+            "returned_avg": round(_retrieval_hits_sum / _retrieval_calls, 2) if _retrieval_calls else 0,
+            "rerank_calls": _rerank_calls,
+            "rerank_changed_top1": _rerank_changed_top1,
+            "last": dict(_retrieval_last),
+        }
+
 
 def record(path, status, seconds):
     global _inflight
@@ -40,10 +80,18 @@ def dec_inflight():
 def reset():
     """测试用：清空计数器。"""
     global _inflight
+    global _retrieval_calls, _retrieval_seconds, _retrieval_hits_sum
+    global _rerank_calls, _rerank_changed_top1
     with _lock:
         _requests.clear()
         _durations.clear()
         _inflight = 0
+        _retrieval_calls = 0
+        _retrieval_seconds = 0.0
+        _retrieval_hits_sum = 0
+        _rerank_calls = 0
+        _rerank_changed_top1 = 0
+        _retrieval_last.clear()
 
 
 def _esc(v):
@@ -73,4 +121,16 @@ def render():
         lines.append("# HELP mkai_requests_inflight Requests currently in flight")
         lines.append("# TYPE mkai_requests_inflight gauge")
         lines.append(f"mkai_requests_inflight {_inflight}")
+        lines.append("# HELP mkai_retrieval_calls_total Total hybrid_search calls")
+        lines.append("# TYPE mkai_retrieval_calls_total counter")
+        lines.append(f"mkai_retrieval_calls_total {_retrieval_calls}")
+        lines.append("# HELP mkai_retrieval_seconds_sum Total time spent in hybrid_search")
+        lines.append("# TYPE mkai_retrieval_seconds_sum counter")
+        lines.append(f"mkai_retrieval_seconds_sum {_retrieval_seconds:.6f}")
+        lines.append("# HELP mkai_rerank_calls_total Total rerank (LLM listwise) calls")
+        lines.append("# TYPE mkai_rerank_calls_total counter")
+        lines.append(f"mkai_rerank_calls_total {_rerank_calls}")
+        lines.append("# HELP mkai_rerank_changed_top1_total Times rerank changed the top-1 result")
+        lines.append("# TYPE mkai_rerank_changed_top1_total counter")
+        lines.append(f"mkai_rerank_changed_top1_total {_rerank_changed_top1}")
     return "\n".join(lines) + "\n"

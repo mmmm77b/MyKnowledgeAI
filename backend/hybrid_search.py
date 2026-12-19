@@ -202,6 +202,10 @@ def hybrid_search(query, top_k=3, use_rerank=False, user_id=None):
     if not (query or "").strip():
         raise ValueError("搜索问题不能为空")
 
+    import time as _time
+    from backend import metrics
+
+    t0 = _time.perf_counter()
     # 开了重排就多召回一点候选（重排要从更大候选集里挑）
     candidate_k = max(top_k * 3, 10) if use_rerank else max(top_k * 2, 5)
 
@@ -209,11 +213,35 @@ def hybrid_search(query, top_k=3, use_rerank=False, user_id=None):
     vector_results = vector_search(query, top_k=candidate_k, user_id=user_id)
 
     fused = _rrf_fuse(keyword_results, vector_results, candidate_k)
+    before_top1 = fused[0]["chunk_id"] if fused else None
 
     if use_rerank:
         fused = rerank(fused, query)
 
-    return fused[:top_k]
+    out = fused[:top_k]
+
+    # 检索埋点（/metrics 有计数；/metrics/retrieval 有最近一次的明细）
+    try:
+        metrics.record_retrieval(
+            _time.perf_counter() - t0,
+            returned=len(out),
+            rerank_used=bool(use_rerank),
+            rerank_changed=(bool(out) and out[0]["chunk_id"] != before_top1),
+            detail={
+                "last_query": query[:80],
+                "keyword_candidates": len(keyword_results),
+                "vector_candidates": len(vector_results),
+                "candidates": candidate_k,
+                "returned": len(out),
+                "top_score": round(float(out[0]["score"]), 4) if out else 0,
+                "before_top1": before_top1,
+                "after_top1": out[0]["chunk_id"] if out else None,
+            },
+        )
+    except Exception:
+        pass
+
+    return out
 
 
 if __name__ == "__main__":

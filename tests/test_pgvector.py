@@ -81,3 +81,29 @@ def test_search_similar_chunks_uses_pgvector_when_sqlite_vec_absent(monkeypatch)
     out = retryeval.search_similar_chunks("hi", 3)
     assert called.get("ok") is True
     assert out and out[0]["content"] == "x"
+
+
+def test_vector_backends_order():
+    from backend import retryeval
+    names = [b[0] for b in retryeval._vector_backends()]
+    assert names == ["sqlite-vec", "pgvector", "scan"]
+
+
+def test_search_similar_chunks_backend_name_forces_one(monkeypatch):
+    from backend import retryeval
+    monkeypatch.setattr(retryeval, "get_embedding", lambda q: [1.0, 0.0])
+    monkeypatch.setattr(retryeval, "vec_available", lambda: False)
+
+    class C:
+        def close(self): pass
+    monkeypatch.setattr(retryeval, "get_connection", lambda: C())
+
+    called = {}
+    def fake_scan(conn, qv, k, user_id=None):
+        called["scan"] = True
+        return [{"chunk_id": 1, "document_id": 1, "chunk_index": 0,
+                 "content": "s", "score": 0.1}]
+    monkeypatch.setattr(retryeval, "_scan_search", fake_scan)
+
+    out = retryeval.search_similar_chunks("hi", 3, backend_name="scan")
+    assert called.get("scan") is True and len(out) == 1

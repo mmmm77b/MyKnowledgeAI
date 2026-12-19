@@ -42,6 +42,13 @@ otifications 表（migration v5）+ GET /notifications + POST /notifications/{id
 - **MCP Client**：`backend/mcp_client.py`（data/mcp_servers.json 配置 · `MKAI_MCP_SERVERS` env · stdio · mcp SDK 2.x）+ `agent.MCP_TOOLS`（注册成 `mcp__{server}__{tool}`，Action Input 整包传）+ `GET /mcp/servers` `/mcp/tools` `POST /mcp/refresh`；`/settings.system.mcp_servers`
 - requirements 加 `mcp`；前端 v18 → v19
 
+### 架构优化（第二波）：工具抽象层 + 检索后端链 + 检索埋点
+
+- **`backend/tools.py`**：`Tool(name, desc, schema, fn, source)` 统一抽象 + `ToolRegistry` + `param_schema()`；`agent.TOOLS` 改成 name→Tool（带 JSON Schema），`MCP_TOOLS` 也变成 Tool（source="mcp:<server>"）—— 内置和 MCP 工具体系统一
+- **检索后端链**：`retryeval._vector_backends()` = sqlite-vec → pgvector → scan（每项 `(name, available, search)`）；`search_similar_chunks(..., backend_name=)` 可指定后端
+- **检索埋点**：`metrics.record_retrieval()` / `retrieval_stats()` + `GET /metrics/retrieval`（JSON：calls / avg_seconds / rerank_calls / rerank_changed_top1 / last 明细）；`/metrics` 新增 `mkai_retrieval_*` 计数器；`hybrid_search` 里记（candidates / top_score / before-after top1）
+- 测试 249 → 260（tools 5 · backend chain 2 · retrieval metrics 4）
+
 ## [0.1.0] - 2026-12-18
 
 首个正式版本：**本地优先的 AI 技术热点采集 + 个人知识库**（FastAPI + SQLite / Ollama）。

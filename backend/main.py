@@ -308,6 +308,13 @@ def prometheus_metrics():
                              media_type="text/plain; version=0.0.4; charset=utf-8")
 
 
+@app.get("/metrics/retrieval")
+def retrieval_metrics():
+    """检索埋点（JSON）：调用数 / 平均耗时 / rerank 是否改了 top1 / 最近一次明细。"""
+    from backend import metrics
+    return metrics.retrieval_stats()
+
+
 @app.get("/llm/info")
 def llm_info():
     """当前 LLM 配置：provider=ollama（默认）或 openai-compatible（MKAI_LLM_BASE_URL）。"""

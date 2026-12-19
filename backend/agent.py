@@ -64,18 +64,24 @@ def _tool_web_search(query):
     return "\n".join(lines)
 
 
-# 工具注册表：名字 -> (描述, 参数名, 函数)
+# 工具注册表（统一 Tool 抽象，见 backend/tools.py）
+#   TOOLS      —— 内置工具：name -> Tool
+#   MCP_TOOLS  —— 外部 MCP 工具：name -> Tool（source="mcp:<server>"）
+from backend.tools import Tool, ToolRegistry, builtin_tool
+
 TOOLS = {
-    "search_kb": ("在本地知识库检索相关片段", "query", _tool_search_kb),
-    "fetch_url": ("抓取某个网页的正文", "url", _tool_fetch_url),
-    "summarize": ("概括一段文本", "text", _tool_summarize),
-    "web_search": ("联网搜索网页（返回标题/链接/摘要）", "query", _tool_web_search),
+    t.name: t for t in (
+        builtin_tool("search_kb", "在本地知识库检索相关片段", "query", _tool_search_kb),
+        builtin_tool("fetch_url", "抓取某个网页的正文", "url", _tool_fetch_url),
+        builtin_tool("summarize", "概括一段文本", "text", _tool_summarize),
+        builtin_tool("web_search", "联网搜索网页（返回标题/链接/摘要）", "query", _tool_web_search),
+    )
 }
 
 
 # ---------------------------------------------------------------- MCP 工具（可选）
 # 从 data/mcp_servers.json 里配置的外部 MCP server 拉工具，注册成
-#   "mcp__{server}__{tool}" → {"server", "tool", "desc", "input_schema"}
+#   "mcp__{server}__{tool}" → Tool(source="mcp:{server}")
 # 调用时把 Action Input 的整个 dict 原样传给 MCP（可以多参数）。
 # 没配置 MCP / 没装 mcp SDK → MCP_TOOLS 为空，一切照旧。
 
@@ -96,13 +102,29 @@ def refresh_mcp_tools():
     MCP_TOOLS.clear()
     for t in items:
         name = f"mcp__{t['server']}__{t['name']}"
-        MCP_TOOLS[name] = {
-            "server": t["server"],
-            "tool": t["name"],
-            "desc": t.get("description") or "(MCP 工具)",
-            "input_schema": t.get("input_schema") or {},
-        }
+        server, tool = t["server"], t["name"]
+
+        def _make_fn(server=server, tool=tool):
+            def _fn(args):
+                from backend import mcp_client
+                return mcp_client.call_tool_sync(server, tool, args or {})
+            return _fn
+
+        MCP_TOOLS[name] = Tool(
+            name=name,
+            desc=t.get("description") or "(MCP 工具)",
+            schema=t.get("input_schema") or {"type": "object", "properties": {}},
+            fn=_make_fn(),
+            source=f"mcp:{server}",
+        )
     return len(MCP_TOOLS)
+
+
+def _all_tools():
+    """内置 + MCP 全部工具（name -> Tool）。"""
+    out = dict(TOOLS)
+    out.update(MCP_TOOLS)
+    return out
 
 
 def _all_tool_names():
@@ -111,11 +133,11 @@ def _all_tool_names():
 
 def _tools_help():
     lines = []
-    for name, (desc, arg, _fn) in TOOLS.items():
-        lines.append(f"- {name}: {desc}（参数名 {arg}）")
-    for name, info in MCP_TOOLS.items():
-        schema = json.dumps(info.get("input_schema") or {}, ensure_ascii=False)[:300]
-        lines.append(f"- {name}: {info['desc']}（参数：JSON 对象，schema {schema}）")
+    for name, tool in TOOLS.items():
+        lines.append(f"- {name}: {tool.desc}（参数：JSON 对象 {json.dumps(tool.schema, ensure_ascii=False)[:200]}）")
+    for name, tool in MCP_TOOLS.items():
+        schema = json.dumps(tool.schema or {}, ensure_ascii=False)[:300]
+        lines.append(f"- {name}: {tool.desc}（参数：JSON 对象，schema {schema}）")
     return "\n".join(lines)
 
 
@@ -222,28 +244,8 @@ def run_agent(question, max_steps=MAX_STEPS, history=None, user_id=None):
             continue
 
         tool_name = parsed["action"]
-        if tool_name in MCP_TOOLS:
-            info = MCP_TOOLS[tool_name]
-            try:
-                from backend import mcp_client
-                observation = mcp_client.call_tool_sync(
-                    info["server"], info["tool"], parsed.get("args") or {}
-                )
-            except Exception as exc:
-                observation = f"MCP 工具 {tool_name} 执行出错：{exc}"
-            name_for_step = tool_name
-            arg_for_step = json.dumps(parsed.get("args") or {}, ensure_ascii=False)
-            messages.append({"role": "assistant", "content": raw})
-            messages.append({"role": "user", "content": f"Observation: {observation}"})
-            steps.append({
-                "type": "tool",
-                "tool": name_for_step,
-                "input": arg_for_step[:200],
-                "observation": observation[:300],
-            })
-            continue
-
-        if tool_name not in TOOLS:
+        tool = _all_tools().get(tool_name)
+        if tool is None:
             messages.append({"role": "assistant", "content": raw})
             messages.append({
                 "role": "user",
@@ -252,12 +254,12 @@ def run_agent(question, max_steps=MAX_STEPS, history=None, user_id=None):
             steps.append({"type": "bad_tool", "tool": tool_name})
             continue
 
-        desc, arg_name, fn = TOOLS[tool_name]
-        arg_value = parsed["args"].get(arg_name, "")
-        log.info("agent step %s：调用工具 %s(%s)", step + 1, tool_name, arg_value[:60])
+        args = parsed.get("args") or {}
+        arg_value = args.get("query") or args.get("url") or args.get("text") or json.dumps(args, ensure_ascii=False)
+        log.info("agent step %s：调用工具 %s(%s)", step + 1, tool_name, str(arg_value)[:60])
 
         try:
-            observation = fn(arg_value)
+            observation = tool.fn(args)
         except Exception as exc:
             observation = f"工具 {tool_name} 执行出错：{exc}"
 

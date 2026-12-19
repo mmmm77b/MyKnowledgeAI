@@ -117,12 +117,33 @@ def _pgvector_search(conn, query_vector, top_k, user_id=None):
     ]
 
 
-def search_similar_chunks(query: str, top_k: int = 3, user_id=None):
+def _vector_backends():
+    """向量检索后端链（按优先级）：sqlite-vec → pgvector → 全表余弦扫描。
+
+    每一项是 (name, available_fn, search_fn)；search_fn 签名
+         fn(conn, query_vector, top_k, user_id=None) -> list
+    运行时按顺序试：available 为真 → 调 search → 有结果就返回；
+    没有就继续下一项（最后一项 scan 永远 available）。
+
+    为了测试能 monkeypatch，available_fn 是从本模块 / database 模块的全局现取。
+    """
+    from backend import database as _db
+
+    return [
+        ("sqlite-vec", vec_available, _knn_search),
+        ("pgvector", _db.pgvector_available, _pgvector_search),
+        ("scan", lambda: True, _scan_search),
+    ]
+
+
+def search_similar_chunks(query: str, top_k: int = 3, user_id=None,
+                          backend_name=None):
     """根据用户问题，从知识库中检索最相关的知识片段。
 
-    优先走 sqlite-vec 的 vec0 KNN（chunk_vec 虚表）；PG 模式走 pgvector
-    的 `<=>` 余弦 KNN；都没有就退回原来的全表 cosine 扫描。
+    向量检索走后端链（sqlite-vec 的 vec0 KNN → PG pgvector `<=>` KNN →
+    全表 cosine 扫描），谁先「可用 + 有结果」就用谁。
     user_id 给了 → 只在该用户的文档里检索（多用户数据隔离）。
+    backend_name 给了 → 只用那个后端（调试/测试用）；没给 → 走链。
     """
     if not query.strip():
         raise ValueError("搜索问题不能为空")
@@ -132,23 +153,21 @@ def search_similar_chunks(query: str, top_k: int = 3, user_id=None):
     query_vector = get_embedding(query)
     conn = get_connection()
     try:
-        if vec_available():
+        backends = _vector_backends()
+        if backend_name is not None:
+            backends = [b for b in backends if b[0] == backend_name]
+
+        for name, available, search in backends:
             try:
-                results = _knn_search(conn, query_vector, top_k, user_id=user_id)
+                if not available():
+                    continue
+                results = search(conn, query_vector, top_k, user_id=user_id)
                 if results:
                     return results
             except Exception:
-                pass   # 索引/表异常 -> 退回扫描
-        else:
-            from backend.database import pgvector_available
-            if pgvector_available():
-                try:
-                    results = _pgvector_search(conn, query_vector, top_k, user_id=user_id)
-                    if results:
-                        return results
-                except Exception:
-                    pass
-        return _scan_search(conn, query_vector, top_k, user_id=user_id)
+                continue   # 这个后端出错 → 试下一个（兜底是 scan，不会崩）
+
+        return []
     finally:
         conn.close()
 
