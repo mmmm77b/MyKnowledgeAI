@@ -109,3 +109,13 @@ def test_admin_create_user_when_auth_disabled(client):
     r = client.post("/auth/users", json={"username": "solo", "password": "pw1234"})
     assert r.status_code == 200
     assert any(u["username"] == "solo" for u in client.get("/auth/users").json()["users"])
+
+
+def test_feedback_list_returns_records(client):
+    client.post("/feedback", json={"question": "q1", "answer": "a", "rating": 1})
+    client.post("/feedback", json={"question": "q2", "answer": "a", "rating": -1})
+    r = client.get("/feedback")
+    assert r.status_code == 200
+    items = r.json()["feedback"]
+    assert len(items) == 2
+    assert any(x["question"] == "q1" and x["rating"] == 1 for x in items)

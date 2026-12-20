@@ -57,10 +57,32 @@ function addMessage(role, content, scroll = true) {
 }
 
 // 反馈：回答下面的 👍 / 👎
+// 当前用户已点过的反馈（question -> rating），渲染历史消息时用来标「已点过」
+const FEEDBACK_MAP = new Map();
+
+async function loadFeedback() {
+    try {
+        const data = await (await fetch(API_BASE + "/feedback")).json();
+        (data.feedback || []).forEach(function (f) {
+            if (f.question && !FEEDBACK_MAP.has(f.question)) {
+                FEEDBACK_MAP.set(f.question, f.rating);
+            }
+        });
+    } catch (e) { /* 失败不影响主流程 */ }
+}
+
 function addFeedback(messageDiv, question, answer) {
     if (messageDiv.querySelector(".feedback-bar")) return;
     const bar = document.createElement("div");
     bar.className = "feedback-bar";
+
+    // 已经点过的 → 直接显示结果，不再给两个按钮
+    const done = FEEDBACK_MAP.get(question);
+    if (done === 1 || done === -1) {
+        bar.textContent = done === 1 ? "👍 已反馈" : "👎 已反馈";
+        messageDiv.appendChild(bar);
+        return;
+    }
 
     function makeBtn(label, rating) {
         const b = document.createElement("button");
@@ -74,6 +96,7 @@ function addFeedback(messageDiv, question, answer) {
                     body: JSON.stringify({ question: question, answer: answer, rating: rating }),
                 });
                 if (!resp.ok) throw new Error("HTTP " + resp.status);
+                FEEDBACK_MAP.set(question, rating);
                 bar.textContent = rating === 1 ? "👍 已反馈" : "👎 已反馈";
             } catch (e) {
                 bar.textContent = "反馈失败：" + e.message;
@@ -377,6 +400,12 @@ async function switchSession(sessionId) {
                     addFeedback(div, prevUser ? prevUser.content : "", m.content);
                     const contentEl = div.querySelector(".message-content");
                     if (contentEl) decorateCitations(contentEl, div);
+                    // 恢复「参考知识片段」来源块
+                    if (m.sources && m.sources.length) {
+                        const slot = document.createElement("div");
+                        renderSources(slot, m.sources);
+                        div.appendChild(slot);
+                    }
                 }
             }
         });
@@ -405,6 +434,7 @@ async function deleteSession(sessionId) {
 
 // 加载历史会话列表（页面初始化时调用）
 async function loadSessions() {
+    await loadFeedback();   // 先知道哪些回答已点过赞/踩，再渲染历史
     await renderSessionList();
     // 刷新后自动续上上次的会话：有持久化 id 就恢复它的消息
     if (currentSessionId !== null) {
@@ -458,3 +488,4 @@ async function loadLlmInfo() {
 loadSessions();
 loadNotifications();
 loadLlmInfo();
+loadFeedback();

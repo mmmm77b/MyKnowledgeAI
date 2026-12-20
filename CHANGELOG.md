@@ -75,6 +75,13 @@ otifications 表（migration v5）+ GET /notifications + POST /notifications/{id
 - `backend/extract.py` 新增 `validate_url()`：入口校验只允许 http/https + DNS 解析后拒绝内网/环回/链路本地/云元数据地址；`extract_article` 抓取前先校验
 - 测试 280 → 285（`tests/test_ssrf.py` 5 个）
 
+### 用户体验债（用户视角验收后）
+
+- **反馈持久可见**：新增 `GET /feedback`（当前用户已点记录）；前端 `FEEDBACK_MAP` 渲染历史时把已点过的 👍/👎 标成「已反馈」，不再重置
+- **笔记保存提示**：library 保存成功显示「✅ 已保存」绿字
+- **历史消息恢复引用来源**：`messages.sources` 列（migration v6）+ `session_store.add_message/get_history` 带 sources + `chat/stream` 存库时带 sources + 前端历史渲染恢复「参考知识片段」块
+- 测试 287 → 290；前端 v22
+
 ## [0.1.0] - 2026-12-18
 
 首个正式版本：**本地优先的 AI 技术热点采集 + 个人知识库**（FastAPI + SQLite / Ollama）。

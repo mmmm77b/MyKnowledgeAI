@@ -56,3 +56,20 @@ def test_list_sessions_pagination(test_db):
     ids = {r["id"] for r in page} | {r["id"] for r in page2}
     assert len(ids) == 4
 
+
+
+def test_add_message_with_sources_roundtrip(test_db):
+    sid = session_store.create_session()
+    session_store.add_message(sid, "user", "问题")
+    session_store.add_message(sid, "assistant", "回答",
+                              sources=[{"chunk_id": 1, "content": "片段", "score": 0.9, "n": 1}])
+    hist = session_store.get_history(sid, limit=10)
+    assert hist[1]["sources"][0]["content"] == "片段"
+    assert hist[0]["sources"] is None   # user 消息没有 sources
+
+
+def test_add_message_without_sources(test_db):
+    sid = session_store.create_session()
+    session_store.add_message(sid, "assistant", "没来源")
+    hist = session_store.get_history(sid)
+    assert hist[0]["sources"] is None

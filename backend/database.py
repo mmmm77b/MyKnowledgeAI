@@ -333,6 +333,11 @@ def _migration_005_notifications(conn):
     """)
 
 
+def _migration_006_message_sources(conn):
+    """assistant 消息带「参考知识片段」（历史渲染时恢复引用来源）。"""
+    _ensure_column(conn, "messages", "sources", "TEXT")
+
+
 MIGRATIONS = [
     (1, "baseline: documents/chunks/sources/items/ingest_tasks/sessions/messages/chunk_vec/crawl_lock",
      _migration_001_baseline),
@@ -340,6 +345,7 @@ MIGRATIONS = [
     (3, "user_isolation: documents.user_id / sessions.user_id", _migration_003_user_isolation),
     (4, "automations + feedback + users.is_admin/disabled", _migration_004_automations_feedback_admin),
     (5, "notifications: 自动化通知", _migration_005_notifications),
+    (6, "messages.sources: 历史消息带参考片段", _migration_006_message_sources),
 ]
 
 

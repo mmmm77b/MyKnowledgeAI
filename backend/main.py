@@ -813,6 +813,7 @@ def chat_stream(payload: ChatRequest, request: Request):
     def _generate():
         """后台线程：生成事件入队，完成后存库。不依赖前端的连接。"""
         full_answer = []
+        last_sources = []
         try:
             for event in answer_question_stream(
                 question=payload.question,
@@ -823,6 +824,8 @@ def chat_stream(payload: ChatRequest, request: Request):
             ):
                 if event.get("type") == "token":
                     full_answer.append(event.get("text", ""))
+                elif event.get("type") == "sources":
+                    last_sources = event.get("sources") or []
                 event_queue.put(event)
         except Exception as exc:
             event_queue.put({
@@ -833,7 +836,8 @@ def chat_stream(payload: ChatRequest, request: Request):
             # 无论前端是否断开、生成是否出错，都把已生成的答案存库
             if session_id and full_answer:
                 answer_text = "".join(full_answer)
-                session_store.add_message(session_id, "assistant", answer_text)
+                session_store.add_message(session_id, "assistant", answer_text,
+                                          sources=last_sources)
                 if is_first_turn:
                     threading.Thread(
                         target=_generate_title,
@@ -1329,6 +1333,21 @@ def feedback_stats(request: Request):
     counts = {int(r["rating"]): r["c"] for r in rows}
     likes, dislikes = counts.get(1, 0), counts.get(-1, 0)
     return {"likes": likes, "dislikes": dislikes, "total": likes + dislikes}
+
+
+@app.get("/feedback")
+def feedback_list(request: Request):
+    """当前用户的反馈记录（前端渲染历史消息时，把已点过的 👍/👎 标出来）。"""
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT question, answer, rating FROM feedback "
+            "WHERE user_id = ? ORDER BY id DESC LIMIT 200",
+            (_uid(request),),
+        ).fetchall()
+    finally:
+        conn.close()
+    return {"feedback": [dict(r) for r in rows]}
 
 
 # ==================== 站内通知 ====================

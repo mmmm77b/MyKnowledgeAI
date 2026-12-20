@@ -27,13 +27,15 @@ def create_session(title=None, user_id=0):
         conn.close()
 
 
-def add_message(session_id, role, content):
-    """role: 'user' 或 'assistant'。"""
+def add_message(session_id, role, content, sources=None):
+    """role: 'user' 或 'assistant'。sources（可选）= 参考片段列表，存 JSON。"""
+    import json as _json
     conn = get_connection()
     try:
         conn.execute(
-            "INSERT INTO messages (session_id, role, content) VALUES (?, ?, ?)",
-            (session_id, role, content),
+            "INSERT INTO messages (session_id, role, content, sources) VALUES (?, ?, ?, ?)",
+            (session_id, role, content,
+             _json.dumps(sources, ensure_ascii=False) if sources else None),
         )
         conn.commit()
     finally:
@@ -41,15 +43,16 @@ def add_message(session_id, role, content):
 
 
 def get_history(session_id, limit=MAX_HISTORY):
-    """返回最近 limit 条消息，按时间正序（旧的在前）。"""
+    """返回最近 limit 条消息，按时间正序（旧的在前）。sources 解析成 list。"""
+    import json as _json
     if not session_id:
         return []
     conn = get_connection()
     try:
         rows = conn.execute(
             """
-            SELECT role, content FROM (
-                SELECT role, content, id FROM messages
+            SELECT role, content, sources FROM (
+                SELECT role, content, sources, id FROM messages
                 WHERE session_id = ?
                 ORDER BY id DESC LIMIT ?
             ) ORDER BY id ASC
@@ -58,7 +61,15 @@ def get_history(session_id, limit=MAX_HISTORY):
         ).fetchall()
     finally:
         conn.close()
-    return [{"role": row["role"], "content": row["content"]} for row in rows]
+    out = []
+    for row in rows:
+        sources = None
+        try:
+            sources = _json.loads(row["sources"]) if row["sources"] else None
+        except Exception:
+            sources = None
+        out.append({"role": row["role"], "content": row["content"], "sources": sources})
+    return out
 
 
 def list_sessions(user_id=None, limit=50, offset=0):

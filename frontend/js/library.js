@@ -312,6 +312,8 @@ function showNoteEditor(container, data) {
             data.has_note = true;
             data.tldr = res.note && res.note.tldr;
             data.tags = (res.note && res.note.tags) || [];
+            msg.textContent = "✅ 已保存";
+            msg.style.color = "#15803d";
             container.innerHTML = "";
             renderNote(container, data);
             renderRaw(container, data);

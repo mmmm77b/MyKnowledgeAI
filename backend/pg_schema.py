@@ -85,6 +85,7 @@ CREATE TABLE IF NOT EXISTS messages (
     session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
     role TEXT NOT NULL,
     content TEXT NOT NULL,
+    sources TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -161,4 +162,5 @@ PG_MIGRATION_ROWS = [
     (3, "user_isolation: documents.user_id / sessions.user_id"),
     (4, "automations + feedback + users.is_admin/disabled"),
     (5, "notifications: 自动化通知"),
+    (6, "messages.sources: 历史消息带参考片段"),
 ]
