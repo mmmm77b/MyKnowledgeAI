@@ -139,6 +139,15 @@ otifications 表（migration v5）+ GET /notifications + POST /notifications/{id
 - **退出登录真正吊销**：shell.js 的「退出」先 `POST /auth/logout` 再清本地 token（后端失败也照常退出）
 - 测试 320 → 322（MCP CRUD 2 个）；前端 v30
 
+### 内容理解 Agent 异步化 + 三入口统一
+
+- **异步分析管线** `backend/ingest_pipeline.py`：文档先落库切片（立即可检索），笔记生成 + 主线判定放后台线程；`documents.enrich` 状态（pending/running/done/error，migration v10）+ `enrich_error`
+- **上传不再卡**：`POST /documents/upload` 立即返回 `enrich: pending`，新增 `GET /documents/{id}/enrich` 轮询；前端 `pollEnrich` 3 秒轮询到完成再显示判定/推荐
+- **三入口统一**：热点收录（hotspot.ingest_item）、视频收录（/videos/ingest）也走同一套后台分析（之前只有上传判定）
+- **竞态保护**：手动 `PATCH /documents/{id}/status` 会把 enrich 标成 done，后台分析只在 enrich=running 时写回，不覆盖用户决定
+- 前端：library 列表显示「🔄 分析中…」徽章；hotspots.js 收录后 `pollEnrichForHotspot` 拿笔记；v31
+- 测试 322 → 327（异步管线 3 + 热点/视频各 1）；真机：上传 2.46s 返回，后台 ~15s 完成
+
 ## [0.1.0] - 2026-12-18
 
 首个正式版本：**本地优先的 AI 技术热点采集 + 个人知识库**（FastAPI + SQLite / Ollama）。

@@ -717,14 +717,13 @@ def ingest_item(item_id, manual_text="", user_id=0):
         )
 
     from backend.chunk_service import save_document_chunks
-    from backend.summarize import build_note
 
     conn = get_connection()
     try:
         cursor = conn.execute(
             """
-            INSERT INTO documents (filename, content, source_url, title, user_id)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO documents (filename, content, source_url, title, user_id, enrich)
+            VALUES (?, ?, ?, ?, ?, 'pending')
             """,
             (row["title"][:100], text, row["url"], row["title"], user_id),
         )
@@ -734,15 +733,13 @@ def ingest_item(item_id, manual_text="", user_id=0):
         conn.close()
 
     total_chunks = save_document_chunks(document_id, text)
-    note = build_note(row["title"], text)
+
+    # 内容理解 Agent：后台生成笔记 + 主线判定（热点也走同一套，不阻塞）
+    from backend import ingest_pipeline
+    ingest_pipeline.start_analyze(document_id, row["title"], text, user_id)
 
     conn = get_connection()
     try:
-        if note is not None:
-            conn.execute(
-                "UPDATE documents SET summary = ? WHERE id = ?",
-                (json.dumps(note, ensure_ascii=False), document_id),
-            )
         conn.execute(
             "UPDATE items SET document_id = ? WHERE id = ?", (document_id, item_id)
         )
@@ -753,6 +750,6 @@ def ingest_item(item_id, manual_text="", user_id=0):
     return {
         "document_id": document_id,
         "chunks": total_chunks,
-        "note": note,
+        "note": None,          # 笔记后台生成，前端轮询 /documents/{id}/enrich
         "extract_backend": extract_backend,
     }

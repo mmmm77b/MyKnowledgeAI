@@ -1,4 +1,4 @@
-﻿// AI 技术热点页：列表 / 抓取 / 收录
+// AI 技术热点页：列表 / 抓取 / 收录
 const API = window.MKAI_API_BASE || "http://127.0.0.1:8000";
 
 const listEl = document.getElementById("list");
@@ -247,6 +247,24 @@ async function ingest(itemId, button, container, manualText) {
         button.textContent = "已收录";
         button.style.borderColor = "#166534";
         button.style.color = "#166534";
+
+        // 笔记 + 主线判定在后台生成 → 轮询 enrich，拿到后再渲染
+        if (state.document_id) {
+            button.textContent = "分析中…";
+            const s = await pollEnrichForHotspot(state.document_id);
+            button.textContent = "已收录";
+            if (s && s.note) {
+                renderNote(container, s.note, state.extract_backend);
+            } else if (s && s.error) {
+                const fail = document.createElement("div");
+                fail.className = "note";
+                fail.textContent = "已收录，但分析失败：" + s.error;
+                container.appendChild(fail);
+            } else {
+                renderNote(container, null, state.extract_backend);
+            }
+            return;
+        }
         renderNote(container, state.note, state.extract_backend);
     } catch (error) {
         button.disabled = false;
@@ -371,3 +389,25 @@ reloadBtn.addEventListener("click", load);
 windowEl.addEventListener("change", load);
 
 load();
+
+// 热点收录后：轮询后台分析（笔记 + 主线判定），完成后返回 {note, status, error}
+async function pollEnrichForHotspot(documentId) {
+    const deadline = Date.now() + 120000;
+    while (Date.now() < deadline) {
+        await new Promise(r => setTimeout(r, 3000));
+        let s = {};
+        try {
+            s = await (await fetch(API + "/documents/" + documentId + "/enrich")).json();
+        } catch (e) { continue; }
+        if (s.state === "done") {
+            try {
+                const d = await (await fetch(API + "/documents/" + documentId)).json();
+                return { note: d.note || null, status: d.status || "", error: "" };
+            } catch (e) { return { note: null, status: "", error: "" }; }
+        }
+        if (s.state === "error") {
+            return { note: null, status: "", error: s.error || "未知错误" };
+        }
+    }
+    return { note: null, status: "", error: "" };
+}

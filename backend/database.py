@@ -368,6 +368,15 @@ def _migration_009_fts5(conn):
     fts_index.rebuild(conn)
 
 
+def _migration_010_enrich(conn):
+    """内容理解 Agent 异步分析：documents.enrich（状态）+ enrich_error。
+
+    pending / running / done / error；老文档 NULL → 前端视为 done。
+    """
+    _ensure_column(conn, "documents", "enrich", "TEXT")
+    _ensure_column(conn, "documents", "enrich_error", "TEXT")
+
+
 MIGRATIONS = [
     (1, "baseline: documents/chunks/sources/items/ingest_tasks/sessions/messages/chunk_vec/crawl_lock",
      _migration_001_baseline),
@@ -379,6 +388,7 @@ MIGRATIONS = [
     (7, "content_agent: users.mainline + documents.status/md5/recommend", _migration_007_content_agent),
     (8, "token_version: users.token_version（token 吊销）", _migration_008_token_version),
     (9, "fts5: chunks_fts 关键词索引（中文 bigram）", _migration_009_fts5),
+    (10, "enrich: documents.enrich/enrich_error（异步分析状态）", _migration_010_enrich),
 ]
 
 

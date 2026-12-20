@@ -531,14 +531,18 @@ def set_mainline(payload: MainlineIn, request: Request):
 
 @app.patch("/documents/{document_id}/status")
 def set_document_status(document_id: int, payload: dict, request: Request):
-    """手动处理待分类内容：status = active / pending / skipped。"""
+    """手动处理待分类内容：status = active / pending / skipped。
+
+    手动决定后把 enrich 标成 done —— 后台分析还没跑完也不会再覆盖你的决定。
+    """
     status = payload.get("status")
     if status not in ("active", "pending", "skipped"):
         raise HTTPException(status_code=400, detail="status 只能是 active / pending / skipped")
     conn = get_connection()
     try:
         cur = conn.execute(
-            "UPDATE documents SET status = ? WHERE id = ? AND user_id = ?",
+            "UPDATE documents SET status = ?, enrich = 'done' "
+            "WHERE id = ? AND user_id = ?",
             (status, document_id, _uid(request)),
         )
         conn.commit()
@@ -612,32 +616,18 @@ async def upload_document(request: Request, file: UploadFile = File(...)):
     if not content.strip():
         raise HTTPException(status_code=400, detail="没能从文件里抽到文本内容")
 
-    # B/C：生成结构化笔记 + 对照主线判定
+    # 保存原始文档（笔记/判定稍后由后台管线补上；先落库可立即检索）
     title = Path(file.filename).stem
-    from backend.summarize import build_note
-    note = build_note(title, content) or {}
-    from backend import content_judge
-    mainline = _get_mainline(uid)
-    verdict = content_judge.judge(title, note, mainline=mainline)
-    status = "active" if verdict["verdict"] == "match" else "pending"
-    if verdict["verdict"] == "skip":
-        # 垃圾内容：不建文档，但给一个可读响应
-        return {"message": "内容已跳过：" + verdict["reason"], "skipped": True}
-
-    # 第一步：保存原始文档（带 status / md5 / recommend / 笔记）
-    import json as _json
     with get_connection() as conn:
         cursor = conn.execute(
             """
-            INSERT INTO documents (filename, content, user_id, title, summary,
-                                   status, md5, recommend)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO documents (filename, content, user_id, title, status, md5, enrich)
+            VALUES (?, ?, ?, ?, 'pending', ?, 'pending')
             """,
-            (file.filename, content, uid, title,
-             _json.dumps(note, ensure_ascii=False), status, md5,
-             verdict.get("recommend") or ""),
+            (file.filename, content, uid, title, md5),
         )
         document_id = cursor.lastrowid
+
     print("准备调用知识片段保存服务")
     total_chunks = save_document_chunks(
         document_id,
@@ -645,15 +635,18 @@ async def upload_document(request: Request, file: UploadFile = File(...)):
     )
     print("知识片段保存服务执行完成")
     print("保存片段数量：", total_chunks)
-    # 第三步：返回结果
+
+    # 后台：生成结构化笔记 + 对照主线判定（不阻塞上传响应）
+    from backend import ingest_pipeline
+    ingest_pipeline.start_analyze(document_id, title, content, uid)
+
+    # 返回结果（verdict 稍后前端轮询 enrich 状态拿到）
     return {
-        "message": "文档上传成功，自动切片完成",
+        "message": "文档上传成功，自动切片完成（笔记与主线判定在后台生成）",
         "document_id": document_id,
         "filename": file.filename,
         "total_chunks": total_chunks,
-        "verdict": verdict["verdict"],
-        "reason": verdict["reason"],
-        "recommend": verdict.get("recommend") or "",
+        "enrich": "pending",
     }
 
 def _parse_note(summary):
@@ -684,7 +677,7 @@ def list_documents(request: Request, limit: int = 0, offset: int = 0):
         rows = conn.execute(
             """
             SELECT d.id, d.title, d.filename, d.source_url, d.created_at, d.summary,
-                   d.status, d.recommend,
+                   d.status, d.recommend, d.enrich, d.enrich_error,
                    COUNT(c.id) AS chunk_count
             FROM documents d
             LEFT JOIN chunks c ON c.document_id = d.id
@@ -712,6 +705,8 @@ def list_documents(request: Request, limit: int = 0, offset: int = 0):
             "recommend": row["recommend"] or "",
             "difficulty": note.get("difficulty", ""),
             "domain": note.get("domain", ""),
+            "enrich": row["enrich"] or "done",
+            "enrich_error": row["enrich_error"] or "",
         })
 
     total = len(documents)
@@ -732,7 +727,8 @@ def get_document(document_id: int, request: Request):
     with get_connection() as conn:
         row = conn.execute(
             """
-            SELECT id, filename, title, content, source_url, summary, created_at
+            SELECT id, filename, title, content, source_url, summary, created_at,
+                   status, recommend, enrich, enrich_error
             FROM documents
             WHERE id = ? AND user_id = ?
             """,
@@ -748,7 +744,25 @@ def get_document(document_id: int, request: Request):
     data = dict(row)
     # 笔记单独给一份解析好的，前端不用自己 JSON.parse
     data["note"] = _parse_note(data.get("summary"))
+    data["enrich"] = data.get("enrich") or "done"
     return data
+
+
+@app.get("/documents/{document_id}/enrich")
+def document_enrich_status(document_id: int, request: Request):
+    """轮询内容理解 Agent 的后台分析状态：pending / running / done / error。"""
+    from backend import ingest_pipeline
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT id FROM documents WHERE id = ? AND user_id = ?",
+            (document_id, _uid(request)),
+        ).fetchone()
+    finally:
+        conn.close()
+    if not row:
+        raise HTTPException(status_code=404, detail="文档不存在")
+    return ingest_pipeline.enrich_status(document_id)
 
 
 class NoteEdit(BaseModel):
@@ -1525,29 +1539,23 @@ def video_ingest(payload: VideoRequest, request: Request):
 
     with get_connection() as conn:
         cursor = conn.execute(
-            "INSERT INTO documents (filename, content, source_url, title, user_id) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO documents (filename, content, source_url, title, user_id, enrich) VALUES (?, ?, ?, ?, ?, 'pending')",
             (title[:100], text, url, title, _uid(request)),
         )
         document_id = cursor.lastrowid
 
     total_chunks = save_document_chunks(document_id, text)
 
-    from backend.summarize import build_note
-    note = build_note(title, text)
-    if note is not None:
-        with get_connection() as conn:
-            conn.execute(
-                "UPDATE documents SET summary = ? WHERE id = ?",
-                (json.dumps(note, ensure_ascii=False), document_id),
-            )
-            conn.commit()
+    # 内容理解 Agent：后台生成笔记 + 主线判定（视频也走同一套）
+    from backend import ingest_pipeline
+    ingest_pipeline.start_analyze(document_id, title, text, _uid(request))
 
     return {
         "document_id": document_id,
         "title": title,
         "language": data.get("language"),
         "total_chunks": total_chunks,
-        "note": bool(note),
+        "note": False,          # 笔记后台生成，前端轮询 /documents/{id}/enrich
     }
 
 

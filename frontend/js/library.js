@@ -135,7 +135,10 @@ function renderCard(doc) {
     });
 
     const statusLabel = { active: "", pending: "⏳ 待分类", skipped: "🚫 已跳过" }[doc.status] || "";
+    const enrichLabel = { pending: "🔄 分析中…", running: "🔄 分析中…",
+                          error: "⚠️ 分析失败" }[doc.enrich] || "";
     [
+        enrichLabel,
         statusLabel,
         doc.domain || "",
         doc.difficulty || "",
@@ -152,8 +155,8 @@ function renderCard(doc) {
 
     card.appendChild(meta);
 
-    // 待分类内容：给「收录 / 跳过」按钮
-    if (doc.status === "pending") {
+    // 待分类内容：给「收录 / 跳过」按钮（分析中先不给，等结果出来）
+    if (doc.status === "pending" && doc.enrich !== "pending" && doc.enrich !== "running") {
         const bar = document.createElement("div");
         bar.className = "feedback-bar";
         const accept = document.createElement("button");
@@ -497,22 +500,13 @@ async function uploadFile(file) {
         } else if (data.skipped) {
             actionMsg.textContent = "🚫 " + data.message;
         } else {
-            const verdictLabel = data.verdict === "match" ? "✅ 匹配主线" : "⏳ 待分类";
+            // 笔记 + 主线判定在后台生成 → 轮询直到完成
             actionMsg.textContent =
-                "已上传：" + data.filename + " → " + data.total_chunks + " 个片段 · " + verdictLabel;
-            if (data.verdict === "pending" && data.reason) {
-                // 主动提问：待分类内容问一句
-                if (confirm("这份内容判定为「待分类」：\n" + data.reason +
-                            "\n\n入库到待分类？点「确定」保留，点「取消」跳过。")) {
-                    // 保留（默认已入库为 pending）
-                } else {
-                    await fetch(API + "/documents/" + data.document_id + "/status", {
-                        method: "PATCH",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ status: "skipped" }),
-                    });
-                }
-            }
+                "已上传：" + data.filename + " → " + data.total_chunks + " 个片段 · 分析中…";
+            load();
+            loadStats();
+            pollEnrich(data.document_id, data.filename);
+            return;
         }
         actionMsg.className = "msg";
         load();
@@ -521,6 +515,43 @@ async function uploadFile(file) {
         actionMsg.textContent = "上传失败：" + error.message;
         actionMsg.className = "msg";
     }
+}
+
+
+// 轮询后台分析（笔记 + 主线判定），完成后刷新列表并给出结论
+async function pollEnrich(documentId, label) {
+    const deadline = Date.now() + 120000;
+    while (Date.now() < deadline) {
+        await new Promise(r => setTimeout(r, 3000));
+        let s = {};
+        try {
+            s = await (await fetch(API + "/documents/" + documentId + "/enrich")).json();
+        } catch (e) { continue; }
+        if (s.state === "done") {
+            // 重新拉文档列表，拿最新 status/recommend/note
+            let doc = null;
+            try {
+                const list = await (await fetch(API + "/documents")).json();
+                doc = (list.documents || []).find(d => d.id === documentId) || null;
+            } catch (e) {}
+            if (doc) {
+                const verdictLabel = doc.status === "active" ? "✅ 匹配主线"
+                    : (doc.status === "skipped" ? "🚫 已跳过" : "⏳ 待分类");
+                actionMsg.textContent = "已上传：" + (label || doc.title) +
+                    " → " + doc.chunk_count + " 个片段 · " + verdictLabel;
+                if (doc.recommend) actionMsg.textContent += " · " + doc.recommend;
+            }
+            load();
+            loadStats();
+            return;
+        }
+        if (s.state === "error") {
+            actionMsg.textContent = "分析失败：" + (s.error || "未知错误") + "（已入库，可稍后重试）";
+            load();
+            return;
+        }
+    }
+    actionMsg.textContent = "分析还在进行中（已入库可正常检索），稍后刷新列表看结果";
 }
 
 
@@ -550,10 +581,11 @@ async function addVideo() {
         const data = await response.json();
         if (!response.ok) throw new Error(data.detail || "HTTP " + response.status);
 
-        actionMsg.textContent = "已添加视频：" + data.title + "（" + data.total_chunks + " 个片段）";
+        actionMsg.textContent = "已添加视频：" + data.title + "（" + data.total_chunks + " 个片段）· 分析中…";
         input.value = "";
         load();
         loadStats();
+        pollEnrich(data.document_id, data.title);
     } catch (error) {
         actionMsg.textContent = "添加失败：" + error.message;
     } finally {

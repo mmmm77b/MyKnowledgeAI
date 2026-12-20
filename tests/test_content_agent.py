@@ -86,3 +86,100 @@ def test_document_status_patch(client):
     docs = client.get("/documents").json()["documents"]
     mine = [d for d in docs if d["id"] == doc_id][0]
     assert mine["status"] == "skipped"
+
+
+# ---- 异步分析管线（ingest_pipeline）----
+
+def test_upload_returns_pending_and_background_analyze_fills_note(client):
+    """上传立即返回 enrich=pending；后台分析完成后补上笔记 + 判定。"""
+    import io
+    from backend import ingest_pipeline
+    r = client.post("/documents/upload",
+                    files={"file": ("async.txt", io.BytesIO(b"RAG knowledge base " * 30), "text/plain")})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["enrich"] == "pending"
+    doc_id = body["document_id"]
+
+    # 模拟后台线程：直接同步跑一次分析
+    ingest_pipeline.analyze_document(doc_id, "async", "RAG knowledge base " * 30, 0)
+
+    s = client.get(f"/documents/{doc_id}/enrich").json()
+    assert s["state"] == "done"
+    doc = client.get(f"/documents/{doc_id}").json()
+    assert doc["enrich"] == "done"
+    assert doc["note"] is not None          # 笔记已生成
+    assert doc["status"] in ("active", "pending", "skipped")
+
+
+def test_enrich_status_unknown_document(client):
+    assert client.get("/documents/999999/enrich").status_code == 404
+
+
+def test_manual_status_patch_not_overwritten_by_background(client):
+    """用户手动改状态后，后台分析不再覆盖（竞态保护）。"""
+    import io
+    from backend import ingest_pipeline
+    r = client.post("/documents/upload",
+                    files={"file": ("race.txt", io.BytesIO(b"RAG race " * 30), "text/plain")})
+    doc_id = r.json()["document_id"]
+    # 用户抢先决定「跳过」
+    assert client.patch(f"/documents/{doc_id}/status",
+                        json={"status": "skipped"}).status_code == 200
+    # 后台分析此时才跑 → 不应覆盖
+    ingest_pipeline.analyze_document(doc_id, "race", "RAG race " * 30, 0)
+    doc = client.get(f"/documents/{doc_id}").json()
+    assert doc["status"] == "skipped"
+
+
+def test_hotspot_ingest_uses_async_pipeline(test_db, monkeypatch):
+    """热点收录也走同一套异步管线（不直接同步 build_note）。"""
+    from backend import hotspot
+    import sqlite3
+
+    # 造一条热点 item
+    conn = sqlite3.connect(str(test_db.DB_PATH))
+    conn.row_factory = sqlite3.Row
+    conn.execute(
+        "INSERT INTO items (source_id, external_id, title, url, url_hash, summary, published_at, title_simhash) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        ("test", "ext-1", "RAG 热点文章", "http://example.com/a", "hash-1", "RAG 检索增强",
+         "2026-12-20T00:00:00", 1),
+    )
+    conn.commit()
+    item_id = conn.execute("SELECT id FROM items ORDER BY id DESC LIMIT 1").fetchone()[0]
+    conn.close()
+
+    monkeypatch.setattr(hotspot, "save_document_chunks",
+                        lambda doc_id, text: 1, raising=False)
+    # hotspot.ingest_item 内部 import chunk_service.save_document_chunks → mock 那个模块
+    from backend import chunk_service
+    monkeypatch.setattr(chunk_service, "save_document_chunks", lambda doc_id, text: 1)
+
+    started = {}
+    from backend import ingest_pipeline
+    monkeypatch.setattr(ingest_pipeline, "start_analyze",
+                        lambda doc_id, title, text, uid: started.update(
+                            {"doc_id": doc_id, "title": title}))
+
+    out = hotspot.ingest_item(item_id, manual_text="RAG 正文内容 " * 30, user_id=0)
+    assert out["document_id"]
+    assert out["note"] is None            # 笔记不在同步路径生成
+    assert started["doc_id"] == out["document_id"]   # 后台管线被触发
+
+
+def test_video_ingest_uses_async_pipeline(client, monkeypatch):
+    """视频收录也走同一套异步管线（不阻塞返回）。"""
+    from backend import video_source, ingest_pipeline, main as main_mod
+    monkeypatch.setattr(video_source, "fetch_subtitles",
+                        lambda url: {"title": "RAG 视频", "text": "RAG 视频字幕内容 " * 30,
+                                     "language": "zh"})
+    monkeypatch.setattr(main_mod, "save_document_chunks", lambda doc_id, text: 1)
+    started = {}
+    monkeypatch.setattr(ingest_pipeline, "start_analyze",
+                        lambda doc_id, title, text, uid: started.update({"doc_id": doc_id}))
+    r = client.post("/videos/ingest", json={"url": "https://example.com/v"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["note"] is False           # 笔记后台生成
+    assert started["doc_id"] == body["document_id"]
