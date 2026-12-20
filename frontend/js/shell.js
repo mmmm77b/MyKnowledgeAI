@@ -147,8 +147,16 @@
             out.href = "#";
             out.textContent = "退出";
             out.style.color = "#1f2328";
-            out.addEventListener("click", function (e) {
+            out.addEventListener("click", async function (e) {
                 e.preventDefault();
+                // 先通知后端吊销 token（失败也继续本地退出，不能让用户卡住）
+                try {
+                    await window.fetch(window.MKAI_API_BASE + "/auth/logout", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: "{}",
+                    });
+                } catch (err) { /* 离线/后端挂了也要能退出 */ }
                 window.MKAI.clearToken();
                 try { localStorage.removeItem("mkai_username"); } catch (err) {}
                 window.location.href = "login.html";

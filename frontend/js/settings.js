@@ -233,6 +233,115 @@ async function renderSettings(s) {
         }, null, 2);
     mcpCard.appendChild(code);
     sys.appendChild(mcpCard);
+
+    // MCP Client 管理（外部 MCP server → Agent 的工具）
+    const clientCard = card("🧩 MCP Client（让 Agent 用外部工具）",
+        "配置外部 MCP server（如 filesystem / fetch），Agent 就能调用它们的工具");
+    const clientList = document.createElement("div");
+    clientList.className = "mcp-client-list";
+    const clientMsg = document.createElement("div");
+    clientMsg.className = "msg";
+
+    function renderServers(servers) {
+        clientList.innerHTML = "";
+        if (!servers.length) {
+            const empty = document.createElement("div");
+            empty.className = "msg";
+            empty.textContent = "还没有配置外部 MCP server。下面填一个试试。";
+            clientList.appendChild(empty);
+            return;
+        }
+        servers.forEach(function (s) {
+            const rowEl = document.createElement("div");
+            rowEl.style.cssText = "display:flex;align-items:center;gap:8px;padding:6px 0;" +
+                "border-bottom:1px solid #eef1f4;font-size:13px;";
+            const nameEl = document.createElement("strong");
+            nameEl.textContent = s.name || "(未命名)";
+            const cmdEl = document.createElement("span");
+            cmdEl.style.cssText = "color:#656d76;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+            cmdEl.textContent = s.command + " " + (s.args || []).join(" ");
+            const toggle = document.createElement("button");
+            toggle.className = "btn";
+            toggle.textContent = s.enabled === false ? "▶ 启用" : "⏸ 停用";
+            toggle.style.cssText = "font-size:12px;padding:3px 8px;border-radius:6px;border:1px solid #d0d7de;background:#fff;cursor:pointer;";
+            toggle.addEventListener("click", async function () {
+                await fetch(API + "/mcp/servers/" + encodeURIComponent(s.name), {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(Object.assign({}, s, { enabled: s.enabled === false })),
+                });
+                loadServers();
+            });
+            const del = document.createElement("button");
+            del.className = "btn";
+            del.textContent = "🗑";
+            del.title = "删除";
+            del.style.cssText = toggle.style.cssText;
+            del.addEventListener("click", async function () {
+                if (!confirm("删除 MCP server「" + s.name + "」？")) return;
+                await fetch(API + "/mcp/servers/" + encodeURIComponent(s.name), { method: "DELETE" });
+                loadServers();
+            });
+            rowEl.appendChild(nameEl);
+            rowEl.appendChild(cmdEl);
+            rowEl.appendChild(toggle);
+            rowEl.appendChild(del);
+            clientList.appendChild(rowEl);
+        });
+    }
+
+    async function loadServers() {
+        try {
+            const d = await (await fetch(API + "/mcp/servers")).json();
+            renderServers(d.servers || []);
+        } catch (e) { clientMsg.textContent = "加载失败：" + e.message; }
+    }
+
+    const addRow = document.createElement("div");
+    addRow.style.cssText = "display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;";
+    const nameIn = document.createElement("input");
+    nameIn.placeholder = "name（如 filesystem）";
+    nameIn.style.cssText = "flex:1;min-width:120px;font-size:12px;padding:5px 8px;border:1px solid #d0d7de;border-radius:6px;";
+    const cmdIn = document.createElement("input");
+    cmdIn.placeholder = "command（如 npx）";
+    cmdIn.style.cssText = nameIn.style.cssText;
+    const argsIn = document.createElement("input");
+    argsIn.placeholder = "args（空格分隔，如 -y @modelcontextprotocol/server-filesystem .）";
+    argsIn.style.cssText = "flex:2;min-width:200px;font-size:12px;padding:5px 8px;border:1px solid #d0d7de;border-radius:6px;";
+    const addBtn = document.createElement("button");
+    addBtn.className = "btn";
+    addBtn.textContent = "添加";
+    addBtn.style.cssText = "font-size:12px;padding:5px 12px;border-radius:6px;border:1px solid #1f2328;background:#1f2328;color:#fff;cursor:pointer;";
+    addRow.appendChild(nameIn);
+    addRow.appendChild(cmdIn);
+    addRow.appendChild(argsIn);
+    addRow.appendChild(addBtn);
+    clientCard.appendChild(clientList);
+    clientCard.appendChild(addRow);
+    clientCard.appendChild(clientMsg);
+    sys.appendChild(clientCard);
+    addBtn.addEventListener("click", async function () {
+        clientMsg.textContent = "";
+        try {
+            const resp = await fetch(API + "/mcp/servers", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    name: nameIn.value.trim(),
+                    command: cmdIn.value.trim(),
+                    args: argsIn.value.trim() ? argsIn.value.trim().split(/\s+/) : [],
+                    enabled: true,
+                }),
+            });
+            const data = await resp.json();
+            if (!resp.ok) throw new Error(data.detail || "HTTP " + resp.status);
+            nameIn.value = ""; cmdIn.value = ""; argsIn.value = "";
+            clientMsg.textContent = "✅ 已添加，Agent 下次运行会用它";
+            renderServers(data.servers || []);
+        } catch (e) { clientMsg.textContent = "添加失败：" + e.message; }
+    });
+    loadServers();
+
     const sSave = document.createElement("button");
     sSave.className = "btn";
     sSave.textContent = "保存系统设置";

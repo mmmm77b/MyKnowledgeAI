@@ -133,6 +133,12 @@ otifications 表（migration v5）+ GET /notifications + POST /notifications/{id
 - 同步：`chunk_service.save_document_chunks` 写入/删除时同步 FTS；`delete_document` 同步删 FTS；FTS 行数对不上时自动重建（直插 chunks 也能自愈）
 - 测试 318 → 320（FTS 检索 + 同步各 1 个）；真机 /search 正常，FTS 100 行 = chunks 100 行
 
+### 完善现有功能：MCP Client 管理 UI + 退出登录真正吊销
+
+- **MCP Client 管理**（设置页系统 tab）：新增 `POST/PUT/DELETE /mcp/servers` CRUD 接口；前端卡片列出已配置 server、添加（name/command/args）、启停、删除；CRUD 后清 agent MCP 缓存（`_mcp_loaded=False`）让 Agent 下次运行重新拉工具表
+- **退出登录真正吊销**：shell.js 的「退出」先 `POST /auth/logout` 再清本地 token（后端失败也照常退出）
+- 测试 320 → 322（MCP CRUD 2 个）；前端 v30
+
 ## [0.1.0] - 2026-12-18
 
 首个正式版本：**本地优先的 AI 技术热点采集 + 个人知识库**（FastAPI + SQLite / Ollama）。

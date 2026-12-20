@@ -5,6 +5,14 @@ import json
 import pytest
 
 from backend import mcp_client
+from fastapi.testclient import TestClient
+from backend.main import app
+
+
+@pytest.fixture
+def client(test_db):
+    with TestClient(app) as c:
+        yield c
 
 
 def test_default_config_empty_when_no_file(monkeypatch, tmp_path):
@@ -104,3 +112,31 @@ def test_list_all_tools_no_allowlist_exposes_all(monkeypatch):
         {"name": "b", "description": "", "input_schema": {}},
     ])
     assert len(mcp_client.list_all_tools()) == 2
+
+
+def test_mcp_server_crud_endpoints(client, monkeypatch, tmp_path):
+    """MCP client 配置 CRUD：新增 / 更新 / 删除。"""
+    from backend import mcp_client
+    monkeypatch.setattr(mcp_client, "CONFIG_PATH", tmp_path / "mcp_servers.json")
+    r = client.post("/mcp/servers", json={"name": "fs", "command": "npx",
+                                          "args": ["-y", "server-filesystem", "."]})
+    assert r.status_code == 200
+    assert any(s["name"] == "fs" for s in r.json()["servers"])
+    # 重复 → 409
+    assert client.post("/mcp/servers", json={"name": "fs", "command": "npx"}).status_code == 409
+    # 更新（停用）
+    r = client.put("/mcp/servers/fs", json={"name": "fs", "command": "npx",
+                                            "args": [], "enabled": False})
+    assert r.status_code == 200
+    servers = client.get("/mcp/servers").json()["servers"]
+    assert servers[0]["enabled"] is False
+    # 删除
+    assert client.delete("/mcp/servers/fs").status_code == 200
+    assert client.get("/mcp/servers").json()["servers"] == []
+
+
+def test_mcp_server_validation(client, monkeypatch, tmp_path):
+    from backend import mcp_client
+    monkeypatch.setattr(mcp_client, "CONFIG_PATH", tmp_path / "mcp_servers.json")
+    assert client.post("/mcp/servers", json={"name": "", "command": "npx"}).status_code == 400
+    assert client.post("/mcp/servers", json={"name": "x", "command": ""}).status_code == 400

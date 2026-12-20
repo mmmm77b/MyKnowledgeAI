@@ -1395,6 +1395,77 @@ def mcp_refresh():
     return {"tools": n, "names": list(agent.MCP_TOOLS)}
 
 
+def _invalidate_mcp_cache():
+    """MCP server 配置变了 → 让 Agent 下次运行重新拉工具表。"""
+    from backend import agent
+    agent._mcp_loaded = False
+
+
+class McpServerIn(BaseModel):
+    name: str = ""
+    command: str = ""
+    args: list[str] = []
+    cwd: str = ""
+    enabled: bool = True
+
+
+def _mcp_normalize(payload):
+    """把请求体整理成 mcp_client 认的 server 配置 dict。"""
+    name = (payload.name or "").strip()
+    command = (payload.command or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="name 不能为空")
+    if not command:
+        raise HTTPException(status_code=400, detail="command 不能为空")
+    return {"name": name, "command": command,
+            "args": [str(a) for a in (payload.args or [])],
+            "cwd": (payload.cwd or "").strip(),
+            "enabled": bool(payload.enabled)}
+
+
+@app.post("/mcp/servers")
+def mcp_add_server(payload: McpServerIn):
+    """新增一个外部 MCP server（写 data/mcp_servers.json）。"""
+    from backend import mcp_client
+    servers = mcp_client.load_config()
+    server = _mcp_normalize(payload)
+    if any(s.get("name") == server["name"] for s in servers):
+        raise HTTPException(status_code=409, detail=f"MCP server 已存在：{server['name']}")
+    servers.append(server)
+    mcp_client.save_config(servers)
+    _invalidate_mcp_cache()
+    return {"ok": True, "servers": servers}
+
+
+@app.put("/mcp/servers/{name}")
+def mcp_update_server(name: str, payload: McpServerIn):
+    """更新一个 MCP server（启停 / 命令 / 参数）。"""
+    from backend import mcp_client
+    servers = mcp_client.load_config()
+    for i, s in enumerate(servers):
+        if s.get("name") == name:
+            updated = _mcp_normalize(payload)
+            updated["name"] = name
+            servers[i] = updated
+            mcp_client.save_config(servers)
+            _invalidate_mcp_cache()
+            return {"ok": True, "servers": servers}
+    raise HTTPException(status_code=404, detail=f"MCP server 不存在：{name}")
+
+
+@app.delete("/mcp/servers/{name}")
+def mcp_delete_server(name: str):
+    """删除一个 MCP server。"""
+    from backend import mcp_client
+    servers = mcp_client.load_config()
+    remain = [s for s in servers if s.get("name") != name]
+    if len(remain) == len(servers):
+        raise HTTPException(status_code=404, detail=f"MCP server 不存在：{name}")
+    mcp_client.save_config(remain)
+    _invalidate_mcp_cache()
+    return {"ok": True, "servers": remain}
+
+
 # ==================== 数据导出 / 备份 ====================
 
 @app.get("/export")
