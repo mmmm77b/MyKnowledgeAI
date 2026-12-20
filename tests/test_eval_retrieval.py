@@ -58,4 +58,8 @@ def test_eval_set_file_is_valid(ev):
     assert len(data["items"]) >= 5
     for it in data["items"]:
         assert it.get("question")
-        assert it.get("expect_keywords")
+        # 正例要有 expect_keywords；负例（negative=true）要有 forbidden_keywords
+        if it.get("negative"):
+            assert it.get("forbidden_keywords")
+        else:
+            assert it.get("expect_keywords")

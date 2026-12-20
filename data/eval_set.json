@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "description": "检索评估集：每条给一个提问 + 期望命中的关键词（在检索到的 chunk 文本里出现即算命中）。跑 scripts/eval_retrieval.py 计 hit@k / MRR。",
   "items": [
     {
@@ -187,6 +187,313 @@
       "question": "AI 生成 3D 模型时面数一般怎么控制？",
       "expect_keywords": [
         "面数"
+      ]
+    },
+    {
+      "question": "RAG 是什么，核心流程分几步？",
+      "expect_keywords": [
+        "RAG",
+        "分块"
+      ]
+    },
+    {
+      "question": "RAG 分块一般多大、重叠多少？",
+      "expect_keywords": [
+        "300",
+        "50"
+      ]
+    },
+    {
+      "question": "向量数据库的核心操作叫什么？",
+      "expect_keywords": [
+        "近似最近邻",
+        "ANN"
+      ]
+    },
+    {
+      "question": "sqlite-vec 和 pgvector 分别用在什么数据库上？",
+      "expect_keywords": [
+        "SQLite",
+        "PostgreSQL"
+      ]
+    },
+    {
+      "question": "pgvector 默认推荐哪种索引？",
+      "expect_keywords": [
+        "HNSW"
+      ]
+    },
+    {
+      "question": "本项目默认的 embedding 模型是什么，多少维？",
+      "expect_keywords": [
+        "bge-m3",
+        "1024"
+      ]
+    },
+    {
+      "question": "换 embedding 模型要注意什么？",
+      "expect_keywords": [
+        "维度"
+      ]
+    },
+    {
+      "question": "LangGraph 的状态图英文叫什么？",
+      "expect_keywords": [
+        "StateGraph"
+      ]
+    },
+    {
+      "question": "ReAct 的三个字段是什么？",
+      "expect_keywords": [
+        "Thought",
+        "Action"
+      ]
+    },
+    {
+      "question": "LangGraph 里怎么防死循环？",
+      "expect_keywords": [
+        "max_steps",
+        "recursion_limit"
+      ]
+    },
+    {
+      "question": "少样本提示词叫什么？",
+      "expect_keywords": [
+        "Few-shot"
+      ]
+    },
+    {
+      "question": "思维链的英文是什么？",
+      "expect_keywords": [
+        "Chain-of-Thought"
+      ]
+    },
+    {
+      "question": "提示词注入的英文怎么说？",
+      "expect_keywords": [
+        "prompt injection"
+      ]
+    },
+    {
+      "question": "SQLite 的全文检索扩展叫什么？",
+      "expect_keywords": [
+        "FTS5"
+      ]
+    },
+    {
+      "question": "SQLite 的写前日志模式缩写是什么？",
+      "expect_keywords": [
+        "WAL"
+      ]
+    },
+    {
+      "question": "FastAPI 用什么模型类做请求校验？",
+      "expect_keywords": [
+        "Pydantic"
+      ]
+    },
+    {
+      "question": "SSE 的中文名是什么？",
+      "expect_keywords": [
+        "Server-Sent Events"
+      ]
+    },
+    {
+      "question": "混合检索的融合方法叫什么？",
+      "expect_keywords": [
+        "RRF"
+      ]
+    },
+    {
+      "question": "重排序更稳的专用模型叫什么？",
+      "expect_keywords": [
+        "reranker",
+        "cross-encoder"
+      ]
+    },
+    {
+      "question": "多轮对话历史太长怎么处理？",
+      "expect_keywords": [
+        "截断"
+      ]
+    },
+    {
+      "question": "扫描版 PDF 用什么兜底？",
+      "expect_keywords": [
+        "OCR",
+        "tesseract"
+      ]
+    },
+    {
+      "question": "PDF 表格用什么库抽？",
+      "expect_keywords": [
+        "pdfplumber"
+      ]
+    },
+    {
+      "question": "限流超了返回什么状态码？",
+      "expect_keywords": [
+        "429"
+      ]
+    },
+    {
+      "question": "Redis 限流用什么数据结构？",
+      "expect_keywords": [
+        "sorted set"
+      ]
+    },
+    {
+      "question": "MCP 的英文全称是什么？",
+      "expect_keywords": [
+        "Model Context Protocol"
+      ]
+    },
+    {
+      "question": "MCP 工具白名单字段叫什么？",
+      "expect_keywords": [
+        "allowed_tools"
+      ]
+    },
+    {
+      "question": "function calling 相比文本解析好在哪？",
+      "expect_keywords": [
+        "稳定",
+        "JSON Schema"
+      ]
+    },
+    {
+      "question": "MRR 的中文是什么？",
+      "expect_keywords": [
+        "平均倒数排名"
+      ]
+    },
+    {
+      "question": "OpenAI 兼容接口的核心路径是什么？",
+      "expect_keywords": [
+        "chat/completions"
+      ]
+    },
+    {
+      "question": "多用户隔离靠哪个字段？",
+      "expect_keywords": [
+        "user_id"
+      ]
+    },
+    {
+      "question": "密码哈希用的什么算法？",
+      "expect_keywords": [
+        "pbkdf2"
+      ]
+    },
+    {
+      "question": "定时研究跑完发通知的表叫什么？",
+      "expect_keywords": [
+        "notifications"
+      ]
+    },
+    {
+      "question": "前端读 SSE 流用什么 API？",
+      "expect_keywords": [
+        "ReadableStream"
+      ]
+    },
+    {
+      "question": "中断前端请求用什么对象？",
+      "expect_keywords": [
+        "AbortController"
+      ]
+    },
+    {
+      "question": "compose 里 postgres 用的什么镜像？",
+      "expect_keywords": [
+        "pgvector/pgvector"
+      ]
+    },
+    {
+      "question": "SSRF 防护要拒绝什么地址？",
+      "expect_keywords": [
+        "169.254.169.254",
+        "内网"
+      ]
+    },
+    {
+      "question": "量子计算机的容错编码怎么做？",
+      "negative": true,
+      "forbidden_keywords": [
+        "量子",
+        "qubit"
+      ]
+    },
+    {
+      "question": "红烧肉怎么做才软糯？",
+      "negative": true,
+      "forbidden_keywords": [
+        "红烧肉",
+        "炖"
+      ]
+    },
+    {
+      "question": "2026 年世界杯冠军是哪个队？",
+      "negative": true,
+      "forbidden_keywords": [
+        "世界杯",
+        "足球"
+      ]
+    },
+    {
+      "question": "比特币挖矿的原理是什么？",
+      "negative": true,
+      "forbidden_keywords": [
+        "比特币",
+        "挖矿"
+      ]
+    },
+    {
+      "question": "钢琴怎么调音？",
+      "negative": true,
+      "forbidden_keywords": [
+        "钢琴",
+        "调音"
+      ]
+    },
+    {
+      "question": "阳台种番茄要多久浇水？",
+      "negative": true,
+      "forbidden_keywords": [
+        "番茄",
+        "浇水"
+      ]
+    },
+    {
+      "question": "股票 K 线图怎么看？",
+      "negative": true,
+      "forbidden_keywords": [
+        "K线",
+        "股票"
+      ]
+    },
+    {
+      "question": "零基础怎么学法语？",
+      "negative": true,
+      "forbidden_keywords": [
+        "法语",
+        "发音"
+      ]
+    },
+    {
+      "question": "戚风蛋糕怎么烤不塌？",
+      "negative": true,
+      "forbidden_keywords": [
+        "蛋糕",
+        "烘焙"
+      ]
+    },
+    {
+      "question": "汽车发动机机油多久换一次？",
+      "negative": true,
+      "forbidden_keywords": [
+        "发动机",
+        "机油"
       ]
     }
   ]

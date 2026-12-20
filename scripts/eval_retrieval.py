@@ -39,47 +39,71 @@ def hit_rank(results, keywords):
 
 
 def evaluate(items, top_k=3, use_rerank=True):
+    """跑一遍题。普通题记 hit；negative 题记「泄漏」（不该命中却命中了）。"""
     from backend.hybrid_search import hybrid_search
 
     details = []
     for it in items:
         question = it["question"]
-        keywords = it.get("expect_keywords") or []
+        negative = bool(it.get("negative"))
+        keywords = it.get("forbidden_keywords") if negative else (it.get("expect_keywords") or [])
         try:
             results = hybrid_search(question, top_k=top_k, use_rerank=use_rerank)
         except Exception as exc:
             details.append({
                 "question": question,
+                "negative": negative,
                 "hit": None,
                 "rank": None,
                 "error": f"{type(exc).__name__}: {exc}",
             })
             continue
         rank = hit_rank(results, keywords)
-        details.append({
-            "question": question,
-            "hit": rank is not None,
-            "rank": rank,
-            "top1": (results[0].get("content") or "")[:60] if results else "",
-        })
+        if negative:
+            details.append({
+                "question": question,
+                "negative": True,
+                "leaked": rank is not None,
+                "leak_rank": rank,
+                "top1": (results[0].get("content") or "")[:60] if results else "",
+            })
+        else:
+            details.append({
+                "question": question,
+                "negative": False,
+                "hit": rank is not None,
+                "rank": rank,
+                "top1": (results[0].get("content") or "")[:60] if results else "",
+            })
     return details
 
 
 def summarize(details, k):
-    n = len(details)
+    """分正例/负例统计。负例正确 = 没泄漏。"""
+    positives = [d for d in details if not d.get("negative")]
+    negatives = [d for d in details if d.get("negative")]
+
+    n = len(positives)
     if not n:
-        return {"n": 0}
-    hits = [d for d in details if d.get("hit")]
+        return {"n": 0, "negative_total": len(negatives)}
+
+    hits = [d for d in positives if d.get("hit")]
     hit_at_k = len(hits) / n
-    hit_at_1 = sum(1 for d in details if d.get("rank") == 1) / n
+    hit_at_1 = sum(1 for d in positives if d.get("rank") == 1) / n
     mrr = sum(1 / d["rank"] for d in hits if d.get("rank")) / n
-    return {
+
+    leaked = [d for d in negatives if d.get("leaked")]
+    out = {
         "n": n,
         "k": k,
         "hit_at_k": round(hit_at_k, 4),
         "hit_at_1": round(hit_at_1, 4),
         "mrr": round(mrr, 4),
+        "negative_total": len(negatives),
+        "negative_leaked": len(leaked),
+        "negative_leak_rate": round(len(leaked) / len(negatives), 4) if negatives else 0.0,
     }
+    return out
 
 
 def main():
@@ -102,12 +126,17 @@ def main():
                          ensure_ascii=False, indent=2))
         return 1 if summary.get("hit_at_k", 0) < 1.0 else 0
 
-    print(f"评估集：{len(items)} 题 · top_k={args.k} · "
+    print(f"评估集：{len(items)} 题（正例 {summary.get('n', 0)} / "
+          f"负例 {summary.get('negative_total', 0)}）· top_k={args.k} · "
           f"rerank={'on' if use_rerank else 'off'}")
     print("=" * 56)
     for i, d in enumerate(details, 1):
-        mark = "✓" if d.get("hit") else "✗"
-        rank = f"rank={d['rank']}" if d.get("rank") else "-"
+        if d.get("negative"):
+            mark = "✓ 未泄漏" if not d.get("leaked") else "✗ 泄漏"
+            rank = f"rank={d['leak_rank']}" if d.get("leak_rank") else "-"
+        else:
+            mark = "✓" if d.get("hit") else "✗"
+            rank = f"rank={d['rank']}" if d.get("rank") else "-"
         print(f"{i:2}. {mark} [{rank}] {d['question']}")
         if d.get("error"):
             print("      error:", d["error"])
@@ -115,6 +144,9 @@ def main():
     print(f"hit@{args.k} = {summary.get('hit_at_k', 0):.1%}   "
           f"hit@1 = {summary.get('hit_at_1', 0):.1%}   "
           f"MRR = {summary.get('mrr', 0):.3f}")
+    if summary.get("negative_total"):
+        print(f"负例泄漏率 = {summary.get('negative_leak_rate', 0):.1%} "
+              f"（{summary.get('negative_leaked', 0)}/{summary.get('negative_total', 0)}）")
     return 0
 
 

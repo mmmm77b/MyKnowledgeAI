@@ -64,6 +64,12 @@ otifications 表（migration v5）+ GET /notifications + POST /notifications/{id
 - **MCP 工具白名单**（风险点：MCP 安全）：`mcp_servers.json` 的 server 可配 `allowed_tools`，只放行这些工具
 - 测试 267 → 280（metadata 6 · prompt injection 4 · rerank cache 1 · mcp allowlist 2）
 
+### 评估集扩题 + 语料扩充
+
+- 语料：`scripts/add_eval_corpus.py`（幂等）新增 20 篇多主题文档（RAG/向量库/LangGraph/Prompt/SQLite/FastAPI/MCP/安全…），知识库 11 → 31 篇
+- 题库：`data/eval_set.json` 30 → 76 题（66 正例 + 10 负例）；`eval_retrieval.py` 支持 `negative` 题（`forbidden_keywords`，统计泄漏率）
+- 新基线（hit@3 / hit@1 / MRR / 负例泄漏率）：100% / 98.5% / 0.992 / 10%（1 题泄漏）
+
 ## [0.1.0] - 2026-12-18
 
 首个正式版本：**本地优先的 AI 技术热点采集 + 个人知识库**（FastAPI + SQLite / Ollama）。
