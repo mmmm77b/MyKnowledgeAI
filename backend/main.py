@@ -259,6 +259,30 @@ def auth_status():
             "user_count": _auth.count_users()}
 
 
+class ChangePasswordIn(BaseModel):
+    old_password: str = ""
+    new_password: str = ""
+
+
+@app.post("/auth/password")
+def change_password(payload: ChangePasswordIn, request: Request):
+    """当前登录用户改密码（鉴权关闭时不可用）。"""
+    from backend import auth as _auth
+    if not _auth.auth_enabled():
+        raise HTTPException(status_code=400, detail="未开启鉴权（MKAI_AUTH=1 才支持改密码）")
+    user = getattr(request.state, "user", None) or {}
+    uid = user.get("sub")
+    if not uid:
+        raise HTTPException(status_code=401, detail="未登录")
+    if len(payload.new_password) < 4:
+        raise HTTPException(status_code=400, detail="新密码至少 4 位")
+    row = _auth.get_user(uid)
+    if not row or not _auth.verify_password(payload.old_password, row["password_hash"]):
+        raise HTTPException(status_code=400, detail="旧密码不对")
+    _auth.update_password(uid, payload.new_password)
+    return {"ok": True}
+
+
 # 定义上传文件存放目录
 BASE_DIR = Path(__file__).resolve().parent.parent
 UPLOAD_DIR = BASE_DIR / "data" / "uploads"
@@ -380,41 +404,59 @@ def llm_test():
 
 @app.get("/settings")
 def get_settings(request: Request):
-    """设置页的只读快照（壳子）：把散在各处的「当前配置」聚成一个 JSON。
-
-    之后要「能改」再加 PUT /settings（持久化到 data/settings.json 或 DB）。
-    现在这里只读：模型 / 检索 / 系统 / 账户。
-    """
-    import os
-    from backend import llm, ratelimit
+    """设置页数据：模型 / 检索 / 系统 / 账户（检索和系统的可改项来自 app_settings）。"""
+    from backend import llm
     from backend import auth as _auth
+    from backend import app_settings, mcp_client
 
     info = llm.llm_info()
-    # 模型
     model = {
         "provider": info.get("provider"),
         "model": info.get("model"),
         "base_url": info.get("base_url"),
+        "vision": info.get("vision", False),
+        "tools": info.get("tools", False),
     }
-    # 检索
-    retrieval = {
-        "rerank": os.environ.get("MKAI_RERANK", "1") != "0",
-        "semantic_chunk": os.environ.get("MKAI_SEMANTIC_CHUNK") == "1",
-    }
-    # 系统
-    from backend import mcp_client
+    snap = app_settings.snapshot()
+    retrieval = {"rerank": snap["rerank"], "semantic_chunk": snap["semantic_chunk"]}
     system = {
-        "rate_limit": ratelimit._get_limit(),
-        "rate_window": ratelimit._get_window(),
+        "rate_limit": snap["rate_limit"],
+        "rate_window": snap["rate_window"],
         "auth_enabled": _auth.auth_enabled(),
-        "log_level": os.environ.get("MKAI_LOG_LEVEL", "INFO"),
         "mcp_servers": len(mcp_client.enabled_servers()),
     }
-    # 账户（当前登录者）
     user = getattr(request.state, "user", None) or {}
     account = {"id": _uid(request), "username": user.get("username") or ""}
     return {"model": model, "retrieval": retrieval, "system": system,
             "account": account}
+
+
+class SettingsIn(BaseModel):
+    rerank: bool | None = None
+    semantic_chunk: bool | None = None
+    rate_limit: int | None = None
+    rate_window: float | None = None
+
+
+@app.put("/settings")
+def put_settings(payload: SettingsIn):
+    """改检索/系统设置（存 data/app_settings.json，立即生效）。"""
+    from backend import app_settings
+    cfg = app_settings.load()
+    if payload.rerank is not None:
+        cfg["rerank"] = payload.rerank
+    if payload.semantic_chunk is not None:
+        cfg["semantic_chunk"] = payload.semantic_chunk
+    if payload.rate_limit is not None:
+        if payload.rate_limit < 0:
+            raise HTTPException(status_code=400, detail="rate_limit 不能为负（0=关闭限流）")
+        cfg["rate_limit"] = payload.rate_limit
+    if payload.rate_window is not None:
+        if payload.rate_window <= 0:
+            raise HTTPException(status_code=400, detail="rate_window 必须大于 0")
+        cfg["rate_window"] = payload.rate_window
+    app_settings.save(cfg)
+    return app_settings.snapshot()
 
 
 # ==================== 用户主线（内容理解 Agent） ====================

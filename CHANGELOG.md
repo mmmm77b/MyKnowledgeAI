@@ -101,6 +101,14 @@ otifications 表（migration v5）+ GET /notifications + POST /notifications/{id
 - **配置可改**：`data/llm_config.json`（环境变量优先）+ `GET/PUT /llm/config` + `POST /llm/test`（测试连接）；设置页「🔌 外部大模型接口」可填 base_url/key/model 并测试
 - 测试 297 → 304；前端 v24
 
+### 设置页从「壳子」变「可改」
+
+- `backend/app_settings.py`（data/app_settings.json，env 优先）：rerank / semantic_chunk / rate_limit / rate_window
+- `rag_sevice` 的 rerank 开关、`ratelimit` 的限流参数都改成运行时读 app_settings（改完立即生效）
+- `PUT /settings`：设置页检索 tab（rerank / 语义分块开关）+ 系统 tab（限流次数/窗口）可改并保存
+- `POST /auth/password`：登录用户改密码（`auth.update_password` 新增）
+- 测试 304 → 309；前端 v27
+
 ## [0.1.0] - 2026-12-18
 
 首个正式版本：**本地优先的 AI 技术热点采集 + 个人知识库**（FastAPI + SQLite / Ollama）。

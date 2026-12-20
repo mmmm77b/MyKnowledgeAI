@@ -1,4 +1,4 @@
-﻿"""认证（可选开关）+ 用户 + 简易 JWT。
+"""认证（可选开关）+ 用户 + 简易 JWT。
 
 开开关：环境变量 MKAI_AUTH=1（默认 0 = 单机不鉴权）。
 - 账号存 SQLite users 表（password 用 pbkdf2_hmac 哈希，不自引依赖）
@@ -105,9 +105,23 @@ def get_user(user_id: int):
     conn = get_connection()
     try:
         row = conn.execute(
-            "SELECT id, username, is_admin, disabled FROM users WHERE id = ?", (user_id,)
+            "SELECT id, username, password_hash, is_admin, disabled FROM users WHERE id = ?",
+            (user_id,),
         ).fetchone()
         return dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def update_password(user_id: int, new_password: str):
+    """改密码（pbkdf2 哈希）。"""
+    conn = get_connection()
+    try:
+        conn.execute(
+            "UPDATE users SET password_hash = ? WHERE id = ?",
+            (hash_password(new_password), user_id),
+        )
+        conn.commit()
     finally:
         conn.close()
 

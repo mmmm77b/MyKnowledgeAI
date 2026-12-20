@@ -148,22 +148,90 @@ async function renderSettings(s) {
     // 检索
     const r = document.getElementById("tab-retrieval");
     r.innerHTML = "";
-    const rc = card("检索", "");
-    rc.appendChild(row("LLM 重排 (rerank)", retrieval.rerank ? "开" : "关"));
-    rc.appendChild(row("语义分块 (semantic chunk)", retrieval.semantic_chunk ? "开" : "关"));
+    const rc = card("检索", "改完立即生效（存 data/app_settings.json）");
+    function toggleRow(label, checked, onChange) {
+        const box = document.createElement("div");
+        box.className = "settings-row";
+        const lab = document.createElement("span");
+        lab.className = "k";
+        lab.textContent = label;
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = !!checked;
+        cb.addEventListener("change", function () { onChange(cb.checked); });
+        box.appendChild(lab);
+        box.appendChild(cb);
+        return box;
+    }
+    const rerankRow = toggleRow("LLM 重排 (rerank)", retrieval.rerank, function (v) { retrieval.rerank = v; });
+    const semRow = toggleRow("语义分块 (semantic chunk)", retrieval.semantic_chunk, function (v) { retrieval.semantic_chunk = v; });
+    rc.appendChild(rerankRow);
+    rc.appendChild(semRow);
+    const rSave = document.createElement("button");
+    rSave.className = "btn";
+    rSave.textContent = "保存检索设置";
+    rSave.style.cssText = "margin-top:8px;font-size:13px;padding:6px 14px;border-radius:8px;border:1px solid #1f2328;background:#1f2328;color:#fff;cursor:pointer;";
+    const rMsg = document.createElement("div");
+    rMsg.className = "msg";
+    rc.appendChild(rSave);
+    rc.appendChild(rMsg);
     r.appendChild(rc);
-    r.appendChild(placeholder("🔜 以后这里可以：调 top_k、rerank 开关、阈值"));
+    rSave.addEventListener("click", async function () {
+        try {
+            const resp = await fetch(API + "/settings", {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ rerank: retrieval.rerank, semantic_chunk: retrieval.semantic_chunk }),
+            });
+            if (!resp.ok) throw new Error("HTTP " + resp.status);
+            rMsg.textContent = "✅ 已保存";
+        } catch (e) { rMsg.textContent = "保存失败：" + e.message; }
+    });
 
     // 系统
     const sys = document.getElementById("tab-system");
     sys.innerHTML = "";
-    const sc = card("系统", "");
-    sc.appendChild(row("限流（次/分钟）", system.rate_limit));
-    sc.appendChild(row("限流窗口（秒）", system.rate_window));
+    const sc = card("系统", "限流参数改完立即生效");
+    function numRow(label, value) {
+        const box = document.createElement("div");
+        box.className = "settings-row";
+        const lab = document.createElement("span");
+        lab.className = "k";
+        lab.textContent = label;
+        const inp = document.createElement("input");
+        inp.type = "number";
+        inp.value = value;
+        inp.style.cssText = "width:90px;font-size:13px;padding:4px 8px;border:1px solid #d0d7de;border-radius:6px;";
+        box.appendChild(lab);
+        box.appendChild(inp);
+        return { box, inp };
+    }
+    const rl = numRow("限流（次/分钟，0=关）", system.rate_limit);
+    const rw = numRow("限流窗口（秒）", system.rate_window);
+    sc.appendChild(rl.box);
+    sc.appendChild(rw.box);
     sc.appendChild(row("鉴权（MKAI_AUTH）", system.auth_enabled ? "已开启" : "未开启（单机）"));
-    sc.appendChild(row("日志级别", system.log_level));
     sc.appendChild(row("MCP 外部工具 server", system.mcp_servers != null ? system.mcp_servers : 0));
+    const sSave = document.createElement("button");
+    sSave.className = "btn";
+    sSave.textContent = "保存系统设置";
+    sSave.style.cssText = "margin-top:8px;font-size:13px;padding:6px 14px;border-radius:8px;border:1px solid #1f2328;background:#1f2328;color:#fff;cursor:pointer;";
+    const sMsg = document.createElement("div");
+    sMsg.className = "msg";
+    sc.appendChild(sSave);
+    sc.appendChild(sMsg);
     sys.appendChild(sc);
+    sSave.addEventListener("click", async function () {
+        try {
+            const resp = await fetch(API + "/settings", {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ rate_limit: Number(rl.inp.value), rate_window: Number(rw.inp.value) }),
+            });
+            if (!resp.ok) throw new Error("HTTP " + resp.status);
+            sMsg.textContent = "✅ 已保存";
+        } catch (e) { sMsg.textContent = "保存失败：" + e.message; }
+    });
 
     // 账户
     const a = document.getElementById("tab-account");
@@ -212,6 +280,43 @@ async function renderSettings(s) {
             mMsg.textContent = "保存失败：" + e.message;
         }
         saveBtn.disabled = false;
+    });
+
+    // 改密码（鉴权开启时可用）
+    const pc = card("🔒 改密码", "需要先开启鉴权（MKAI_AUTH=1）并登录");
+    const oldP = document.createElement("input");
+    oldP.type = "password";
+    oldP.placeholder = "旧密码";
+    oldP.style.cssText = "width:100%;box-sizing:border-box;font-size:13px;padding:7px 10px;" +
+        "border:1px solid #d0d7de;border-radius:8px;font-family:inherit;margin-bottom:6px;";
+    const newP = document.createElement("input");
+    newP.type = "password";
+    newP.placeholder = "新密码（至少 4 位）";
+    newP.style.cssText = oldP.style.cssText;
+    const pBtn = document.createElement("button");
+    pBtn.className = "btn";
+    pBtn.textContent = "改密码";
+    pBtn.style.cssText = "font-size:13px;padding:6px 14px;border-radius:8px;border:1px solid #1f2328;background:#1f2328;color:#fff;cursor:pointer;margin-top:6px;";
+    const pMsg = document.createElement("div");
+    pMsg.className = "msg";
+    pc.appendChild(oldP);
+    pc.appendChild(newP);
+    pc.appendChild(pBtn);
+    pc.appendChild(pMsg);
+    a.appendChild(pc);
+    pBtn.addEventListener("click", async function () {
+        try {
+            const resp = await fetch(API + "/auth/password", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ old_password: oldP.value, new_password: newP.value }),
+            });
+            const data = await resp.json();
+            if (!resp.ok) throw new Error(data.detail || "HTTP " + resp.status);
+            pMsg.textContent = "✅ 密码已改";
+            oldP.value = "";
+            newP.value = "";
+        } catch (e) { pMsg.textContent = "改密码失败：" + e.message; }
     });
 
     // 关于

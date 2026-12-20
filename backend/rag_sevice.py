@@ -1,4 +1,4 @@
-﻿"""RAG 问答：检索 -> 组装上下文 -> 调模型。
+"""RAG 问答：检索 -> 组装上下文 -> 调模型。
 
 提供两个入口：
 - answer_question()        一次性返回完整回答（老接口用）
@@ -11,10 +11,8 @@
 from backend.hybrid_search import hybrid_search
 from backend.llm import chat_with_llm, chat_with_llm_stream
 from backend import session_store
+from backend.app_settings import use_rerank as _use_rerank
 import os
-
-# 是否开启 LLM 重排（默认开；MKAI_RERANK=0 可关，调试/省时间用）
-USE_RERANK = os.environ.get("MKAI_RERANK", "1") != "0"
 
 
 PROMPT_TEMPLATE = """你是一个个人知识库 AI 助手。
@@ -105,7 +103,7 @@ def answer_question(question: str, top_k: int = 3, think: bool = False,
     """RAG 问答（一次性返回）。history 可选，多轮时传最近几轮。
     filters 可选：{"tag","date_from","date_to","source"} 元数据过滤（见 hybrid_search）。
     """
-    results = hybrid_search(query=question, top_k=top_k, use_rerank=USE_RERANK,
+    results = hybrid_search(query=question, top_k=top_k, use_rerank=_use_rerank(),
                             user_id=user_id, filters=filters)
 
     if not results:
@@ -135,7 +133,7 @@ def answer_question_stream(question: str, top_k: int = 3, think: bool = False,
     {"type": "citations", "citations": [...]} 回答里用到 [n] → 对应的来源
     {"type": "done"}                        结束
     """
-    results = hybrid_search(query=question, top_k=top_k, use_rerank=USE_RERANK,
+    results = hybrid_search(query=question, top_k=top_k, use_rerank=_use_rerank(),
                             user_id=user_id, filters=filters)
 
     # 先把来源推给前端，用户能立刻看到"引用了哪几条"；每项带编号 n 方便 [n] 对得上

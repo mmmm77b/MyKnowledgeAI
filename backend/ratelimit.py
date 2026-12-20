@@ -16,18 +16,14 @@ DEFAULT_WINDOW = 60
 
 
 def _get_limit():
-    """每次读 env（方便测试 / 运行时改）。"""
-    try:
-        return int(os.environ.get("MKAI_RATE_LIMIT", str(DEFAULT_LIMIT)))
-    except ValueError:
-        return DEFAULT_LIMIT
+    """每次读 env / app_settings（方便测试 / 运行时改）。"""
+    from backend.app_settings import rate_limit
+    return rate_limit()
 
 
 def _get_window():
-    try:
-        return float(os.environ.get("MKAI_RATE_WINDOW", str(DEFAULT_WINDOW)))
-    except ValueError:
-        return DEFAULT_WINDOW
+    from backend.app_settings import rate_window
+    return rate_window()
 
 
 _lock = threading.Lock()
