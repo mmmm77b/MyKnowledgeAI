@@ -69,7 +69,13 @@ def save_document_chunks(document_id: int, text: str):
 
         for start in range(0, len(chunks), BATCH_SIZE):
             batch = chunks[start:start + BATCH_SIZE]
-            vectors = get_embeddings(batch)
+            # 离线降级：embedding 模型（Ollama）不可用 → 只存文本 + FTS 关键词索引，
+            # 向量留空。文档仍然能入库、能被关键词检索到，等 Ollama 起来后再补向量。
+            try:
+                vectors = get_embeddings(batch)
+            except Exception as exc:
+                print(f"[chunk_service] 向量化不可用（离线降级，仅存文本）：{exc}")
+                vectors = [None] * len(batch)
 
             for offset, (chunk, vector) in enumerate(zip(batch, vectors)):
                 cursor.execute(
@@ -78,10 +84,13 @@ def save_document_chunks(document_id: int, text: str):
                     (document_id, chunk_index, content, embedding)
                     VALUES (?, ?, ?, ?)
                     """,
-                    (document_id, start + offset, chunk, json.dumps(vector))
+                    (document_id, start + offset, chunk,
+                     json.dumps(vector) if vector is not None else None)
                 )
                 chunk_id = cursor.lastrowid
                 fts_index.index_chunk(conn, chunk_id, chunk)   # FTS5 索引同步写入
+                if vector is None:
+                    continue
                 if use_vec:
                     cursor.execute(
                         "INSERT INTO chunk_vec (chunk_id, embedding) VALUES (?, ?)",

@@ -12,7 +12,10 @@ from backend.hybrid_search import hybrid_search
 from backend.llm import chat_with_llm, chat_with_llm_stream
 from backend import session_store
 from backend.app_settings import use_rerank as _use_rerank
+import logging
 import os
+
+log = logging.getLogger(__name__)
 
 
 PROMPT_TEMPLATE = """你是一个个人知识库 AI 助手。
@@ -40,6 +43,22 @@ PROMPT_TEMPLATE = """你是一个个人知识库 AI 助手。
 """
 
 NO_RESULT_ANSWER = "知识库中暂时没有找到相关内容。"
+
+# 离线降级（Ollama 没起 / 连不上）时的回答模板：直接把检索到的片段列出来
+OFFLINE_ANSWER_TEMPLATE = (
+    "⚠️ 当前无法连接本地大模型（Ollama），已为你降级为「检索结果直出」。\n"
+    "下面是知识库里与你的问题最相关的片段：\n\n{context}\n\n"
+    "（启动 Ollama 后即可恢复 AI 生成回答）"
+)
+
+
+def _offline_answer(results):
+    """离线时的降级回答：把检索结果直接列出来，而不是报错。"""
+    lines = []
+    for i, item in enumerate(results, 1):
+        snippet = (item.get("content") or "").strip().replace("\n", " ")
+        lines.append(f"[{i}] {snippet[:300]}")
+    return OFFLINE_ANSWER_TEMPLATE.format(context="\n\n".join(lines))
 
 import re as _re
 
@@ -114,7 +133,12 @@ def answer_question(question: str, top_k: int = 3, think: bool = False,
             "citations": [],
         }
 
-    answer = chat_with_llm(_build_prompt(question, results, history), think=think)
+    try:
+        answer = chat_with_llm(_build_prompt(question, results, history), think=think)
+    except Exception as exc:
+        # 离线降级：Ollama 没起 → 返回检索结果直出，而不是报错
+        log.warning("大模型不可用（离线降级）：%s", exc)
+        answer = _offline_answer(results)
 
     return {
         "question": question,
@@ -146,9 +170,15 @@ def answer_question_stream(question: str, top_k: int = 3, think: bool = False,
         return
 
     pieces = []
-    for piece in chat_with_llm_stream(_build_prompt(question, results, history), think=think):
-        pieces.append(piece)
-        yield {"type": "token", "text": piece}
+    try:
+        for piece in chat_with_llm_stream(_build_prompt(question, results, history), think=think):
+            pieces.append(piece)
+            yield {"type": "token", "text": piece}
+    except Exception as exc:
+        # 离线降级：模型连不上 → 把检索结果直出（已吐出的片段就不重复了）
+        log.warning("大模型流式不可用（离线降级）：%s", exc)
+        if not pieces:
+            yield {"type": "token", "text": _offline_answer(results)}
 
     citations = parse_citations("".join(pieces), results)
     if citations:

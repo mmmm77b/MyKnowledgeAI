@@ -20,7 +20,8 @@ from pathlib import Path
 from backend.database import get_connection
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-SECRET_FILE = BASE_DIR / "data" / ".auth_secret"
+from backend.database import DATA_DIR
+SECRET_FILE = DATA_DIR / ".auth_secret"
 
 TOKEN_TTL_SECONDS = 7 * 24 * 3600   # token 有效期 7 天
 PBKDF2_ITERATIONS = 120_000

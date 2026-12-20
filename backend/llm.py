@@ -16,7 +16,8 @@ CHAT_MODEL = "qwen3:8b"
 KEEP_ALIVE = "24h"
 
 # 配置文件（设置页改的外部模型配置；环境变量优先于文件）
-CONFIG_PATH = Path(__file__).resolve().parent.parent / "data" / "llm_config.json"
+from backend.database import DATA_DIR
+CONFIG_PATH = DATA_DIR / "llm_config.json"
 
 
 # ---------------------------------------------------------------- 多模型接入

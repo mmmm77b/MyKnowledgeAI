@@ -38,3 +38,9 @@ data/.auth_secret
 data/app_settings.json
 
 data/backups/
+
+# Electron 桌面端
+desktop/node_modules/
+desktop/dist/
+desktop/backend-dist/
+desktop/assets/*.ico.bak

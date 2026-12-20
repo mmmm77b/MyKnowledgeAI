@@ -20,7 +20,8 @@ import os
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-CONFIG_PATH = BASE_DIR / "data" / "mcp_servers.json"
+from backend.database import DATA_DIR
+CONFIG_PATH = DATA_DIR / "mcp_servers.json"
 
 # 一次调用的超时（秒）；stdio 起子进程比较慢，给 30s
 _TIMEOUT = 30

@@ -157,6 +157,17 @@ otifications 表（migration v5）+ GET /notifications + POST /notifications/{id
 - **设置页系统 tab「🗄️ 数据库维护」**：状态行（schema/文档/片段/FTS/WAL/外键/大小）+ 立即备份 + VACUUM + 备份列表逐条恢复；前端 v32
 - 测试 327 → 332（备份/恢复/VACUUM 5 个 + 8 个测试补建文档满足外键约束）
 
+### Electron 桌面端（完整版）
+
+- **desktop/**：Electron 主进程（独立窗口 / 托盘 / 系统通知 / 拖拽上传 / 全局快捷键 / 开机自启 / 单实例 / 端口冲突自动选端口）
+- **后端打包**：`desktop/build_backend.py`（PyInstaller --onedir → `MyKnowledgeAI-backend.exe`，~108MB）+ `desktop/backend_entry.py`
+- **安装包**：electron-builder NSIS → `desktop/dist/MyKnowledgeAI Setup 0.1.0.exe`（~169MB），用户无需装 Python/Node
+- **数据目录**：新增 `MKAI_DATA_DIR`（database.data_dir()）；开发态 = 项目 `data/`，打包后 = 安装目录旁 `data/`（用户选「放项目」）；后端所有配置路径统一走 DATA_DIR
+- **离线可用**：Ollama 不可用时 — 向量检索失败自动降级关键词检索、RAG 问答返回检索结果直出（不报错）、入库跳过 embedding 只存文本+FTS；托盘显示离线模式
+- **CORS**：allow_origin_regex 放行 127.0.0.1/localhost 任意端口（Electron 随机端口）
+- **sources_config**：配置文件缺失时给默认配置（新装/打包后首次运行不再报错）
+- 测试 332 → 339（test_offline_desktop.py 7 个）；修 2 个异步竞态测试（mock start_analyze）
+
 ## [0.1.0] - 2026-12-18
 
 首个正式版本：**本地优先的 AI 技术热点采集 + 个人知识库**（FastAPI + SQLite / Ollama）。

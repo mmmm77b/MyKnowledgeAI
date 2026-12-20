@@ -14,12 +14,15 @@
 """
 
 import json
+import logging
 import math
 import re
 
 from backend import retryeval
 from backend.database import get_connection
 from backend.llm import chat_with_llm
+
+log = logging.getLogger(__name__)
 
 # 中英文分词：英文按词，中文按连续串（再切 2-gram）
 _TOKEN_RE = re.compile(r"[a-zA-Z0-9]+|[\u4e00-\u9fff]+")
@@ -323,7 +326,13 @@ def hybrid_search(query, top_k=3, use_rerank=False, user_id=None, filters=None):
         candidate_k = max(candidate_k, top_k * 5, 20)
 
     keyword_results = keyword_search(query, top_k=candidate_k, user_id=user_id)
-    vector_results = vector_search(query, top_k=candidate_k, user_id=user_id)
+    # 向量检索依赖 Ollama（embedding 模型）。离线/Ollama 没起 → 退化为只用关键词结果，
+    # 不能让「离线可用」在检索这一步就抛异常。
+    try:
+        vector_results = vector_search(query, top_k=candidate_k, user_id=user_id)
+    except Exception as exc:
+        log.warning("向量检索不可用（离线降级为关键词检索）：%s", exc)
+        vector_results = []
 
     if allowed is not None:
         keyword_results = [r for r in keyword_results if r.get("document_id") in allowed]

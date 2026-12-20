@@ -90,10 +90,12 @@ def test_document_status_patch(client):
 
 # ---- 异步分析管线（ingest_pipeline）----
 
-def test_upload_returns_pending_and_background_analyze_fills_note(client):
+def test_upload_returns_pending_and_background_analyze_fills_note(client, monkeypatch):
     """上传立即返回 enrich=pending；后台分析完成后补上笔记 + 判定。"""
     import io
     from backend import ingest_pipeline
+    # 不让上传真的起后台线程（否则和下面的同步调用抢 CAS，测试会随机失败）
+    monkeypatch.setattr(ingest_pipeline, "start_analyze", lambda *a, **k: None)
     r = client.post("/documents/upload",
                     files={"file": ("async.txt", io.BytesIO(b"RAG knowledge base " * 30), "text/plain")})
     assert r.status_code == 200
@@ -116,10 +118,12 @@ def test_enrich_status_unknown_document(client):
     assert client.get("/documents/999999/enrich").status_code == 404
 
 
-def test_manual_status_patch_not_overwritten_by_background(client):
+def test_manual_status_patch_not_overwritten_by_background(client, monkeypatch):
     """用户手动改状态后，后台分析不再覆盖（竞态保护）。"""
     import io
     from backend import ingest_pipeline
+    # 同样不让上传真起线程：这里要测的是「手动改完状态后 analyze_document 不会覆盖」
+    monkeypatch.setattr(ingest_pipeline, "start_analyze", lambda *a, **k: None)
     r = client.post("/documents/upload",
                     files={"file": ("race.txt", io.BytesIO(b"RAG race " * 30), "text/plain")})
     doc_id = r.json()["document_id"]

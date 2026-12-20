@@ -60,7 +60,37 @@
 
 ## 快速开始
 
-### 桌面直接打开（Windows）
+### Electron 桌面端（Windows，推荐）
+
+打包好的安装包：`desktop/dist/MyKnowledgeAI Setup 0.1.0.exe`（约 170 MB），双击安装即可——
+**用户不需要装 Python / Node**，后端已用 PyInstaller 打成 exe 一起装进安装目录。
+
+装好后：
+
+- 双击 `MyKnowledgeAI` 图标 → 独立窗口启动（不是浏览器标签页），后端自动起在随机空闲端口
+- **数据目录**：安装目录旁的 `data/`（`knowledge.db` / `uploads/` / `logs/`）；开发态用项目 `data/`
+- **托盘图标**：关闭窗口 = 最小化到托盘（不退出）；右键托盘 → 显示 / 打开数据目录 / 开机自启 / 退出
+- **系统通知**：站内通知（定时研究/自动化完成）→ Windows 通知
+- **拖拽上传**：把文件拖进窗口 → 直接进知识库
+- **全局快捷键**：`Ctrl+Shift+Space` 唤起窗口并聚焦提问框
+- **离线可用**：没装/没起 Ollama 时 → 检索降级为关键词检索、问答返回检索结果直出（不报错），
+  笔记/热点/知识库管理照常可用；托盘提示「离线模式」
+- 首次启动若没有 Ollama 会弹通知说明降级
+
+开发 / 重新打包（在 `desktop/` 下）：
+
+```bash
+npm install                         # 装 electron + electron-builder
+npm start                           # 开发态直接跑（用项目 .venv 的 python）
+.venv\Scripts\python.exe desktop\build_backend.py   # 1) 打后端 exe → desktop/backend-dist/
+npm run dist                        # 2) 打 NSIS 安装包 → desktop/dist/
+```
+
+> 注意：Windows 上如果环境里设了 `ELECTRON_RUN_AS_NODE=1`，Electron 会以 Node 模式跑、`app` 变 undefined。
+> 启动前 `Remove-Item Env:ELECTRON_RUN_AS_NODE` 即可。
+> 安装包未签名（无证书），SmartScreen 可能提示「未知发布者」——选「更多信息 → 仍要运行」。
+
+### 网页版（Windows 一键启动）
 
 完成下方首次环境安装后，有两种方式：
 

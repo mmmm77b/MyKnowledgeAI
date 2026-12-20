@@ -1,11 +1,20 @@
 # 导入sqlite3，Python自带轻量关系型数据库
+import os
 import sqlite3
 # Path用于跨平台路径管理，自动适配Windows、Linux、macOS路径写法
 from pathlib import Path
 # 获取当前文件的上一级目录，也就是项目根目录
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+def data_dir():
+    """数据目录：默认项目下 data/；设了 MKAI_DATA_DIR 就用它（Electron 桌面端把数据指到项目 data/）。"""
+    env = os.environ.get("MKAI_DATA_DIR", "").strip()
+    return Path(env) if env else (BASE_DIR / "data")
+
+
 # 定义存放数据的文件夹路径
-DATA_DIR = BASE_DIR / "data"
+DATA_DIR = data_dir()
 # 文件夹不存在则新建，已存在不会报错
 DATA_DIR.mkdir(exist_ok=True)
 # sqlite数据库文件完整路径

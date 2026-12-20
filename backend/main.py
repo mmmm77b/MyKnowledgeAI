@@ -36,6 +36,8 @@ origins = [
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,      # 只允许这两个地址跨域（一般是 VSCode Live Server 前端）
+    # Electron 桌面端 / 本地任意端口的前端页面也放行（本机回环地址）
+    allow_origin_regex=r"http://(127\.0\.0\.1|localhost)(:\d+)?",
     allow_credentials=False,    # 不允许携带 Cookie、认证凭证
     allow_methods=["*"],        # 允许全部请求方法：GET、POST 等
     allow_headers=["*"],        # 允许全部请求头
@@ -310,7 +312,8 @@ def auth_logout(request: Request):
 
 # 定义上传文件存放目录
 BASE_DIR = Path(__file__).resolve().parent.parent
-UPLOAD_DIR = BASE_DIR / "data" / "uploads"
+from backend.database import DATA_DIR as _DATA_DIR
+UPLOAD_DIR = _DATA_DIR / "uploads"
 # 目录不存在就创建，多层目录也会自动生成
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 

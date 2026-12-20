@@ -10,8 +10,9 @@ import re
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-CONFIG_PATH = BASE_DIR / "data" / "sources.json"
-BACKUP_PATH = BASE_DIR / "data" / "sources.json.bak"
+from backend.database import DATA_DIR
+CONFIG_PATH = DATA_DIR / "sources.json"
+BACKUP_PATH = DATA_DIR / "sources.json.bak"
 
 # 已实现的适配器，前后端共用这份清单
 IMPLS = {
@@ -34,7 +35,34 @@ REQUIRED = {
 ID_PATTERN = re.compile(r"^[a-zA-Z0-9_-]{2,40}$")
 
 
+DEFAULT_CONFIG = {
+    "settings": {
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                      "(KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+        "timeout_seconds": 12,
+    },
+    "sources": [
+        {
+            "id": "hn",
+            "name": "Hacker News",
+            "weight": 1.0,
+            "enabled": True,
+            "backends": [
+                {"impl": "hn_algolia", "priority": 1, "query": "AI", "days": 3, "hits": 50}
+            ],
+        }
+    ],
+}
+
+
 def load():
+    """读配置。文件不存在（新装/打包后的全新数据目录）→ 返回默认配置并落盘。"""
+    if not CONFIG_PATH.exists():
+        try:
+            save(DEFAULT_CONFIG)
+        except Exception:
+            pass
+        return json.loads(json.dumps(DEFAULT_CONFIG))
     with open(CONFIG_PATH, "r", encoding="utf-8") as handle:
         return json.load(handle)
 
