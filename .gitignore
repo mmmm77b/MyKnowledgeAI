@@ -34,3 +34,5 @@ data/sources.json.tmp
 
 # 认证密钥（自动生成，不入库）
 data/.auth_secret
+
+data/app_settings.json

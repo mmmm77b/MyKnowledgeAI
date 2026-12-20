@@ -3,12 +3,14 @@
 from backend import agent
 
 
-def test_build_graph_returns_compiled_app():
+def test_build_graph_returns_compiled_app(monkeypatch):
+    monkeypatch.setattr(agent, "chat_with_tools", lambda *a, **k: None)
     g = agent.build_graph(3)
     assert hasattr(g, "invoke")
 
 
 def test_graph_final_answer_first_call(monkeypatch):
+    monkeypatch.setattr(agent, "chat_with_tools", lambda *a, **k: None)
     monkeypatch.setattr(agent, "chat_with_messages",
                         lambda msgs: "Final Answer: 直接回答")
     out = agent.run_agent("q")
@@ -17,6 +19,7 @@ def test_graph_final_answer_first_call(monkeypatch):
 
 
 def test_graph_tool_then_final(monkeypatch):
+    monkeypatch.setattr(agent, "chat_with_tools", lambda *a, **k: None)
     monkeypatch.setattr(agent, "hybrid_search",
                         lambda q, top_k=3, user_id=None: [{"content": "片段A"}])
 
@@ -33,6 +36,7 @@ def test_graph_tool_then_final(monkeypatch):
 
 
 def test_graph_unparseable_then_retry(monkeypatch):
+    monkeypatch.setattr(agent, "chat_with_tools", lambda *a, **k: None)
     seq = ["这里完全不符合格式", "Final Answer: 第二次对了"]
     it = iter(seq)
     monkeypatch.setattr(agent, "chat_with_messages", lambda msgs: next(it))
@@ -42,6 +46,7 @@ def test_graph_unparseable_then_retry(monkeypatch):
 
 
 def test_graph_bad_tool_then_final(monkeypatch):
+    monkeypatch.setattr(agent, "chat_with_tools", lambda *a, **k: None)
     seq = ['Action: nope\nAction Input: {"query": "x"}', "Final Answer: 换了个说法"]
     it = iter(seq)
     monkeypatch.setattr(agent, "chat_with_messages", lambda msgs: next(it))
@@ -51,6 +56,7 @@ def test_graph_bad_tool_then_final(monkeypatch):
 
 
 def test_graph_respects_max_steps(monkeypatch):
+    monkeypatch.setattr(agent, "chat_with_tools", lambda *a, **k: None)
     calls = {"n": 0}
 
     def fake(msgs):
@@ -66,8 +72,32 @@ def test_graph_respects_max_steps(monkeypatch):
 
 
 def test_graph_model_error_returns_message(monkeypatch):
+    monkeypatch.setattr(agent, "chat_with_tools", lambda *a, **k: None)
     def boom(msgs):
         raise RuntimeError("ollama down")
     monkeypatch.setattr(agent, "chat_with_messages", boom)
     out = agent.run_agent("q")
     assert "调用模型失败" in out["answer"]
+
+
+def test_graph_function_calling_tool_then_final(monkeypatch):
+    """function calling 路径：模型用 tool_calls 调 search_kb，拿到结果后直接回答。"""
+    monkeypatch.setattr(agent, "hybrid_search",
+                        lambda q, top_k=3, user_id=None: [{"content": "片段A"}])
+    seq = iter([
+        {"tool_calls": [{"name": "search_kb", "arguments": {"query": "x"}}], "content": ""},
+        {"tool_calls": [], "content": "有片段"},
+    ])
+    monkeypatch.setattr(agent, "chat_with_tools", lambda msgs, tools: next(seq))
+    out = agent.run_agent("q")
+    assert out["answer"] == "有片段"
+    assert [s["type"] for s in out["steps"]] == ["tool", "final"]
+    assert out["steps"][0]["tool"] == "search_kb"
+
+
+def test_graph_function_calling_direct_answer(monkeypatch):
+    """function calling 路径：模型不调工具直接回答。"""
+    monkeypatch.setattr(agent, "chat_with_tools",
+                        lambda msgs, tools: {"tool_calls": [], "content": "直接回答"})
+    out = agent.run_agent("q")
+    assert out["answer"] == "直接回答"

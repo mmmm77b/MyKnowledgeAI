@@ -109,6 +109,14 @@ otifications 表（migration v5）+ GET /notifications + POST /notifications/{id
 - `POST /auth/password`：登录用户改密码（`auth.update_password` 新增）
 - 测试 304 → 309；前端 v27
 
+### Agent 升级 function calling + 登录失败限流
+
+- **Agent function calling**：`agent._node_call_model` 优先走 `llm.chat_with_tools`（原生 tools），不支持/报错自动回退文本 ReAct；`chat_with_tools` 返回 `{tool_calls, content}`（模型不调工具直接回答也能拿到文本）；模型给了 tools 却按文本格式回复时（qwen3 实测）再走 ReAct 文本解析兜底
+- **登录失败限流**：`backend/login_guard.py`（同一用户名 5 次失败锁 10 分钟，登录成功清零）；`/auth/login` 超限返回 429
+- **`/llm/info` 的 tools 标记**：Ollama 模式也标 `tools: True`（qwen3:8b 实测支持）
+- 前端：Agent 页顶部显示当前模式（function calling / 文本 ReAct）；v28
+- 测试 309 → 312；真机验证 Agent `steps = tool search_kb → final`，答案引用知识库
+
 ## [0.1.0] - 2026-12-18
 
 首个正式版本：**本地优先的 AI 技术热点采集 + 个人知识库**（FastAPI + SQLite / Ollama）。

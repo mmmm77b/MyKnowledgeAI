@@ -219,14 +219,25 @@ def auth_register(payload: AuthRequest):
 
 @app.post("/auth/login")
 def auth_login(payload: AuthRequest):
-    """登录 → 返回 bearer token。"""
+    """登录 → 返回 bearer token。失败限流：同一用户名 5 次错误锁 10 分钟。"""
     from backend import auth as _auth
-    user = _auth.get_user_by_username(payload.username.strip())
+    from backend import login_guard
+
+    username = (payload.username or "").strip()
+    if not username:
+        raise HTTPException(status_code=401, detail="用户名或密码错误")
+
+    if not login_guard.can_attempt(username):
+        raise HTTPException(status_code=429, detail="登录尝试次数过多，请 10 分钟后再试")
+
+    user = _auth.get_user_by_username(username)
     if not user or not _auth.verify_password(payload.password or "",
                                              user["password_hash"]):
+        login_guard.record_fail(username)
         raise HTTPException(status_code=401, detail="用户名或密码错误")
     if user.get("disabled"):
         raise HTTPException(status_code=403, detail="账号已被禁用")
+    login_guard.clear(username)
     token = _auth.create_token(user["id"], user["username"])
     return {"token": token, "username": user["username"], "user_id": user["id"]}
 

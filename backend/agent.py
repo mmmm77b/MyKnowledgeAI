@@ -24,7 +24,7 @@ from typing import Annotated, TypedDict
 
 from backend import extract as extract_text
 from backend.hybrid_search import hybrid_search
-from backend.llm import chat_with_messages
+from backend.llm import chat_with_messages, chat_with_tools
 from backend.logging_utils import get_logger
 
 log = get_logger("agent")
@@ -150,6 +150,26 @@ def _all_tool_names():
     return list(TOOLS) + list(MCP_TOOLS)
 
 
+def _tools_for_fc():
+    """把工具注册表转成 function-calling 的 tools 参数（OpenAI 兼容格式）。"""
+    out = []
+    for tool in _all_tools().values():
+        schema = tool.schema or {"type": "object", "properties": {}}
+        # OpenAI 兼容的 parameters 里 required 必须非空，否则有些服务报错
+        parameters = dict(schema)
+        if not parameters.get("required"):
+            parameters.pop("required", None)
+        out.append({
+            "type": "function",
+            "function": {
+                "name": tool.name,
+                "description": (tool.desc or tool.name)[:1024],
+                "parameters": parameters,
+            },
+        })
+    return out
+
+
 def _tools_help():
     lines = []
     for name, tool in TOOLS.items():
@@ -241,10 +261,79 @@ class AgentState(TypedDict):
 
 
 def _node_call_model(state):
-    """节点：调模型 → 解析 → 决定下一跳（final / action / retry / bad_tool）。"""
+    """节点：调模型（优先 function calling，失败/不支持→文本 ReAct）→ 解析 → 决定下一跳。"""
     messages = state.get("messages") or []
     step = state.get("step", 0)
 
+    # 优先用原生 function calling（更稳定、不依赖文本解析）
+    fc = None
+    try:
+        fc = chat_with_tools(messages, _tools_for_fc())
+    except Exception:
+        fc = None
+
+    if isinstance(fc, dict):
+        calls = fc.get("tool_calls") or []
+        content = (fc.get("content") or "").strip()
+
+        if calls:
+            call = calls[0]
+            fc_name = call.get("name", "")
+            fc_args = call.get("arguments") or {}
+            tool = _all_tools().get(fc_name)
+            if tool is None:
+                return {
+                    "messages": [
+                        {"role": "assistant", "content": json.dumps(call, ensure_ascii=False)},
+                        {"role": "user",
+                         "content": f"工具 {fc_name} 不存在，可用工具：{', '.join(_all_tool_names())}。"},
+                    ],
+                    "steps": [{"type": "bad_tool", "tool": fc_name}],
+                    "step": step + 1,
+                }
+            return {
+                "raw": json.dumps(call, ensure_ascii=False),
+                "action": fc_name,
+                "args": fc_args,
+                "step": step + 1,
+            }
+
+        if content:
+            # 有些模型（如 Ollama 的 qwen3）即使给了 tools，仍按系统提示词的文本格式回复
+            # → 先按 ReAct 文本解析；解析不出再当直接回答
+            parsed = _parse(content)
+            if "final" in parsed:
+                return {
+                    "answer": parsed["final"],
+                    "steps": [{"type": "final", "text": parsed["final"]}],
+                    "step": step + 1,
+                }
+            if "action" in parsed:
+                tool_name = parsed["action"]
+                if _all_tools().get(tool_name) is None:
+                    return {
+                        "messages": [
+                            {"role": "assistant", "content": content},
+                            {"role": "user",
+                             "content": f"工具 {tool_name} 不存在，可用工具：{', '.join(_all_tool_names())}。"},
+                        ],
+                        "steps": [{"type": "bad_tool", "tool": tool_name}],
+                        "step": step + 1,
+                    }
+                return {
+                    "raw": content,
+                    "action": tool_name,
+                    "args": parsed.get("args") or {},
+                    "step": step + 1,
+                }
+            return {
+                "answer": content,
+                "steps": [{"type": "final", "text": content}],
+                "step": step + 1,
+            }
+        # 既没工具调用也没回答 → 落到文本路径再试
+
+    # 回退：文本 ReAct（老路径，兼容不支持 tools 的模型）
     try:
         raw = chat_with_messages(messages)
     except Exception as exc:
@@ -262,7 +351,6 @@ def _node_call_model(state):
         }
 
     if "unparseable" in parsed:
-        # 模型没按格式输出，把它当观察喂回去，引导它重试
         return {
             "messages": [
                 {"role": "assistant", "content": raw},
@@ -286,7 +374,6 @@ def _node_call_model(state):
             "step": step + 1,
         }
 
-    # 有 Action → 留给 run_tool 节点执行
     return {
         "raw": raw,
         "action": tool_name,

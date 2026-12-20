@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ReAct Agent - MyKnowledgeAI</title>
-    <link rel="stylesheet" href="css/style.css?v=27">
+    <link rel="stylesheet" href="css/style.css?v=28">
     <style>
         .agent-page {
             max-width: 920px;
@@ -134,9 +134,10 @@
     <div class="page-head">
         <h1>ReAct Agent</h1>
         <p class="sub">
-            手写 ReAct：模型自己决定要不要调工具（search_kb / fetch_url / summarize / web_search，外加可选的外部 MCP 工具），
+            模型自己决定要不要调工具（search_kb / fetch_url / summarize / web_search，外加可选的外部 MCP 工具），
             多步推理后给最终答案。下面是它的思考轨迹。
         </p>
+        <p id="agent-mode" class="sub" style="margin-top:4px;"></p>
     </div>
 
     <div class="agent-form">
@@ -161,9 +162,9 @@
   </main>
 </div>
 
-<script src="js/shell.js?v=27"></script>
-<script src="js/api.js?v=27"></script>
-<script src="js/agent.js?v=27"></script>
+<script src="js/shell.js?v=28"></script>
+<script src="js/api.js?v=28"></script>
+<script src="js/agent.js?v=28"></script>
 
 </body>
 

@@ -140,3 +140,15 @@ webRun.addEventListener("click", runWebSearch);
 webQ.addEventListener("keydown", function (e) {
     if (e.key === "Enter") { e.preventDefault(); runWebSearch(); }
 });
+
+// 显示当前 Agent 用哪种调用模式（function calling 优先，不支持则回退文本 ReAct）
+(async function showAgentMode() {
+    const el = document.getElementById("agent-mode");
+    if (!el) return;
+    try {
+        const info = await (await fetch(API_BASE + "/llm/info")).json();
+        el.textContent = info.tools
+            ? "⚡ 当前模型支持 function calling：优先用原生工具调用，不支持时自动回退文本 ReAct。"
+            : "📝 当前模型未标记支持 function calling：自动回退文本 ReAct 解析。";
+    } catch (e) { /* 不影响主流程 */ }
+})();

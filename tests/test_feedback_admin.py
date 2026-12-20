@@ -119,3 +119,16 @@ def test_feedback_list_returns_records(client):
     items = r.json()["feedback"]
     assert len(items) == 2
     assert any(x["question"] == "q1" and x["rating"] == 1 for x in items)
+
+def test_login_rate_limit(client, monkeypatch):
+    """登录失败限流：5 次错误后第 6 次返回 429。"""
+    monkeypatch.setenv("MKAI_AUTH", "1")
+    client.post("/auth/register", json={"username": "bob", "password": "pw"})
+    for _ in range(5):
+        r = client.post("/auth/login", json={"username": "bob", "password": "wrong"})
+        assert r.status_code == 401
+    r = client.post("/auth/login", json={"username": "bob", "password": "wrong"})
+    assert r.status_code == 429
+    # 正确密码被挡也是 429
+    r = client.post("/auth/login", json={"username": "bob", "password": "pw"})
+    assert r.status_code == 429

@@ -53,6 +53,7 @@ def test_run_agent_dispatches_mcp_tool(monkeypatch):
         return "file content"
 
     monkeypatch.setattr(mcp_client, "call_tool_sync", fake_call)
+    monkeypatch.setattr(agent, "chat_with_tools", lambda *a, **k: None)
     monkeypatch.setattr(agent, "chat_with_messages", lambda msgs: (
         'Thought: 读文件\nAction: mcp__fs__read_file\nAction Input: {"path": "a.txt"}'
         if "Observation:" not in msgs[-1]["content"] else "Final Answer: 读完了"

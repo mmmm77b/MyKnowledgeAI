@@ -66,7 +66,7 @@ def test_chat_with_tools_openai(monkeypatch):
     monkeypatch.setattr(llm.requests, "post", lambda *a, **k: Resp())
     calls = llm.chat_with_tools([{"role": "user", "content": "q"}],
                                 [{"type": "function", "function": {"name": "search_kb"}}])
-    assert calls == [{"name": "search_kb", "arguments": {"query": "RAG"}}]
+    assert calls["tool_calls"] == [{"name": "search_kb", "arguments": {"query": "RAG"}}]
 
 
 def test_chat_with_tools_no_calls(monkeypatch):
@@ -78,7 +78,8 @@ def test_chat_with_tools_no_calls(monkeypatch):
 
     monkeypatch.setattr(llm, "_openai_base_url", lambda: "https://x/v1")
     monkeypatch.setattr(llm.requests, "post", lambda *a, **k: Resp())
-    assert llm.chat_with_tools([{"role": "user", "content": "q"}], []) is None
+    out = llm.chat_with_tools([{"role": "user", "content": "q"}], [])
+    assert out == {"tool_calls": [], "content": "直接回答"}
 
 
 def test_llm_config_endpoints(client, monkeypatch, tmp_path):

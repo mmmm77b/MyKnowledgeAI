@@ -123,7 +123,7 @@ def llm_info():
         return {"provider": "openai-compatible", "base_url": _openai_base_url(),
                 "model": _openai_model(), "vision": True, "tools": True}
     return {"provider": "ollama", "base_url": OLLAMA_HOST, "model": CHAT_MODEL,
-            "vision": False, "tools": False}
+            "vision": False, "tools": True}
 
 
 # ---------------------------------------------------------------- 图片理解（vision）
@@ -157,7 +157,12 @@ def chat_with_vision(prompt, image_bytes, mime="image/png"):
 # ---------------------------------------------------------------- 工具调用（function calling）
 
 def chat_with_tools(messages, tools):
-    """原生 function calling：模型返回 tool_calls（[{name, arguments}]），没有返回 None。
+    """原生 function calling。
+
+    返回 {"tool_calls": [{"name", "arguments"}], "content": "模型直接回答的文字"}。
+    - 有工具调用 → tool_calls 非空，content 可能是空
+    - 模型不调工具直接回答 → tool_calls 为空，content 是最终回答
+    调用失败（网络/模型不支持 tools）→ 抛异常，由调用方决定回退。
 
     tools 形如 [{"type":"function","function":{"name":"search_kb","description":"...",
                   "parameters":{"type":"object","properties":{...}}}}]
@@ -178,12 +183,13 @@ def chat_with_tools(messages, tools):
         out = []
         for c in calls:
             args = {}
+            raw_args = (c.get("function") or {}).get("arguments") or "{}"
             try:
-                args = json.loads((c.get("function") or {}).get("arguments") or "{}")
+                args = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
             except json.JSONDecodeError:
                 pass
             out.append({"name": (c.get("function") or {}).get("name", ""), "arguments": args})
-        return out or None
+        return {"tool_calls": out, "content": msg.get("content") or ""}
 
     payload = {
         "model": CHAT_MODEL,
@@ -200,8 +206,14 @@ def chat_with_tools(messages, tools):
     out = []
     for c in calls:
         fn = c.get("function") or {}
-        out.append({"name": fn.get("name", ""), "arguments": fn.get("arguments") or {}})
-    return out or None
+        args = fn.get("arguments") or {}
+        if isinstance(args, str):
+            try:
+                args = json.loads(args)
+            except json.JSONDecodeError:
+                args = {}
+        out.append({"name": fn.get("name", ""), "arguments": args})
+    return {"tool_calls": out, "content": msg.get("content") or ""}
 
 
 def chat_with_llm(prompt: str, think=None) -> str:
