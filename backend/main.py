@@ -361,10 +361,97 @@ def get_settings(request: Request):
             "account": account}
 
 
+# ==================== 用户主线（内容理解 Agent） ====================
+
+def _get_mainline(uid):
+    conn = get_connection()
+    try:
+        row = conn.execute("SELECT mainline FROM users WHERE id = ?", (uid,)).fetchone()
+        return (row["mainline"] or "") if row else ""
+    finally:
+        conn.close()
+
+
+@app.get("/profile/mainline")
+def get_mainline(request: Request):
+    """当前用户的主线（内容匹配用）。"""
+    return {"mainline": _get_mainline(_uid(request))}
+
+
+class MainlineIn(BaseModel):
+    mainline: str = ""
+
+
+@app.put("/profile/mainline")
+def set_mainline(payload: MainlineIn, request: Request):
+    """更新当前用户的主线。"""
+    uid = _uid(request)
+    mainline = (payload.mainline or "").strip()
+    conn = get_connection()
+    try:
+        cur = conn.execute("UPDATE users SET mainline = ? WHERE id = ?", (mainline, uid))
+        if cur.rowcount == 0:
+            # 没开鉴权时 users 表可能没有 id=0 的行 → 插一个默认用户
+            conn.execute(
+                "INSERT OR IGNORE INTO users (id, username, password_hash, mainline) "
+                "VALUES (0, 'local', '', ?)",
+                (mainline,),
+            )
+            conn.commit()
+            conn.execute("UPDATE users SET mainline = ? WHERE id = ?", (mainline, uid))
+            conn.commit()
+        conn.commit()
+    finally:
+        conn.close()
+    return {"mainline": mainline}
+
+
+@app.patch("/documents/{document_id}/status")
+def set_document_status(document_id: int, payload: dict, request: Request):
+    """手动处理待分类内容：status = active / pending / skipped。"""
+    status = payload.get("status")
+    if status not in ("active", "pending", "skipped"):
+        raise HTTPException(status_code=400, detail="status 只能是 active / pending / skipped")
+    conn = get_connection()
+    try:
+        cur = conn.execute(
+            "UPDATE documents SET status = ? WHERE id = ? AND user_id = ?",
+            (status, document_id, _uid(request)),
+        )
+        conn.commit()
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="文档不存在")
+    finally:
+        conn.close()
+    return {"id": document_id, "status": status}
+
+
+class IngestAskIn(BaseModel):
+    title: str = ""
+    note: dict = {}
+
+
+@app.post("/ingest/ask")
+def ingest_ask(payload: IngestAskIn, request: Request):
+    """主动提问入口：内容拿不准时，返回 verdict + 一个确认问题（前端弹窗用）。"""
+    from backend import content_judge
+    uid = _uid(request)
+    verdict = content_judge.judge(payload.title, payload.note or {},
+                                   mainline=_get_mainline(uid))
+    question = ""
+    if verdict["verdict"] == "pending":
+        question = "这份内容和你当前主线不太搭，要入库（放到待分类）还是直接跳过？"
+    elif verdict["verdict"] == "match":
+        question = ""
+    return {"verdict": verdict["verdict"], "reason": verdict["reason"],
+            "recommend": verdict.get("recommend", ""), "question": question}
+
+
 # 文档上传接口 POST
 @app.post("/documents/upload")
 async def upload_document(request: Request, file: UploadFile = File(...)):
 
+    import hashlib
     from backend import doc_parse
 
     # 只允许支持的扩展名：txt / md / pdf / docx
@@ -380,6 +467,18 @@ async def upload_document(request: Request, file: UploadFile = File(...)):
     print("上传文件名：", file.filename)
     print("文件字节数：", len(content_bytes))
 
+    # E：MD5 去重（同一用户重复传同一文件 → 直接跳过）
+    md5 = hashlib.md5(content_bytes).hexdigest()
+    uid = _uid(request)
+    with get_connection() as conn:
+        dup = conn.execute(
+            "SELECT id, title FROM documents WHERE user_id = ? AND md5 = ?",
+            (uid, md5),
+        ).fetchone()
+    if dup:
+        return {"message": "重复内容，已跳过", "duplicate": True,
+                "document_id": dup["id"], "title": dup["title"]}
+
     try:
         content = doc_parse.extract_text(file.filename, content_bytes)
     except ValueError as exc:
@@ -390,14 +489,30 @@ async def upload_document(request: Request, file: UploadFile = File(...)):
     if not content.strip():
         raise HTTPException(status_code=400, detail="没能从文件里抽到文本内容")
 
-    # 第一步：保存原始文档
+    # B/C：生成结构化笔记 + 对照主线判定
+    title = Path(file.filename).stem
+    from backend.summarize import build_note
+    note = build_note(title, content) or {}
+    from backend import content_judge
+    mainline = _get_mainline(uid)
+    verdict = content_judge.judge(title, note, mainline=mainline)
+    status = "active" if verdict["verdict"] == "match" else "pending"
+    if verdict["verdict"] == "skip":
+        # 垃圾内容：不建文档，但给一个可读响应
+        return {"message": "内容已跳过：" + verdict["reason"], "skipped": True}
+
+    # 第一步：保存原始文档（带 status / md5 / recommend / 笔记）
+    import json as _json
     with get_connection() as conn:
         cursor = conn.execute(
             """
-            INSERT INTO documents (filename, content, user_id)
-            VALUES (?, ?, ?)
+            INSERT INTO documents (filename, content, user_id, title, summary,
+                                   status, md5, recommend)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (file.filename, content, _uid(request))
+            (file.filename, content, uid, title,
+             _json.dumps(note, ensure_ascii=False), status, md5,
+             verdict.get("recommend") or ""),
         )
         document_id = cursor.lastrowid
     print("准备调用知识片段保存服务")
@@ -412,7 +527,10 @@ async def upload_document(request: Request, file: UploadFile = File(...)):
         "message": "文档上传成功，自动切片完成",
         "document_id": document_id,
         "filename": file.filename,
-        "total_chunks": total_chunks
+        "total_chunks": total_chunks,
+        "verdict": verdict["verdict"],
+        "reason": verdict["reason"],
+        "recommend": verdict.get("recommend") or "",
     }
 
 def _parse_note(summary):
@@ -443,6 +561,7 @@ def list_documents(request: Request, limit: int = 0, offset: int = 0):
         rows = conn.execute(
             """
             SELECT d.id, d.title, d.filename, d.source_url, d.created_at, d.summary,
+                   d.status, d.recommend,
                    COUNT(c.id) AS chunk_count
             FROM documents d
             LEFT JOIN chunks c ON c.document_id = d.id
@@ -466,6 +585,10 @@ def list_documents(request: Request, limit: int = 0, offset: int = 0):
             "tldr": note.get("tldr", ""),
             "tags": note.get("tags") or [],
             "has_note": bool(note),
+            "status": row["status"] or "active",
+            "recommend": row["recommend"] or "",
+            "difficulty": note.get("difficulty", ""),
+            "domain": note.get("domain", ""),
         })
 
     total = len(documents)

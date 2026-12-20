@@ -15,7 +15,10 @@ CREATE TABLE IF NOT EXISTS documents (
     source_url TEXT,
     title TEXT,
     summary TEXT,
-    user_id INTEGER DEFAULT 0
+    user_id INTEGER DEFAULT 0,
+    status TEXT DEFAULT 'active',
+    md5 TEXT,
+    recommend TEXT
 );
 
 CREATE TABLE IF NOT EXISTS chunks (
@@ -110,7 +113,8 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash TEXT NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     is_admin INTEGER DEFAULT 0,
-    disabled INTEGER DEFAULT 0
+    disabled INTEGER DEFAULT 0,
+    mainline TEXT
 );
 
 CREATE TABLE IF NOT EXISTS automations (
@@ -163,4 +167,5 @@ PG_MIGRATION_ROWS = [
     (4, "automations + feedback + users.is_admin/disabled"),
     (5, "notifications: 自动化通知"),
     (6, "messages.sources: 历史消息带参考片段"),
+    (7, "content_agent: users.mainline + documents.status/md5/recommend"),
 ]

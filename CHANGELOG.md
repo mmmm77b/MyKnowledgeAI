@@ -82,6 +82,18 @@ otifications 表（migration v5）+ GET /notifications + POST /notifications/{id
 - **历史消息恢复引用来源**：`messages.sources` 列（migration v6）+ `session_store.add_message/get_history` 带 sources + `chat/stream` 存库时带 sources + 前端历史渲染恢复「参考知识片段」块
 - 测试 287 → 290；前端 v22
 
+### 智能内容理解与推荐 Agent（A–G 全落地）
+
+- **A 主线**：`users.mainline`（migration v7）+ `GET/PUT /profile/mainline` + 设置页「🎯 当前主线」编辑
+- **B 解析补字段**：`summarize.build_note` 加 `difficulty / domain / scenario`
+- **C 匹配判定**：`backend/content_judge.py`（垃圾词规则 → 主线关键词匹配 → 可选 LLM 判定 `MKAI_CONTENT_JUDGE=1`）
+- **D 待分类分区**：`documents.status`（active/pending/skipped）+ `PATCH /documents/{id}/status` + library 分区徽章 + 「收录/跳过」按钮
+- **E MD5 去重**：上传先算 MD5，重复直接返回 `duplicate: true`
+- **F 主动提问**：`POST /ingest/ask` + 上传后待分类弹 `confirm` 确认
+- **G 推荐摘要**：`documents.recommend` + 列表绿色 💡 展示
+- 做不了的三项（抖音收藏 / 图片描述 / 视频要点）解决方案已写进 `docs/升级路线.md` §8
+- 测试 290 → 297；前端 v23
+
 ## [0.1.0] - 2026-12-18
 
 首个正式版本：**本地优先的 AI 技术热点采集 + 个人知识库**（FastAPI + SQLite / Ollama）。

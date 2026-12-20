@@ -338,6 +338,15 @@ def _migration_006_message_sources(conn):
     _ensure_column(conn, "messages", "sources", "TEXT")
 
 
+def _migration_007_content_agent(conn):
+    """内容理解与推荐 Agent：主线 / 分区状态 / MD5 去重 / 推荐摘要。"""
+    _ensure_column(conn, "users", "mainline", "TEXT")
+    _ensure_column(conn, "documents", "status", "TEXT DEFAULT 'active'")
+    _ensure_column(conn, "documents", "md5", "TEXT")
+    _ensure_column(conn, "documents", "recommend", "TEXT")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_documents_status ON documents(status)")
+
+
 MIGRATIONS = [
     (1, "baseline: documents/chunks/sources/items/ingest_tasks/sessions/messages/chunk_vec/crawl_lock",
      _migration_001_baseline),
@@ -346,6 +355,7 @@ MIGRATIONS = [
     (4, "automations + feedback + users.is_admin/disabled", _migration_004_automations_feedback_admin),
     (5, "notifications: 自动化通知", _migration_005_notifications),
     (6, "messages.sources: 历史消息带参考片段", _migration_006_message_sources),
+    (7, "content_agent: users.mainline + documents.status/md5/recommend", _migration_007_content_agent),
 ]
 
 
@@ -406,6 +416,15 @@ def _pg_init():
             )
         except Exception as exc:
             print(f"[pg_init] pgvector 列/索引补齐失败：{exc}")
+            conn.rollback()
+        # v7 内容理解 Agent 的列（老库补列）
+        try:
+            conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS mainline TEXT")
+            conn.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'active'")
+            conn.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS md5 TEXT")
+            conn.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS recommend TEXT")
+        except Exception as exc:
+            print(f"[pg_init] content_agent 列补齐失败：{exc}")
             conn.rollback()
         for version, name in PG_MIGRATION_ROWS:
             conn.execute(

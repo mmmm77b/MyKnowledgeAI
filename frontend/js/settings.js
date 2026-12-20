@@ -52,7 +52,7 @@ function placeholder(text) {
     return p;
 }
 
-function renderSettings(s) {
+async function renderSettings(s) {
     const model = s.model || {};
     const retrieval = s.retrieval || {};
     const system = s.system || {};
@@ -95,7 +95,47 @@ function renderSettings(s) {
     ac.appendChild(row("用户 id", account.id));
     ac.appendChild(row("用户名", account.username || "（未登录 / 单机）"));
     a.appendChild(ac);
-    a.appendChild(placeholder("🔜 以后这里可以：改密码 / 退出登录 / 用户管理（在 👥 用户管理页）"));
+
+    // 主线（内容理解 Agent 用）
+    const mlc = card("🎯 当前主线", "内容入库时按这条主线判断：匹配→优先收 / 不匹配→待分类 / 垃圾→跳过");
+    const ta = document.createElement("textarea");
+    ta.id = "mainline-input";
+    ta.rows = 4;
+    ta.style.cssText = "width:100%;box-sizing:border-box;font-size:13px;padding:8px 10px;" +
+        "border:1px solid #d0d7de;border-radius:8px;font-family:inherit;resize:vertical;";
+    const saveBtn = document.createElement("button");
+    saveBtn.className = "btn";
+    saveBtn.textContent = "保存主线";
+    saveBtn.style.cssText = "margin-top:8px;font-size:13px;padding:6px 14px;border-radius:8px;" +
+        "border:1px solid #1f2328;background:#1f2328;color:#fff;cursor:pointer;";
+    const mMsg = document.createElement("div");
+    mMsg.className = "msg";
+    mlc.appendChild(ta);
+    mlc.appendChild(saveBtn);
+    mlc.appendChild(mMsg);
+    a.appendChild(mlc);
+
+    // 加载主线
+    try {
+        const ml = await (await fetch(API + "/profile/mainline")).json();
+        ta.value = ml.mainline || "";
+    } catch (e) {}
+    saveBtn.addEventListener("click", async function () {
+        saveBtn.disabled = true;
+        mMsg.textContent = "保存中…";
+        try {
+            const resp = await fetch(API + "/profile/mainline", {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ mainline: ta.value }),
+            });
+            if (!resp.ok) throw new Error("HTTP " + resp.status);
+            mMsg.textContent = "✅ 已保存主线";
+        } catch (e) {
+            mMsg.textContent = "保存失败：" + e.message;
+        }
+        saveBtn.disabled = false;
+    });
 
     // 关于
     const ab = document.getElementById("tab-about");
@@ -125,7 +165,7 @@ async function loadSettings() {
     setSettingsMsg("加载中…");
     try {
         const s = await apiSettings("/settings");
-        renderSettings(s);
+        await renderSettings(s);
         setSettingsMsg("");
     } catch (e) {
         setSettingsMsg("加载失败：" + e.message, true);

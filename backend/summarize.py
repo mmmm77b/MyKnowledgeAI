@@ -21,13 +21,17 @@ JSON 格式：
   "problem": "它想解决什么问题（不超过 60 字）",
   "points": ["核心知识点 1", "核心知识点 2", "核心知识点 3"],
   "lecture": "像老师一样讲解，200-400 字，分 2-3 段，讲清原理和它的意义",
-  "tags": ["标签1", "标签2"]
+  "tags": ["标签1", "标签2"],
+  "difficulty": "入门 / 进阶 / 高阶 三选一",
+  "domain": "所属领域，如：RAG / 后端 / 前端 / 数据库 / 机器学习 / 算法 / 工程实践 / 其他",
+  "scenario": "适用场景一句话，如：做知识库问答系统时参考 / 面试准备 / 课程作业"
 }}
 
 要求：
 1. 严格依据文章内容，不要编造文中没有的信息。
 2. points 给 3-6 条，每条一句话。
-3. 全程使用中文。
+3. difficulty 只能从「入门 / 进阶 / 高阶」里选一个。
+4. 全程使用中文。
 
 文章标题：{title}
 
@@ -86,6 +90,9 @@ def build_note(title, text):
     note.setdefault("points", [])
     note.setdefault("lecture", "")
     note.setdefault("tags", [])
+    note.setdefault("difficulty", "")
+    note.setdefault("domain", "")
+    note.setdefault("scenario", "")
     if not isinstance(note["points"], list):
         note["points"] = [str(note["points"])]
     if not isinstance(note["tags"], list):

@@ -103,12 +103,21 @@ function renderList() {
 function renderCard(doc) {
     const card = document.createElement("div");
     card.className = "card";
+    if (doc.status === "skipped") card.style.opacity = "0.55";
 
     const title = document.createElement("h2");
     title.textContent = doc.title || "（无标题）";
     card.appendChild(title);
 
-    if (doc.tldr) {
+    if (doc.recommend) {
+        const rec = document.createElement("div");
+        rec.className = "tldr";
+        rec.style.color = "#15803d";
+        rec.textContent = "💡 " + doc.recommend;
+        card.appendChild(rec);
+    }
+
+    if (doc.tldr && doc.tldr !== doc.recommend) {
         const tldr = document.createElement("div");
         tldr.className = "tldr";
         tldr.textContent = doc.tldr;
@@ -125,7 +134,11 @@ function renderCard(doc) {
         meta.appendChild(chip);
     });
 
+    const statusLabel = { active: "", pending: "⏳ 待分类", skipped: "🚫 已跳过" }[doc.status] || "";
     [
+        statusLabel,
+        doc.domain || "",
+        doc.difficulty || "",
         hostOf(doc.source_url),
         doc.chunk_count + " 个片段",
         formatTime(doc.created_at),
@@ -138,6 +151,37 @@ function renderCard(doc) {
     });
 
     card.appendChild(meta);
+
+    // 待分类内容：给「收录 / 跳过」按钮
+    if (doc.status === "pending") {
+        const bar = document.createElement("div");
+        bar.className = "feedback-bar";
+        const accept = document.createElement("button");
+        accept.textContent = "✅ 收录";
+        accept.addEventListener("click", async function (e) {
+            e.stopPropagation();
+            await fetch(API + "/documents/" + doc.id + "/status", {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ status: "active" }),
+            });
+            load();
+        });
+        const skip = document.createElement("button");
+        skip.textContent = "🗑 跳过";
+        skip.addEventListener("click", async function (e) {
+            e.stopPropagation();
+            await fetch(API + "/documents/" + doc.id + "/status", {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ status: "skipped" }),
+            });
+            load();
+        });
+        bar.appendChild(accept);
+        bar.appendChild(skip);
+        card.appendChild(bar);
+    }
 
     card.addEventListener("click", function () {
         toggleDetail(doc, card);
@@ -448,8 +492,28 @@ async function uploadFile(file) {
         const data = await response.json();
         if (!response.ok) throw new Error(data.detail || "HTTP " + response.status);
 
-        actionMsg.textContent =
-            "已上传：" + data.filename + " → " + data.total_chunks + " 个片段";
+        if (data.duplicate) {
+            actionMsg.textContent = "♻️ 重复内容，已跳过（" + (data.title || "") + "）";
+        } else if (data.skipped) {
+            actionMsg.textContent = "🚫 " + data.message;
+        } else {
+            const verdictLabel = data.verdict === "match" ? "✅ 匹配主线" : "⏳ 待分类";
+            actionMsg.textContent =
+                "已上传：" + data.filename + " → " + data.total_chunks + " 个片段 · " + verdictLabel;
+            if (data.verdict === "pending" && data.reason) {
+                // 主动提问：待分类内容问一句
+                if (confirm("这份内容判定为「待分类」：\n" + data.reason +
+                            "\n\n入库到待分类？点「确定」保留，点「取消」跳过。")) {
+                    // 保留（默认已入库为 pending）
+                } else {
+                    await fetch(API + "/documents/" + data.document_id + "/status", {
+                        method: "PATCH",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ status: "skipped" }),
+                    });
+                }
+            }
+        }
         actionMsg.className = "msg";
         load();
         loadStats();
