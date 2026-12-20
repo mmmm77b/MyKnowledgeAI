@@ -34,10 +34,19 @@ def test_chunk_vec_table_exists(test_db):
         conn.close()
 
 
+def _mk_doc(conn, doc_id=1, filename="doc.txt"):
+    """确保 documents 里有一行（开启 foreign_keys 后，chunks.document_id 必须存在）。"""
+    exists = conn.execute("SELECT id FROM documents WHERE id = ?", (doc_id,)).fetchone()
+    if not exists:
+        conn.execute("INSERT INTO documents (id, filename, content) VALUES (?, ?, ?)",
+                     (doc_id, filename, "body"))
+
+
 def test_knn_returns_most_similar_first(test_db):
     """把三条向量写进 chunk + chunk_vec，KNN 应该按 cosine 距离排序。"""
     conn = database.get_connection()
     try:
+        _mk_doc(conn)
         # 造 3 个 chunk
         for i, vec in enumerate([
             _mk_vec(1.0, 0.0, 0.0),   # 和 query 最近
@@ -69,6 +78,7 @@ def test_search_similar_chunks_uses_knn(test_db, monkeypatch):
     """search_similar_chunks 在 vec 可用时走 KNN（验证返回结构不变）。"""
     conn = database.get_connection()
     try:
+        _mk_doc(conn)
         cur = conn.execute(
             "INSERT INTO chunks (document_id, chunk_index, content) VALUES (1, 0, '内容A')"
         )
@@ -96,6 +106,12 @@ def test_chunk_service_writes_chunk_vec(test_db, monkeypatch):
         lambda texts: [_mk_vec(0.1, 0.2, 0.3) for _ in texts],
     )
 
+    conn = database.get_connection()
+    try:
+        _mk_doc(conn)
+        conn.commit()
+    finally:
+        conn.close()
     total = chunk_service.save_document_chunks(1, "这是一段测试文本。" * 20)
 
     conn = database.get_connection()

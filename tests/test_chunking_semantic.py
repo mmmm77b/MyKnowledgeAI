@@ -66,6 +66,13 @@ def test_chunk_service_uses_semantic_when_env(test_db, monkeypatch):
     monkeypatch.setattr("backend.embedding.get_embeddings", fake_embeddings)
     monkeypatch.setenv("MKAI_SEMANTIC_CHUNK", "1")
 
+    conn = chunk_service.get_connection()
+    try:
+        conn.execute("INSERT INTO documents (id, filename, content) VALUES (1, 'd.txt', 'body')")
+        conn.commit()
+    finally:
+        conn.close()
+
     total = chunk_service.save_document_chunks(1, "苹果很甜。香蕉很黄。今天天气不错。明天会下雨。")
     assert total == 2   # 定长切的话只有 1 块（全文 < 300 字）
 
@@ -87,6 +94,13 @@ def test_chunk_service_default_is_fixed_length(test_db, monkeypatch):
     monkeypatch.delenv("MKAI_SEMANTIC_CHUNK", raising=False)
     monkeypatch.setattr(chunk_service, "get_embeddings",
                         lambda texts: [[0.0] * 1024 for _ in texts])
+
+    conn = chunk_service.get_connection()
+    try:
+        conn.execute("INSERT INTO documents (id, filename, content) VALUES (1, 'd.txt', 'body')")
+        conn.commit()
+    finally:
+        conn.close()
 
     text = "苹果很甜。香蕉很黄。" * 30
     total = chunk_service.save_document_chunks(1, text)

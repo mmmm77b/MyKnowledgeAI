@@ -91,14 +91,23 @@ def get_connection():
 
     默认 SQLite（sqlite3.Row → 可按字段名读）。
     设了 MKAI_DB_URL → 走 backend.pg_compat（Postgres，接口一样）。
+
+    SQLite 并发设置：WAL（读写不互相阻塞）+ busy_timeout（等锁 5 秒）
+    + foreign_keys=ON（删除级联生效，不再靠手写删子表）。
     """
     from backend import pg_compat
     if pg_compat.using_postgres():
         return pg_compat.connect()
 
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=10)
     conn.row_factory = sqlite3.Row
     _load_vec(conn)
+    try:
+        conn.execute("PRAGMA busy_timeout = 5000")
+        conn.execute("PRAGMA foreign_keys = ON")
+        conn.execute("PRAGMA journal_mode = WAL")
+    except Exception:
+        pass   # 只读/临时库等场景下 PRAGMA 失败不影响主流程
     return conn
 def _migration_001_baseline(conn):
     """基线 schema：全部表的创建（幂等）。
@@ -377,6 +386,22 @@ def _migration_010_enrich(conn):
     _ensure_column(conn, "documents", "enrich_error", "TEXT")
 
 
+def _migration_011_indexes(conn):
+    """查询索引 + 清理 FTS 孤儿行（历史上删文档时顺序写反留下的）。"""
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_chunks_document ON chunks(document_id)")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_chunks_doc_idx ON chunks(document_id, chunk_index)"
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_feedback_user ON feedback(user_id)")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_documents_user_status ON documents(user_id, status)"
+    )
+    # FTS 孤儿清理：chunks_fts 里 chunk_id 已不在 chunks 中的行
+    from backend import fts_index
+    if fts_index.fts_available(conn):
+        fts_index.rebuild(conn)
+
+
 MIGRATIONS = [
     (1, "baseline: documents/chunks/sources/items/ingest_tasks/sessions/messages/chunk_vec/crawl_lock",
      _migration_001_baseline),
@@ -389,6 +414,7 @@ MIGRATIONS = [
     (8, "token_version: users.token_version（token 吊销）", _migration_008_token_version),
     (9, "fts5: chunks_fts 关键词索引（中文 bigram）", _migration_009_fts5),
     (10, "enrich: documents.enrich/enrich_error（异步分析状态）", _migration_010_enrich),
+    (11, "indexes: chunks(document_id)/feedback(user_id)/documents(user_id,status)", _migration_011_indexes),
 ]
 
 
@@ -487,9 +513,16 @@ def init_db():
         applied = {
             row[0] for row in conn.execute("SELECT version FROM schema_migrations")
         }
-        for version, name, fn in MIGRATIONS:
-            if version in applied:
-                continue
+        pending = [m for m in MIGRATIONS if m[0] not in applied]
+        # 迁移前自动备份（库里有数据才备；空库没必要）
+        if pending and applied:
+            try:
+                from backend import db_backup
+                if conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0] > 0:
+                    db_backup.backup_now("pre-migrate-v%d" % pending[0][0])
+            except Exception as exc:
+                print("[db] 迁移前备份失败（继续迁移）：", exc)
+        for version, name, fn in pending:
             fn(conn)
             conn.execute(
                 "INSERT OR REPLACE INTO schema_migrations (version, name) VALUES (?, ?)",

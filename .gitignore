@@ -36,3 +36,5 @@ data/sources.json.tmp
 data/.auth_secret
 
 data/app_settings.json
+
+data/backups/

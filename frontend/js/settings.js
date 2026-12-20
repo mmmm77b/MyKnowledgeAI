@@ -363,6 +363,119 @@ async function renderSettings(s) {
         } catch (e) { sMsg.textContent = "保存失败：" + e.message; }
     });
 
+    // 数据库维护：状态 + 备份 + 恢复 + VACUUM
+    const dbCard = card("🗄️ 数据库维护",
+        "备份 = 在线一致性快照；恢复会覆盖当前库（恢复前自动先备份一份）；VACUUM 压缩碎片");
+    const dbInfo = document.createElement("div");
+    dbInfo.className = "msg";
+    const dbList = document.createElement("div");
+    const dbMsg = document.createElement("div");
+    dbMsg.className = "msg";
+    const dbBtns = document.createElement("div");
+    dbBtns.style.cssText = "display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;";
+
+    function dbBtn(label, handler, primary) {
+        const b = document.createElement("button");
+        b.className = "btn";
+        b.textContent = label;
+        b.style.cssText = "font-size:12px;padding:5px 12px;border-radius:6px;cursor:pointer;" +
+            (primary ? "border:1px solid #1f2328;background:#1f2328;color:#fff;"
+                     : "border:1px solid #d0d7de;background:#fff;");
+        b.addEventListener("click", handler);
+        dbBtns.appendChild(b);
+        return b;
+    }
+
+    async function loadDbStatus() {
+        try {
+            const s = await (await fetch(API + "/db/status")).json();
+            dbInfo.textContent = "schema v" + s.schema_version + " · 文档 " + s.documents +
+                " · 片段 " + s.chunks + " · FTS " + s.fts_rows +
+                (s.fts_orphans ? "（孤儿 " + s.fts_orphans + "）" : "") +
+                " · " + s.journal_mode + " · 外键 " + (s.foreign_keys ? "开" : "关") +
+                " · " + (s.size_bytes / 1024 / 1024).toFixed(2) + " MB";
+        } catch (e) { dbInfo.textContent = "状态读取失败：" + e.message; }
+    }
+
+    async function loadDbBackups() {
+        try {
+            const d = await (await fetch(API + "/db/backups")).json();
+            dbList.innerHTML = "";
+            (d.backups || []).forEach(function (b) {
+                const rowEl = document.createElement("div");
+                rowEl.style.cssText = "display:flex;align-items:center;gap:8px;padding:4px 0;" +
+                    "border-bottom:1px solid #eef1f4;font-size:12px;";
+                const nm = document.createElement("span");
+                nm.textContent = b.name;
+                nm.style.cssText = "flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+                const size = document.createElement("span");
+                size.style.color = "#656d76";
+                size.textContent = (b.size / 1024 / 1024).toFixed(2) + " MB";
+                const rb = document.createElement("button");
+                rb.className = "btn";
+                rb.textContent = "恢复";
+                rb.style.cssText = "font-size:12px;padding:2px 8px;border-radius:6px;" +
+                    "border:1px solid #d0d7de;background:#fff;cursor:pointer;";
+                rb.addEventListener("click", async function () {
+                    if (!confirm("用这份备份覆盖当前数据库？\n" + b.name +
+                                 "\n（覆盖前会自动备份当前状态）")) return;
+                    dbMsg.textContent = "恢复中…";
+                    try {
+                        const resp = await fetch(API + "/db/restore", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ name: b.name }),
+                        });
+                        const data = await resp.json();
+                        if (!resp.ok) throw new Error(data.detail || "HTTP " + resp.status);
+                        dbMsg.textContent = "✅ 已恢复：" + b.name;
+                        loadDbStatus();
+                        loadDbBackups();
+                    } catch (e) { dbMsg.textContent = "恢复失败：" + e.message; }
+                });
+                rowEl.appendChild(nm);
+                rowEl.appendChild(size);
+                rowEl.appendChild(rb);
+                dbList.appendChild(rowEl);
+            });
+            if (!(d.backups || []).length) {
+                dbList.innerHTML = '<div class="msg">还没有备份。</div>';
+            }
+        } catch (e) { dbMsg.textContent = "备份列表读取失败：" + e.message; }
+    }
+
+    dbBtn("💾 立即备份", async function () {
+        dbMsg.textContent = "备份中…";
+        try {
+            const resp = await fetch(API + "/db/backup", { method: "POST" });
+            const data = await resp.json();
+            if (!resp.ok) throw new Error(data.detail || "HTTP " + resp.status);
+            dbMsg.textContent = "✅ 已备份：" + (data.name || "");
+            loadDbStatus();
+            loadDbBackups();
+        } catch (e) { dbMsg.textContent = "备份失败：" + e.message; }
+    }, true);
+    dbBtn("🧹 VACUUM 压缩", async function () {
+        dbMsg.textContent = "VACUUM 中…";
+        try {
+            const resp = await fetch(API + "/db/vacuum", { method: "POST" });
+            const data = await resp.json();
+            if (!resp.ok) throw new Error(data.detail || "HTTP " + resp.status);
+            dbMsg.textContent = "✅ 压缩完成：" +
+                (data.before / 1024 / 1024).toFixed(2) + " MB → " +
+                (data.after / 1024 / 1024).toFixed(2) + " MB";
+            loadDbStatus();
+        } catch (e) { dbMsg.textContent = "VACUUM 失败：" + e.message; }
+    }, false);
+
+    dbCard.appendChild(dbInfo);
+    dbCard.appendChild(dbBtns);
+    dbCard.appendChild(dbList);
+    dbCard.appendChild(dbMsg);
+    sys.appendChild(dbCard);
+    loadDbStatus();
+    loadDbBackups();
+
     // 账户
     const a = document.getElementById("tab-account");
     a.innerHTML = "";

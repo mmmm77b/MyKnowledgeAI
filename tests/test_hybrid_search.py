@@ -87,6 +87,7 @@ def test_keyword_search_returns_chunk_id(test_db):
     from backend.database import get_connection
     conn = get_connection()
     try:
+        conn.execute("INSERT INTO documents (id, filename, content) VALUES (1, 'd.txt', 'body')")
         conn.execute(
             "INSERT INTO chunks (document_id, chunk_index, content) VALUES (1, 0, 'RAG 检索增强生成')"
         )
@@ -137,6 +138,7 @@ def test_fts5_keyword_search(test_db):
     from backend.database import get_connection
     conn = get_connection()
     try:
+        conn.execute("INSERT INTO documents (id, filename, content) VALUES (1, 'd.txt', 'body')")
         conn.execute(
             "INSERT INTO chunks (document_id, chunk_index, content) VALUES (1, 0, 'RAG 检索增强生成')"
         )
@@ -158,6 +160,7 @@ def test_fts5_index_synced_with_chunks(test_db):
     from backend import fts_index
     conn = get_connection()
     try:
+        conn.execute("INSERT INTO documents (id, filename, content) VALUES (1, 'd.txt', 'body')")
         conn.execute(
             "INSERT INTO chunks (document_id, chunk_index, content) VALUES (1, 0, '量子计算')"
         )

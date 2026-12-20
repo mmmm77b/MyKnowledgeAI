@@ -148,6 +148,15 @@ otifications 表（migration v5）+ GET /notifications + POST /notifications/{id
 - 前端：library 列表显示「🔄 分析中…」徽章；hotspots.js 收录后 `pollEnrichForHotspot` 拿笔记；v31
 - 测试 322 → 327（异步管线 3 + 热点/视频各 1）；真机：上传 2.46s 返回，后台 ~15s 完成
 
+### 数据库加固 + 备份/恢复（migration v11）
+
+- **修复 FTS 孤儿 bug**：delete_document 先删 chunks 再删 FTS → 顺序写反（FTS 用 chunks 查 document_id）；改为先删 FTS 再删 chunks；v11 迁移重建 FTS 清掉 9 条历史孤儿
+- **WAL + busy_timeout + foreign_keys=ON**：get_connection 每次设 PRAGMA（journal_mode=wal、busy_timeout=5000、foreign_keys=1）
+- **索引**：migration v11 建 idx_chunks_document / idx_chunks_doc_idx / idx_feedback_user / idx_documents_user_status
+- **备份**：`backend/db_backup.py`（sqlite3 online backup API 一致性快照，data/backups/，保留 10 份，路径防穿越）；迁移前自动备份（pre-migrate-vN）；`POST /db/backup`、`GET /db/backups`、`POST /db/restore`（覆盖前先备份当前）、`POST /db/vacuum`、`GET /db/status`
+- **设置页系统 tab「🗄️ 数据库维护」**：状态行（schema/文档/片段/FTS/WAL/外键/大小）+ 立即备份 + VACUUM + 备份列表逐条恢复；前端 v32
+- 测试 327 → 332（备份/恢复/VACUUM 5 个 + 8 个测试补建文档满足外键约束）
+
 ## [0.1.0] - 2026-12-18
 
 首个正式版本：**本地优先的 AI 技术热点采集 + 个人知识库**（FastAPI + SQLite / Ollama）。

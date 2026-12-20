@@ -348,6 +348,80 @@ def health():
     return {"status": "ok"}
 
 
+# ==================== 数据库备份 / 维护 ====================
+
+@app.get("/db/backups")
+def db_backups():
+    """列出数据库备份（data/backups/，新的在前）。"""
+    from backend import db_backup
+    return {"backups": db_backup.list_backups()}
+
+
+@app.get("/db/status")
+def db_status():
+    """数据库状态：schema 版本、文件大小、WAL、外键、FTS 一致性、chunks 孤儿。"""
+    import os
+    from backend import database
+    from backend import fts_index
+    conn = get_connection()
+    try:
+        version = conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0]
+        chunks_n = conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
+        fts_n = conn.execute("SELECT COUNT(*) FROM chunks_fts").fetchone()[0]
+        fts_orphans = conn.execute(
+            "SELECT COUNT(*) FROM chunks_fts WHERE chunk_id NOT IN (SELECT id FROM chunks)"
+        ).fetchone()[0]
+        journal = conn.execute("PRAGMA journal_mode").fetchone()[0]
+        fk = conn.execute("PRAGMA foreign_keys").fetchone()[0]
+        docs = conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
+    finally:
+        conn.close()
+    size = os.path.getsize(database.DB_PATH) if os.path.exists(database.DB_PATH) else 0
+    return {"schema_version": version, "documents": docs, "chunks": chunks_n,
+            "fts_rows": fts_n, "fts_orphans": fts_orphans,
+            "journal_mode": journal, "foreign_keys": bool(fk),
+            "size_bytes": size}
+
+
+@app.post("/db/backup")
+def db_backup_now():
+    """立即做一份一致性备份。"""
+    from backend import db_backup
+    try:
+        path = db_backup.backup_now("manual")
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"备份失败：{type(exc).__name__}: {exc}")
+    return {"ok": True, "name": path.name if path else "", "backups": db_backup.list_backups()}
+
+
+class RestoreIn(BaseModel):
+    name: str = ""
+
+
+@app.post("/db/restore")
+def db_restore(payload: RestoreIn):
+    """用备份覆盖主库（覆盖前会先把当前状态备份一份）。"""
+    from backend import db_backup
+    try:
+        db_backup.restore(payload.name)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"恢复失败：{type(exc).__name__}: {exc}")
+    return {"ok": True, "restored": payload.name}
+
+
+@app.post("/db/vacuum")
+def db_vacuum():
+    """VACUUM：压缩数据库碎片。"""
+    from backend import db_backup
+    try:
+        sizes = db_backup.vacuum()
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"VACUUM 失败：{type(exc).__name__}: {exc}")
+    return {"ok": True, **sizes}
+
+
 @app.get("/metrics")
 def prometheus_metrics():
     """Prometheus 文本格式指标（进程内计数，手写 exposition 格式）。"""
@@ -824,9 +898,10 @@ def delete_document(document_id: int, request: Request):
         if row is None:
             raise HTTPException(status_code=404, detail="文档不存在")
 
-        conn.execute("DELETE FROM chunks WHERE document_id = ?", (document_id,))
         from backend import fts_index
-        fts_index.delete_document_chunks(conn, document_id)   # FTS5 索引同步删除
+        # 顺序很重要：先删 FTS（它要用 chunks 里的 document_id 找行），再删 chunks
+        fts_index.delete_document_chunks(conn, document_id)
+        conn.execute("DELETE FROM chunks WHERE document_id = ?", (document_id,))
         conn.execute("DELETE FROM documents WHERE id = ?", (document_id,))
         conn.execute(
             "UPDATE items SET document_id = NULL WHERE document_id = ?",
