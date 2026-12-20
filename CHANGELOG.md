@@ -117,6 +117,14 @@ otifications 表（migration v5）+ GET /notifications + POST /notifications/{id
 - 前端：Agent 页顶部显示当前模式（function calling / 文本 ReAct）；v28
 - 测试 309 → 312；真机验证 Agent `steps = tool search_kb → final`，答案引用知识库
 
+### 安全补全 token 吊销 + MCP Server 侧
+
+- **token 吊销**：`users.token_version`（migration v8）+ JWT payload 带 `tv`；`/auth/logout` 新增；改密码/禁用用户/登出 → token_version+1 使旧 token 立即失效；中间件校验 `is_token_revoked`
+- **MCP Server 侧**：`backend/mcp_server.py`（mcp 2.x MCPServer）暴露 `search_kb` / `ask_kb` / `kb_stats`；stdio（`python -m backend.mcp_server`）或 `--http`；外部 AI 客户端可接知识库
+- 前端：设置页系统 tab 加「🔌 MCP Server」使用说明卡片；v29
+- 测试：token 吊销 3 个 + MCP Server 3 个；conftest 加 autouse ratelimit.reset（修测试间 429 污染）
+- 测试 312 → 318
+
 ## [0.1.0] - 2026-12-18
 
 首个正式版本：**本地优先的 AI 技术热点采集 + 个人知识库**（FastAPI + SQLite / Ollama）。

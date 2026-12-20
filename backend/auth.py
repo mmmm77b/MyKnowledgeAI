@@ -152,11 +152,49 @@ def _sign(message: bytes) -> str:
 def create_token(user_id: int, username: str, ttl_seconds: int = TOKEN_TTL_SECONDS) -> str:
     header = {"alg": "HS256", "typ": "JWT"}
     now = int(time.time())
-    payload = {"sub": user_id, "username": username, "iat": now, "exp": now + ttl_seconds}
+    tv = _token_version(user_id)
+    payload = {"sub": user_id, "username": username, "iat": now,
+               "exp": now + ttl_seconds, "tv": tv}
     h = _b64e(json.dumps(header, separators=(",", ":")).encode())
     p = _b64e(json.dumps(payload, separators=(",", ":")).encode())
     sig = _sign(f"{h}.{p}".encode())
     return f"{h}.{p}.{sig}"
+
+
+def _token_version(user_id: int) -> int:
+    """当前用户的 token_version（没有/老库 → 0）。"""
+    conn = get_connection()
+    try:
+        row = conn.execute("SELECT token_version FROM users WHERE id = ?",
+                           (user_id,)).fetchone()
+        if not row:
+            return 0
+        return int(row["token_version"] or 0)
+    except Exception:
+        return 0
+    finally:
+        conn.close()
+
+
+def bump_token_version(user_id: int):
+    """使该用户已签发的所有 token 失效（改密码/禁用/登出时调）。"""
+    conn = get_connection()
+    try:
+        conn.execute(
+            "UPDATE users SET token_version = COALESCE(token_version, 0) + 1 WHERE id = ?",
+            (user_id,),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def is_token_revoked(payload: dict) -> bool:
+    """token 里的 tv 和库里当前 token_version 不一致 → 已被吊销。"""
+    uid = payload.get("sub")
+    if uid is None:
+        return True
+    return int(payload.get("tv", 0) or 0) != _token_version(uid)
 
 
 def decode_token(token: str):

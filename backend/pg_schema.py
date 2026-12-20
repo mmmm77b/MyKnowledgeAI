@@ -114,7 +114,8 @@ CREATE TABLE IF NOT EXISTS users (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     is_admin INTEGER DEFAULT 0,
     disabled INTEGER DEFAULT 0,
-    mainline TEXT
+    mainline TEXT,
+    token_version INTEGER DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS automations (
@@ -168,4 +169,5 @@ PG_MIGRATION_ROWS = [
     (5, "notifications: 自动化通知"),
     (6, "messages.sources: 历史消息带参考片段"),
     (7, "content_agent: users.mainline + documents.status/md5/recommend"),
+    (8, "token_version: users.token_version（token 吊销）"),
 ]

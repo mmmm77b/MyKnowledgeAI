@@ -212,6 +212,27 @@ async function renderSettings(s) {
     sc.appendChild(rw.box);
     sc.appendChild(row("鉴权（MKAI_AUTH）", system.auth_enabled ? "已开启" : "未开启（单机）"));
     sc.appendChild(row("MCP 外部工具 server", system.mcp_servers != null ? system.mcp_servers : 0));
+
+    // MCP Server 侧（对外暴露知识库给外部 AI 客户端）
+    const mcpCard = card("🔌 MCP Server（对外提供知识库）",
+        "外部 AI 客户端（Claude 桌面版 / IDE）可以通过 MCP 调用你的知识库：search_kb / ask_kb / kb_stats");
+    const code = document.createElement("pre");
+    code.style.cssText = "background:#f6f8fa;padding:10px 12px;border-radius:8px;font-size:12px;" +
+        "overflow:auto;margin:6px 0;white-space:pre-wrap;word-break:break-all;";
+    code.textContent = "命令行：python -m backend.mcp_server\n" +
+        "（stdio 传输；加 --http 走 streamable-http，默认 :8765）\n\n" +
+        "Claude Desktop 的 mcpServers 配置：\n" +
+        JSON.stringify({
+            mcpServers: {
+                myknowledgeai: {
+                    command: "D:/kafa/AIProjects/MyKnowledegeAI/.venv/Scripts/python.exe",
+                    args: ["-m", "backend.mcp_server"],
+                    cwd: "D:/kafa/AIProjects/MyKnowledegeAI",
+                },
+            },
+        }, null, 2);
+    mcpCard.appendChild(code);
+    sys.appendChild(mcpCard);
     const sSave = document.createElement("button");
     sSave.className = "btn";
     sSave.textContent = "保存系统设置";

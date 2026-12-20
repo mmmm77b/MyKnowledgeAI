@@ -347,6 +347,11 @@ def _migration_007_content_agent(conn):
     conn.execute("CREATE INDEX IF NOT EXISTS idx_documents_status ON documents(status)")
 
 
+def _migration_008_token_version(conn):
+    """token 吊销：users.token_version，签发时写进 payload；改密码/禁用/登出时 +1。"""
+    _ensure_column(conn, "users", "token_version", "INTEGER DEFAULT 0")
+
+
 MIGRATIONS = [
     (1, "baseline: documents/chunks/sources/items/ingest_tasks/sessions/messages/chunk_vec/crawl_lock",
      _migration_001_baseline),
@@ -356,6 +361,7 @@ MIGRATIONS = [
     (5, "notifications: 自动化通知", _migration_005_notifications),
     (6, "messages.sources: 历史消息带参考片段", _migration_006_message_sources),
     (7, "content_agent: users.mainline + documents.status/md5/recommend", _migration_007_content_agent),
+    (8, "token_version: users.token_version（token 吊销）", _migration_008_token_version),
 ]
 
 
@@ -423,6 +429,7 @@ def _pg_init():
             conn.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'active'")
             conn.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS md5 TEXT")
             conn.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS recommend TEXT")
+            conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER DEFAULT 0")
         except Exception as exc:
             print(f"[pg_init] content_agent 列补齐失败：{exc}")
             conn.rollback()

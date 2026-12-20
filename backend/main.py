@@ -168,6 +168,8 @@ async def auth_middleware(request: Request, call_next):
 
     token = _bearer_token(request)
     payload = auth.decode_token(token) if token else None
+    if payload and auth.is_token_revoked(payload):
+        payload = None
     if not payload:
         rid = _rid(request) or uuid.uuid4().hex[:12]
         # 这个中间件比 request_context 外面一圈，request.state.request_id 可能还没设
@@ -291,6 +293,18 @@ def change_password(payload: ChangePasswordIn, request: Request):
     if not row or not _auth.verify_password(payload.old_password, row["password_hash"]):
         raise HTTPException(status_code=400, detail="旧密码不对")
     _auth.update_password(uid, payload.new_password)
+    _auth.bump_token_version(uid)   # 旧 token 全部失效
+    return {"ok": True}
+
+
+@app.post("/auth/logout")
+def auth_logout(request: Request):
+    """登出：递增 token_version，让当前 token 立即失效（需要鉴权开启）。"""
+    from backend import auth as _auth
+    user = getattr(request.state, "user", None) or {}
+    uid = user.get("sub")
+    if uid is not None:
+        _auth.bump_token_version(uid)
     return {"ok": True}
 
 
@@ -1686,6 +1700,9 @@ def auth_update_user(user_id: int, payload: dict, request: Request):
     conn = get_connection()
     try:
         sets = ", ".join(f"{k} = ?" for k in fields)
+        if fields.get("disabled"):
+            # 禁用用户 → 递增 token_version，让已签发的 token 立刻失效
+            sets += ", token_version = COALESCE(token_version, 0) + 1"
         cur = conn.execute(f"UPDATE users SET {sets} WHERE id = ?",
                            (*fields.values(), user_id))
         conn.commit()
