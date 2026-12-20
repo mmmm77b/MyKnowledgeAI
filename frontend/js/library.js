@@ -309,10 +309,14 @@ function showNoteEditor(container, data) {
             if (!resp.ok) throw new Error(res.detail || ("HTTP " + resp.status));
 
             data.note = res.note;
+            data.has_note = true;
+            data.tldr = res.note && res.note.tldr;
+            data.tags = (res.note && res.note.tags) || [];
             container.innerHTML = "";
             renderNote(container, data);
             renderRaw(container, data);
             renderActions(container, data, container.parentElement);
+            renderList();   // 列表项的「无笔记」标签也要刷新
         } catch (error) {
             msg.textContent = "保存失败：" + error.message;
             save.disabled = false;

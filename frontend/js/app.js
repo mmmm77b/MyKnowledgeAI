@@ -367,9 +367,17 @@ async function switchSession(sessionId) {
     try {
         const data = await apiGet(`/sessions/${sessionId}/messages`);
         const messages = data.messages || [];
-        messages.forEach(function (m) {
+        messages.forEach(function (m, idx) {
             if (m.role === "user" || m.role === "assistant") {
-                addMessage(m.role, m.content, false);
+                const div = addMessage(m.role, m.content, false);
+                if (m.role === "assistant") {
+                    // 历史回答也要有 👍/👎 和引用角标（之前刷新后这些会丢）
+                    const prevUser = messages.slice(0, idx).reverse()
+                        .find(function (x) { return x.role === "user"; });
+                    addFeedback(div, prevUser ? prevUser.content : "", m.content);
+                    const contentEl = div.querySelector(".message-content");
+                    if (contentEl) decorateCitations(contentEl, div);
+                }
             }
         });
         // 渲染完统一滚到底
