@@ -62,7 +62,36 @@ def _load_chunks(user_id=None):
 
 
 def keyword_search(query, top_k=5, user_id=None):
-    """简化 BM25：按词频打分，文档频率做 IDF 加权。"""
+    """关键词检索：优先 FTS5 索引（chunks_fts），不可用/异常时回退内存 BM25。"""
+    query_tokens = _tokenize(query)
+    if not query_tokens:
+        return []
+
+    # 优先 FTS5（SQLite 模式；老库/PG 模式没有表 → 回退）
+    try:
+        from backend import fts_index
+        conn = get_connection()
+        try:
+            if fts_index.fts_available(conn):
+                fts_results = fts_index.search(conn, query, top_k=top_k,
+                                               user_id=user_id)
+                if fts_results:
+                    return fts_results
+                # FTS 没命中 → 可能索引没同步（直插的 chunks），确保同步后再查一次
+                if fts_index.ensure_synced(conn):
+                    return fts_index.search(conn, query, top_k=top_k,
+                                            user_id=user_id)
+                return []
+        finally:
+            conn.close()
+    except Exception:
+        pass   # 任何异常都回退内存 BM25
+
+    return _keyword_search_memory(query, top_k=top_k, user_id=user_id)
+
+
+def _keyword_search_memory(query, top_k=5, user_id=None):
+    """旧的简化 BM25（内存全表扫描）——FTS5 不可用时的兜底。"""
     query_tokens = _tokenize(query)
     if not query_tokens:
         return []

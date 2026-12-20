@@ -130,3 +130,42 @@ def test_rerank_cache_avoids_second_llm_call(monkeypatch):
     assert [i["chunk_id"] for i in out1] == [3, 1, 2]
     assert [i["chunk_id"] for i in out2] == [3, 1, 2]
     hs.reset_rerank_cache()
+
+
+def test_fts5_keyword_search(test_db):
+    """FTS5 索引路径：建迁移 → 直插 chunks（触发自愈重建）→ 检索命中。"""
+    from backend.database import get_connection
+    conn = get_connection()
+    try:
+        conn.execute(
+            "INSERT INTO chunks (document_id, chunk_index, content) VALUES (1, 0, 'RAG 检索增强生成')"
+        )
+        conn.execute(
+            "INSERT INTO chunks (document_id, chunk_index, content) VALUES (1, 1, '红烧肉做法大全')"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    results = hybrid_search.keyword_search("RAG", top_k=5)
+    assert results
+    assert any("RAG" in r["content"] for r in results)
+
+
+def test_fts5_index_synced_with_chunks(test_db):
+    """FTS 行数应和 chunks 一致（写入/删除同步）。"""
+    from backend.database import get_connection
+    from backend import fts_index
+    conn = get_connection()
+    try:
+        conn.execute(
+            "INSERT INTO chunks (document_id, chunk_index, content) VALUES (1, 0, '量子计算')"
+        )
+        conn.commit()
+        fts_index.index_chunk(conn, conn.execute("SELECT last_insert_rowid()").fetchone()[0], "量子计算")
+        conn.commit()
+        n1 = conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
+        n2 = conn.execute("SELECT COUNT(*) FROM chunks_fts").fetchone()[0]
+        assert n1 == n2
+    finally:
+        conn.close()

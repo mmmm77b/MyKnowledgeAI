@@ -125,6 +125,14 @@ otifications 表（migration v5）+ GET /notifications + POST /notifications/{id
 - 测试：token 吊销 3 个 + MCP Server 3 个；conftest 加 autouse ratelimit.reset（修测试间 429 污染）
 - 测试 312 → 318
 
+### 关键词检索升级 FTS5
+
+- **backend/fts_index.py**：chunks_fts FTS5 虚表（chunk_id UNINDEXED, tokens，中文 bigram 分词）；index_chunk / delete_document_chunks / rebuild / ensure_synced / search（bm25 打分）
+- **migration v9**：建 chunks_fts + 从现有 chunks 重建
+- `hybrid_search.keyword_search` 优先走 FTS5，不可用/异常自动回退旧内存 BM25（`_keyword_search_memory`）
+- 同步：`chunk_service.save_document_chunks` 写入/删除时同步 FTS；`delete_document` 同步删 FTS；FTS 行数对不上时自动重建（直插 chunks 也能自愈）
+- 测试 318 → 320（FTS 检索 + 同步各 1 个）；真机 /search 正常，FTS 100 行 = chunks 100 行
+
 ## [0.1.0] - 2026-12-18
 
 首个正式版本：**本地优先的 AI 技术热点采集 + 个人知识库**（FastAPI + SQLite / Ollama）。

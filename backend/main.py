@@ -811,6 +811,8 @@ def delete_document(document_id: int, request: Request):
             raise HTTPException(status_code=404, detail="文档不存在")
 
         conn.execute("DELETE FROM chunks WHERE document_id = ?", (document_id,))
+        from backend import fts_index
+        fts_index.delete_document_chunks(conn, document_id)   # FTS5 索引同步删除
         conn.execute("DELETE FROM documents WHERE id = ?", (document_id,))
         conn.execute(
             "UPDATE items SET document_id = NULL WHERE document_id = ?",

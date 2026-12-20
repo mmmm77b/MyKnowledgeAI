@@ -60,6 +60,8 @@ def save_document_chunks(document_id: int, text: str):
                 "(SELECT id FROM chunks WHERE document_id = ?)",
                 (document_id,)
             )
+        from backend import fts_index
+        fts_index.delete_document_chunks(conn, document_id)   # FTS5 索引同步删除
         cursor.execute(
             "DELETE FROM chunks WHERE document_id = ?",
             (document_id,)
@@ -79,6 +81,7 @@ def save_document_chunks(document_id: int, text: str):
                     (document_id, start + offset, chunk, json.dumps(vector))
                 )
                 chunk_id = cursor.lastrowid
+                fts_index.index_chunk(conn, chunk_id, chunk)   # FTS5 索引同步写入
                 if use_vec:
                     cursor.execute(
                         "INSERT INTO chunk_vec (chunk_id, embedding) VALUES (?, ?)",

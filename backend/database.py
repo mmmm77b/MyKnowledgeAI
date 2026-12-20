@@ -352,6 +352,22 @@ def _migration_008_token_version(conn):
     _ensure_column(conn, "users", "token_version", "INTEGER DEFAULT 0")
 
 
+def _migration_009_fts5(conn):
+    """关键词检索升级：chunks_fts（FTS5 虚表，中文 bigram 分词）。
+
+    列：chunk_id（不索引）、tokens（bigram 串）。
+    查询时 JOIN chunks 取回正文，并用 bm25() 打分。
+    """
+    conn.execute(
+        """
+        CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts
+        USING fts5(chunk_id UNINDEXED, tokens, tokenize='unicode61')
+        """
+    )
+    from backend import fts_index
+    fts_index.rebuild(conn)
+
+
 MIGRATIONS = [
     (1, "baseline: documents/chunks/sources/items/ingest_tasks/sessions/messages/chunk_vec/crawl_lock",
      _migration_001_baseline),
@@ -362,6 +378,7 @@ MIGRATIONS = [
     (6, "messages.sources: 历史消息带参考片段", _migration_006_message_sources),
     (7, "content_agent: users.mainline + documents.status/md5/recommend", _migration_007_content_agent),
     (8, "token_version: users.token_version（token 吊销）", _migration_008_token_version),
+    (9, "fts5: chunks_fts 关键词索引（中文 bigram）", _migration_009_fts5),
 ]
 
 
