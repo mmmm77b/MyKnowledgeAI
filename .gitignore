@@ -1,4 +1,4 @@
-# Python缓存
+﻿# Python缓存
 __pycache__/
 *.py[cod]
 *.pyc
@@ -43,4 +43,5 @@ data/backups/
 desktop/node_modules/
 desktop/dist/
 desktop/backend-dist/
+desktop/build/
 desktop/assets/*.ico.bak
