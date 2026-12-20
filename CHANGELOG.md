@@ -70,6 +70,11 @@ otifications 表（migration v5）+ GET /notifications + POST /notifications/{id
 - 题库：`data/eval_set.json` 30 → 76 题（66 正例 + 10 负例）；`eval_retrieval.py` 支持 `negative` 题（`forbidden_keywords`，统计泄漏率）
 - 新基线（hit@3 / hit@1 / MRR / 负例泄漏率）：100% / 98.5% / 0.992 / 10%（1 题泄漏）
 
+### SSRF 防护（抓网页安全锁）
+
+- `backend/extract.py` 新增 `validate_url()`：入口校验只允许 http/https + DNS 解析后拒绝内网/环回/链路本地/云元数据地址；`extract_article` 抓取前先校验
+- 测试 280 → 285（`tests/test_ssrf.py` 5 个）
+
 ## [0.1.0] - 2026-12-18
 
 首个正式版本：**本地优先的 AI 技术热点采集 + 个人知识库**（FastAPI + SQLite / Ollama）。
