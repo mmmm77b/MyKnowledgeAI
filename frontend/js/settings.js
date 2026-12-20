@@ -93,7 +93,7 @@ async function renderSettings(s) {
     const extSaveBtn = document.createElement("button");
     extSaveBtn.className = "btn";
     extSaveBtn.textContent = "保存配置";
-    saveBtn.style.cssText = "font-size:13px;padding:6px 14px;border-radius:8px;border:1px solid #1f2328;background:#1f2328;color:#fff;cursor:pointer;";
+    extSaveBtn.style.cssText = "font-size:13px;padding:6px 14px;border-radius:8px;border:1px solid #1f2328;background:#1f2328;color:#fff;cursor:pointer;";
     const testBtn = document.createElement("button");
     testBtn.className = "btn";
     testBtn.textContent = "测试连接";
@@ -197,8 +197,8 @@ async function renderSettings(s) {
         const ml = await (await fetch(API + "/profile/mainline")).json();
         ta.value = ml.mainline || "";
     } catch (e) {}
-    extSaveBtn.addEventListener("click", async function () {
-        extSaveBtn.disabled = true;
+    saveBtn.addEventListener("click", async function () {
+        saveBtn.disabled = true;
         mMsg.textContent = "保存中…";
         try {
             const resp = await fetch(API + "/profile/mainline", {
