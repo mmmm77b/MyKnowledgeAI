@@ -65,6 +65,8 @@ async function renderSettings(s) {
     mc.appendChild(row("provider", model.provider));
     mc.appendChild(row("model", model.model));
     mc.appendChild(row("base_url", model.base_url));
+    mc.appendChild(row("图片理解 (vision)", model.vision ? "✅ 支持" : "❌ 不支持（配视觉模型后自动开）"));
+    mc.appendChild(row("工具调用 (function calling)", model.tools ? "✅ 支持" : "❌ 不支持"));
     m.appendChild(mc);
 
     // 外部大模型配置（base_url / api_key / model 可改，存 data/llm_config.json）
