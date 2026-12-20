@@ -82,12 +82,26 @@ def _ocr_pdf(data: bytes) -> str:
 
 
 def _extract_image(data: bytes) -> str:
-    """图片（.png/.jpg）→ OCR 文本。需要 pytesseract + tesseract。"""
+    """图片（.png/.jpg）→ 文字。优先视觉模型描述 + OCR；都没有就报错。"""
+    # 1) 外部视觉模型（MKAI_LLM_BASE_URL 或 Ollama 视觉模型）→ 画面描述
+    try:
+        from backend import llm
+        if llm._openai_base_url() or _ollama_has_vision():
+            desc = llm.chat_with_vision(
+                "请用中文描述这张图片：可见文字（逐条列出）、主要内容、类型（截图/图表/照片等）。",
+                data,
+            )
+            if desc and desc.strip():
+                return "【图片内容】\n" + desc.strip()
+    except Exception:
+        pass   # 视觉模型不可用 → 退回 OCR
+
+    # 2) OCR 兜底
     try:
         import pytesseract
         from PIL import Image
     except ImportError:
-        raise ValueError("图片 OCR 需要 pytesseract + Pillow（未安装）")
+        raise ValueError("图片没有视觉模型可用，且未安装 pytesseract + Pillow（OCR）")
     import io
 
     try:
@@ -96,8 +110,20 @@ def _extract_image(data: bytes) -> str:
     except Exception as exc:
         raise ValueError(f"图片 OCR 失败：{exc}")
     if not text.strip():
-        raise ValueError("图片里没 OCR 到文字")
+        raise ValueError("图片里没 OCR 到文字，也没配视觉模型")
     return text
+
+
+def _ollama_has_vision():
+    """检查本地 Ollama 是否装了视觉模型（qwen2.5vl / llava 之类）。"""
+    try:
+        import requests
+        from backend.llm import OLLAMA_HOST
+        r = requests.get(OLLAMA_HOST + "/api/tags", timeout=5)
+        names = " ".join(m.get("name", "") for m in r.json().get("models", []))
+        return any(k in names for k in ("vl", "llava", "vision", "minicpm-v", "gemma3"))
+    except Exception:
+        return False
 
 
 def _extract_pdf(data: bytes) -> str:

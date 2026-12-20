@@ -1,6 +1,8 @@
 # 导入 requests 库，用来发送 http 请求，和 Ollama 通信
+import base64
 import json
 import os
+from pathlib import Path
 
 import requests
 
@@ -13,6 +15,9 @@ CHAT_MODEL = "qwen3:8b"
 # 让模型常驻，避免每次冷启动（实测卸载后首次调用要 20 秒以上）
 KEEP_ALIVE = "24h"
 
+# 配置文件（设置页改的外部模型配置；环境变量优先于文件）
+CONFIG_PATH = Path(__file__).resolve().parent.parent / "data" / "llm_config.json"
+
 
 # ---------------------------------------------------------------- 多模型接入
 # 默认走 Ollama（本地）。设了 MKAI_LLM_BASE_URL → 走 OpenAI 兼容的
@@ -24,16 +29,46 @@ KEEP_ALIVE = "24h"
 # 没设 MKAI_LLM_BASE_URL → 还是原来的 Ollama。embedding 仍走 Ollama bge-m3。
 
 def _openai_base_url():
-    return os.environ.get("MKAI_LLM_BASE_URL", "").strip().rstrip("/")
+    v = os.environ.get("MKAI_LLM_BASE_URL", "").strip().rstrip("/")
+    if v:
+        return v
+    return _load_config().get("base_url", "").strip().rstrip("/")
 
 
 def _openai_model():
-    return os.environ.get("MKAI_LLM_MODEL", "").strip() or CHAT_MODEL
+    v = os.environ.get("MKAI_LLM_MODEL", "").strip()
+    if v:
+        return v
+    return _load_config().get("model", "").strip() or CHAT_MODEL
+
+
+def _openai_api_key():
+    v = os.environ.get("MKAI_LLM_API_KEY", "").strip()
+    if v:
+        return v
+    return _load_config().get("api_key", "").strip()
+
+
+def _load_config():
+    """data/llm_config.json（设置页写的配置）。没有/读坏 → 空 dict。"""
+    try:
+        if CONFIG_PATH.exists():
+            return json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        pass
+    return {}
+
+
+def save_config(cfg: dict):
+    """写配置文件（设置页保存用）。"""
+    CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    CONFIG_PATH.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n",
+                           encoding="utf-8")
 
 
 def _openai_headers():
     headers = {"Content-Type": "application/json"}
-    key = os.environ.get("MKAI_LLM_API_KEY", "").strip()
+    key = _openai_api_key()
     if key:
         headers["Authorization"] = "Bearer " + key
     return headers
@@ -86,8 +121,87 @@ def llm_info():
     """当前 LLM 配置（/llm/info 用）。"""
     if _openai_base_url():
         return {"provider": "openai-compatible", "base_url": _openai_base_url(),
-                "model": _openai_model()}
-    return {"provider": "ollama", "base_url": OLLAMA_HOST, "model": CHAT_MODEL}
+                "model": _openai_model(), "vision": True, "tools": True}
+    return {"provider": "ollama", "base_url": OLLAMA_HOST, "model": CHAT_MODEL,
+            "vision": False, "tools": False}
+
+
+# ---------------------------------------------------------------- 图片理解（vision）
+
+def chat_with_vision(prompt, image_bytes, mime="image/png"):
+    """图片理解：把图片给模型，按 prompt 描述/回答。
+
+    OpenAI 兼容 → content 里 image_url（base64 data URL）。
+    Ollama → /api/chat 的 images 字段（需要装了视觉模型，如 qwen2.5vl / llava）。
+    """
+    b64 = base64.b64encode(image_bytes).decode("utf-8")
+    if _openai_base_url():
+        messages = [{"role": "user", "content": [
+            {"type": "text", "text": prompt},
+            {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}},
+        ]}]
+        return _openai_chat(messages)
+
+    payload = {
+        "model": CHAT_MODEL,
+        "messages": [{"role": "user", "content": prompt, "images": [b64]}],
+        "stream": False,
+        "keep_alive": KEEP_ALIVE,
+        "options": {"temperature": 0.2},
+    }
+    response = requests.post(OLLAMA_CHAT_URL, json=payload, timeout=300)
+    response.raise_for_status()
+    return response.json()["message"]["content"]
+
+
+# ---------------------------------------------------------------- 工具调用（function calling）
+
+def chat_with_tools(messages, tools):
+    """原生 function calling：模型返回 tool_calls（[{name, arguments}]），没有返回 None。
+
+    tools 形如 [{"type":"function","function":{"name":"search_kb","description":"...",
+                  "parameters":{"type":"object","properties":{...}}}}]
+    OpenAI 兼容 → tools + tool_choice:auto。
+    Ollama → /api/chat 的 tools 字段（qwen3 支持）。
+    """
+    if _openai_base_url():
+        response = requests.post(
+            _openai_base_url() + "/chat/completions",
+            headers=_openai_headers(),
+            json={"model": _openai_model(), "messages": messages,
+                  "tools": tools, "tool_choice": "auto", "temperature": 0.2},
+            timeout=300,
+        )
+        response.raise_for_status()
+        msg = response.json()["choices"][0]["message"]
+        calls = msg.get("tool_calls") or []
+        out = []
+        for c in calls:
+            args = {}
+            try:
+                args = json.loads((c.get("function") or {}).get("arguments") or "{}")
+            except json.JSONDecodeError:
+                pass
+            out.append({"name": (c.get("function") or {}).get("name", ""), "arguments": args})
+        return out or None
+
+    payload = {
+        "model": CHAT_MODEL,
+        "messages": messages,
+        "tools": tools,
+        "stream": False,
+        "keep_alive": KEEP_ALIVE,
+        "options": {"temperature": 0.2},
+    }
+    response = requests.post(OLLAMA_CHAT_URL, json=payload, timeout=300)
+    response.raise_for_status()
+    msg = response.json().get("message") or {}
+    calls = msg.get("tool_calls") or []
+    out = []
+    for c in calls:
+        fn = c.get("function") or {}
+        out.append({"name": fn.get("name", ""), "arguments": fn.get("arguments") or {}})
+    return out or None
 
 
 def chat_with_llm(prompt: str, think=None) -> str:

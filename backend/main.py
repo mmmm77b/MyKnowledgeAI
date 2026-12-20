@@ -322,6 +322,62 @@ def llm_info():
     return llm.llm_info()
 
 
+@app.get("/llm/config")
+def llm_config_get():
+    """外部大模型配置（data/llm_config.json；环境变量优先）。"""
+    from backend import llm
+    return {"base_url": llm._openai_base_url(), "model": llm._openai_model(),
+            "api_key": llm._openai_api_key()}
+
+
+class LlmConfigIn(BaseModel):
+    base_url: str = ""
+    api_key: str = ""
+    model: str = ""
+
+
+@app.put("/llm/config")
+def llm_config_put(payload: LlmConfigIn):
+    """保存外部大模型配置到 data/llm_config.json（设置页用）。"""
+    from backend import llm
+    llm.save_config({"base_url": payload.base_url.strip().rstrip("/"),
+                     "api_key": payload.api_key.strip(),
+                     "model": payload.model.strip()})
+    return llm.llm_info()
+
+
+class VisionIn(BaseModel):
+    prompt: str = "请描述这张图片的内容。"
+    image_base64: str = ""
+
+
+@app.post("/llm/vision")
+def llm_vision(payload: VisionIn):
+    """图片理解：base64 图片 + prompt → 模型描述（外部视觉模型或 Ollama 视觉模型）。"""
+    import base64 as _b64
+    from backend import llm
+    try:
+        image_bytes = _b64.b64decode(payload.image_base64)
+    except Exception:
+        raise HTTPException(status_code=400, detail="image_base64 不是合法 base64")
+    try:
+        text = llm.chat_with_vision(payload.prompt, image_bytes)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"视觉模型调用失败：{type(exc).__name__}: {exc}")
+    return {"text": text}
+
+
+@app.post("/llm/test")
+def llm_test():
+    """测试当前 LLM 连接：发一句「回复 ok」。"""
+    from backend import llm
+    try:
+        reply = llm.chat_with_llm("只回复两个字母：ok")
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"连接失败：{type(exc).__name__}: {exc}")
+    return {"ok": True, "reply": reply[:100]}
+
+
 @app.get("/settings")
 def get_settings(request: Request):
     """设置页的只读快照（壳子）：把散在各处的「当前配置」聚成一个 JSON。

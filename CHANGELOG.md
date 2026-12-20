@@ -94,6 +94,13 @@ otifications 表（migration v5）+ GET /notifications + POST /notifications/{id
 - 做不了的三项（抖音收藏 / 图片描述 / 视频要点）解决方案已写进 `docs/升级路线.md` §8
 - 测试 290 → 297；前端 v23
 
+### 外部大模型接口
+
+- **vision**：`llm.chat_with_vision(prompt, image_bytes)`（OpenAI 兼容 image_url base64 / Ollama 视觉模型 images）；`doc_parse._extract_image` 有视觉模型时先出「画面描述」再 OCR 兜底；`POST /llm/vision`
+- **function calling**：`llm.chat_with_tools(messages, tools)`（OpenAI 兼容 tools+tool_choice / Ollama tools）
+- **配置可改**：`data/llm_config.json`（环境变量优先）+ `GET/PUT /llm/config` + `POST /llm/test`（测试连接）；设置页「🔌 外部大模型接口」可填 base_url/key/model 并测试
+- 测试 297 → 304；前端 v24
+
 ## [0.1.0] - 2026-12-18
 
 首个正式版本：**本地优先的 AI 技术热点采集 + 个人知识库**（FastAPI + SQLite / Ollama）。
