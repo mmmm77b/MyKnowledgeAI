@@ -29,3 +29,17 @@ def test_parse_action_without_input():
 
 def test_tools_registered():
     assert set(agent.TOOLS) == {"search_kb", "fetch_url", "summarize", "web_search"}
+
+
+def test_search_kb_import_is_callable():
+    """回归：agent 里 `from backend import hybrid_search` 会把模块当函数调用。
+    这里要求 agent.hybrid_search 必须是可调用的函数。"""
+    assert callable(agent.hybrid_search)
+
+
+def test_search_kb_tool_returns_numbered_lines(monkeypatch):
+    monkeypatch.setattr(agent, "hybrid_search", lambda q, top_k=3, user_id=None: [
+        {"content": "片段一" * 30, "score": 0.9}])
+    monkeypatch.setattr(agent, "_CURRENT_USER", __import__("contextvars").ContextVar("x", default=0))
+    out = agent._tool_search_kb("q")
+    assert "[1]" in out and "片段一" in out
