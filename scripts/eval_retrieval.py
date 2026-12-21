@@ -76,7 +76,6 @@ def evaluate(items, top_k=3, use_rerank=True):
                 "negative": True,
                 "leaked": rank is not None,
                 "leak_rank": rank,
-                "top1": (results[0].get("content") or "")[:60] if results else "",
             })
         else:
             details.append({
@@ -85,7 +84,6 @@ def evaluate(items, top_k=3, use_rerank=True):
                 "negative": False,
                 "hit": rank is not None,
                 "rank": rank,
-                "top1": (results[0].get("content") or "")[:60] if results else "",
             })
     return details
 
@@ -94,15 +92,21 @@ def summarize(details, k):
     """分正例/负例统计。负例正确 = 没泄漏。"""
     positives = [d for d in details if not d.get("negative")]
     negatives = [d for d in details if d.get("negative")]
+    leaked_at_1 = sum(1 for d in negatives if d.get("leak_rank") == 1)
+    leaked_at_k = sum(1 for d in negatives if d.get("leaked"))
+    leak_rate_at_1 = round(leaked_at_1 / len(negatives), 4) if negatives else 0.0
+    leak_rate_at_k = round(leaked_at_k / len(negatives), 4) if negatives else 0.0
 
     n = len(positives)
     if not n:
-        leaked = [d for d in negatives if d.get("leaked")]
         return {
             "n": 0,
             "negative_total": len(negatives),
-            "negative_leaked": len(leaked),
-            "negative_leak_rate": round(len(leaked) / len(negatives), 4) if negatives else 0.0,
+            "negative_leaked": leaked_at_k,
+            "negative_leak_rate": leak_rate_at_k,
+            "negative_leaked_at_1": leaked_at_1,
+            "negative_leak_rate_at_1": leak_rate_at_1,
+            "negative_leak_rate_at_k": leak_rate_at_k,
         }
 
     hits = [d for d in positives if d.get("hit")]
@@ -110,7 +114,6 @@ def summarize(details, k):
     hit_at_1 = sum(1 for d in positives if d.get("rank") == 1) / n
     mrr = sum(1 / d["rank"] for d in hits if d.get("rank")) / n
 
-    leaked = [d for d in negatives if d.get("leaked")]
     out = {
         "n": n,
         "k": k,
@@ -118,8 +121,11 @@ def summarize(details, k):
         "hit_at_1": round(hit_at_1, 4),
         "mrr": round(mrr, 4),
         "negative_total": len(negatives),
-        "negative_leaked": len(leaked),
-        "negative_leak_rate": round(len(leaked) / len(negatives), 4) if negatives else 0.0,
+        "negative_leaked": leaked_at_k,
+        "negative_leak_rate": leak_rate_at_k,
+        "negative_leaked_at_1": leaked_at_1,
+        "negative_leak_rate_at_1": leak_rate_at_1,
+        "negative_leak_rate_at_k": leak_rate_at_k,
     }
     return out
 
@@ -209,8 +215,11 @@ def main():
           f"hit@1 = {summary.get('hit_at_1', 0):.1%}   "
           f"MRR = {summary.get('mrr', 0):.3f}")
     if summary.get("negative_total"):
-        print(f"负例泄漏率 = {summary.get('negative_leak_rate', 0):.1%} "
-              f"（{summary.get('negative_leaked', 0)}/{summary.get('negative_total', 0)}）")
+        total = summary.get("negative_total", 0)
+        print(f"负例泄漏率：top1 {summary.get('negative_leak_rate_at_1', 0):.1%} "
+              f"（{summary.get('negative_leaked_at_1', 0)}/{total}），"
+              f"top{args.k} {summary.get('negative_leak_rate_at_k', 0):.1%} "
+              f"（{summary.get('negative_leaked', 0)}/{total}）")
     print(f"近 {news_coverage['window_hours']} 小时资讯：{news_coverage['recent_items']} 条，"
           f"{news_coverage['indexed_items']} 条已进入知识库 "
           f"（覆盖率 {news_coverage['index_rate']:.1%}）")
@@ -221,7 +230,8 @@ def main():
             print(f"  {label}: hit@{args.k}={stats['hit_at_k']:.1%} · "
                   f"hit@1={stats['hit_at_1']:.1%} · MRR={stats['mrr']:.3f} · n={stats['n']}")
         else:
-            print(f"  {label}: 负例泄漏率={stats.get('negative_leak_rate', 0):.1%} · "
+            print(f"  {label}: top1泄漏={stats.get('negative_leak_rate_at_1', 0):.1%} · "
+                  f"top{args.k}泄漏={stats.get('negative_leak_rate_at_k', 0):.1%} · "
                   f"n={stats.get('negative_total', 0)}")
     return 0
 
