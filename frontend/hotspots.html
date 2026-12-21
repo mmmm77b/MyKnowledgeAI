@@ -55,6 +55,11 @@
             color: #fff;
         }
 
+        .toolbar button.batch {
+            border-color: #2563eb;
+            color: #1d4ed8;
+        }
+
         .toolbar button:disabled {
             opacity: .55;
             cursor: not-allowed;
@@ -115,6 +120,19 @@
             align-items: center;
             font-size: 12px;
             color: #64748b;
+        }
+
+        .batch-select {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            color: #334155;
+            cursor: pointer;
+        }
+
+        .batch-select input {
+            margin: 0;
+            accent-color: #2563eb;
         }
 
         .chip {
@@ -191,9 +209,10 @@
         </select>
         <button id="refresh" class="primary">立即抓取</button>
         <button id="reload">重新加载</button>
+        <button id="batch-ingest" class="batch" title="所选文章按顺序处理，抓取与分析可能需要几分钟" disabled>收录选中 0 条</button>
         <a class="back" href="library.html">知识库</a>
         <a class="back" href="sources.html" style="margin-left:auto;">抓取设置 →</a>
-        <span class="status" id="status"></span>
+        <span class="status" id="status" aria-live="polite">勾选近期未收录热点后可批量收录</span>
     </div>
 
     <div id="list"><div class="empty">加载中…</div></div>
@@ -204,7 +223,7 @@
 </div>
 
 <script src="js/shell.js?v=34"></script>
-<script src="js/hotspots.js?v=34"></script>
+<script src="js/hotspots.js?v=37"></script>
 
 </body>
 

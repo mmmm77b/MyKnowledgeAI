@@ -6,8 +6,22 @@ const statusEl = document.getElementById("status");
 const windowEl = document.getElementById("window");
 const refreshBtn = document.getElementById("refresh");
 const reloadBtn = document.getElementById("reload");
+const batchBtn = document.getElementById("batch-ingest");
 
 let pollTimer = null;
+let batchRunning = false;
+const selectedItems = new Map();
+
+
+function updateBatchButton() {
+    if (batchRunning) {
+        batchBtn.textContent = "批量收录中…";
+        batchBtn.disabled = true;
+        return;
+    }
+    batchBtn.textContent = "收录选中 " + selectedItems.size + " 条";
+    batchBtn.disabled = refreshBtn.disabled || selectedItems.size === 0;
+}
 
 
 // 把一条热点渲染成卡片
@@ -74,12 +88,37 @@ function renderCard(hotspot, index) {
     } else {
         const btn = document.createElement("button");
         btn.textContent = "收录到知识库";
+        btn.className = "hotspot-ingest";
         btn.style.cssText =
             "margin-left:auto;font-size:12px;padding:5px 12px;border-radius:6px;" +
             "border:1px solid #1f2328;background:#fff;color:#1f2328;cursor:pointer";
         btn.addEventListener("click", function () {
             ingest(item.id, btn, body);
         });
+
+        const selectLabel = document.createElement("label");
+        selectLabel.className = "batch-select";
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.setAttribute("aria-label", "选择批量收录：" + hotspot.title);
+        checkbox.addEventListener("change", function () {
+            if (checkbox.checked) {
+                selectedItems.set(item.id, {
+                    itemId: item.id,
+                    button: btn,
+                    container: body,
+                    checkbox: checkbox,
+                });
+            } else {
+                selectedItems.delete(item.id);
+            }
+            updateBatchButton();
+        });
+        selectLabel.appendChild(checkbox);
+        const selectText = document.createElement("span");
+        selectText.textContent = "批量";
+        selectLabel.appendChild(selectText);
+        meta.appendChild(selectLabel);
         meta.appendChild(btn);
     }
 
@@ -153,6 +192,10 @@ function formatTime(iso) {
 
 
 async function load() {
+    if (!batchRunning) {
+        selectedItems.clear();
+        updateBatchButton();
+    }
     listEl.innerHTML = "";
     const hours = windowEl.value;
     statusEl.textContent = "加载中…";
@@ -184,6 +227,7 @@ async function load() {
 
 async function refresh() {
     refreshBtn.disabled = true;
+    updateBatchButton();
     statusEl.textContent = "正在抓取…";
     try {
         await fetch(API + "/hotspots/refresh", { method: "POST" });
@@ -191,6 +235,7 @@ async function refresh() {
     } catch (error) {
         statusEl.textContent = "抓取请求失败：" + error.message;
         refreshBtn.disabled = false;
+        updateBatchButton();
     }
 }
 
@@ -210,15 +255,24 @@ function poll() {
             });
             statusEl.textContent = "抓取完成：" + parts.join(" ");
             refreshBtn.disabled = false;
+            updateBatchButton();
             load();
         })
         .catch(function () {
             refreshBtn.disabled = false;
+            updateBatchButton();
         });
 }
 
 
 async function ingest(itemId, button, container, manualText) {
+    const checkbox = container.querySelector(".batch-select input");
+    if (checkbox) {
+        checkbox.checked = false;
+        checkbox.disabled = true;
+        selectedItems.delete(itemId);
+        updateBatchButton();
+    }
     button.disabled = true;
     button.textContent = manualText ? "提交中…" : "收录中…";
     const startedAt = Date.now();
@@ -241,13 +295,12 @@ async function ingest(itemId, button, container, manualText) {
             button.disabled = false;
             button.textContent = "等待粘贴正文";
             renderPasteBox(container, itemId, state.reason, button);
-            return;
+            return "needs_text";
         }
 
         button.textContent = "已收录";
         button.style.borderColor = "#166534";
         button.style.color = "#166534";
-
         // 笔记 + 主线判定在后台生成 → 轮询 enrich，拿到后再渲染
         if (state.document_id) {
             button.textContent = "分析中…";
@@ -263,17 +316,76 @@ async function ingest(itemId, button, container, manualText) {
             } else {
                 renderNote(container, null, state.extract_backend);
             }
-            return;
+            return "done";
         }
         renderNote(container, state.note, state.extract_backend);
+        return "done";
     } catch (error) {
         button.disabled = false;
         button.textContent = "重试收录";
+        if (checkbox && !batchRunning) checkbox.disabled = false;
         const fail = document.createElement("div");
         fail.className = "note";
         fail.textContent = "收录失败：" + error.message;
         container.appendChild(fail);
+        return "error";
     }
+}
+
+
+async function batchIngest() {
+    const jobs = Array.from(selectedItems.values());
+    if (!jobs.length || batchRunning || refreshBtn.disabled) return;
+
+    selectedItems.clear();
+    batchRunning = true;
+    updateBatchButton();
+    const selectedButtons = new Set(jobs.map(function (job) { return job.button; }));
+    jobs.forEach(function (job) { job.button.disabled = true; });
+    const otherButtons = Array.from(document.querySelectorAll(".hotspot-ingest"))
+        .filter(function (button) { return !selectedButtons.has(button) && !button.disabled; });
+    otherButtons.forEach(function (button) { button.disabled = true; });
+    const checkboxes = Array.from(document.querySelectorAll(".batch-select input"));
+    checkboxes.forEach(function (checkbox) {
+        checkbox.checked = false;
+        checkbox.disabled = true;
+    });
+    refreshBtn.disabled = true;
+    reloadBtn.disabled = true;
+    windowEl.disabled = true;
+
+    let done = 0;
+    let needsText = 0;
+    let failed = 0;
+    for (let index = 0; index < jobs.length; index += 1) {
+        const job = jobs[index];
+        statusEl.textContent = "批量收录 " + (index + 1) + "/" + jobs.length + "…";
+        const result = await ingest(job.itemId, job.button, job.container);
+        if (result === "done") {
+            done += 1;
+            job.completed = true;
+        } else if (result === "needs_text") {
+            needsText += 1;
+            job.needsText = true;
+        } else {
+            failed += 1;
+        }
+    }
+
+    batchRunning = false;
+    checkboxes.forEach(function (checkbox) { checkbox.disabled = false; });
+    jobs.forEach(function (job) {
+        if (job.completed || job.needsText) job.checkbox.disabled = true;
+    });
+    otherButtons.forEach(function (button) { button.disabled = false; });
+    refreshBtn.disabled = false;
+    reloadBtn.disabled = false;
+    windowEl.disabled = false;
+    updateBatchButton();
+
+    if (!needsText) await load();
+    statusEl.textContent = "批量收录结束：成功 " + done + " 条，待粘贴正文 " +
+        needsText + " 条，失败 " + failed + " 条";
 }
 
 
@@ -386,6 +498,7 @@ function pollIngest(itemId, button, container, startedAt) {
 
 refreshBtn.addEventListener("click", refresh);
 reloadBtn.addEventListener("click", load);
+batchBtn.addEventListener("click", batchIngest);
 windowEl.addEventListener("change", load);
 
 load();
