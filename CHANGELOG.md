@@ -7,6 +7,7 @@
 
 ### Improved
 
+- **Agent 运行历史**：每次 Agent 运行的问题、答案、步骤轨迹、状态、耗时落库 `agent_runs`（migration v12，SQLite/Postgres 同步）；`POST /agent` 返回 `run_id`，新增 `GET /agent/runs` 与 `GET /agent/runs/{id}`（按用户隔离）；Agent 页新增运行历史列表，点击可回看当时的答案与步骤轨迹，刷新不丢
 - **问答来源去原始分数**：来源片段只显示编号、文档标题和正文，不再显示实际为 RRF 融合分的“相似度 0.0320”，避免被误读为余弦相似度；**资讯范围记忆**：问答页刷新后保留上次选择的全部知识 / 近 24 小时 / 近 7 天，非法存储值回退全部知识（app.js v39）
 - **来源显示文档标题**：检索结果（`hybrid_search`）批量补充来源文档标题（空标题回退文件名、按用户范围隔离），问答来源块、知识库语义搜索、`/search`、MCP `search_kb` 和引用解析都带 `title`，不再只能看 document_id
 - **问答引用直达原文档**：回答下的来源片段新增「查看原文档」链接，点击进入知识库 `library.html?doc=<id>` 后清除筛选、自动展开并滚动到该文档；来源文档已删除时给出明确提示。新增 `frontend/js/source-links.js` 处理文档 ID 校验与深链解析，资源版本 index v37 / library v36 / 主题 v2

@@ -5,6 +5,8 @@ const agentRun = document.getElementById("agent-run");
 const agentMsg = document.getElementById("agent-msg");
 const agentAnswer = document.getElementById("agent-answer");
 const agentSteps = document.getElementById("agent-steps");
+const agentRuns = document.getElementById("agent-runs");
+const agentRunsMsg = document.getElementById("agent-runs-msg");
 
 function setAgentMsg(text, kind) {
     agentMsg.textContent = text || "";
@@ -49,6 +51,64 @@ function renderStep(step) {
     return box;
 }
 
+function renderSteps(container, steps) {
+    const title = document.createElement("div");
+    title.className = "steps-title";
+    title.textContent = "思考轨迹（" + (steps || []).length + " 步）";
+    container.appendChild(title);
+    (steps || []).forEach(function (step) {
+        container.appendChild(renderStep(step));
+    });
+}
+
+async function loadAgentRuns() {
+    if (!agentRuns) return;
+    try {
+        const data = await apiGet("/agent/runs?limit=10");
+        agentRuns.innerHTML = "";
+        const runs = data.runs || [];
+        if (!runs.length) {
+            agentRunsMsg.textContent = "还没有运行记录。运行一次 Agent 后会出现在这里。";
+            return;
+        }
+        agentRunsMsg.textContent = "共 " + (data.total || runs.length) + " 条，最近 " + runs.length + " 条";
+        runs.forEach(function (run) {
+            const item = document.createElement("div");
+            item.className = "step";
+            item.style.cursor = "pointer";
+            const title = document.createElement("div");
+            title.style.fontWeight = "600";
+            title.textContent = "#" + run.id + " · " + (run.question || "");
+            const meta = document.createElement("div");
+            meta.className = "msg";
+            const time = (run.created_at || "").replace("T", " ").slice(0, 19);
+            meta.textContent = "状态：" + (run.status || "ok")
+                + " · " + (run.step_count || 0) + " 步"
+                + (run.elapsed_ms != null ? " · " + run.elapsed_ms + " ms" : "")
+                + (time ? " · " + time : "");
+            item.appendChild(title);
+            item.appendChild(meta);
+            item.addEventListener("click", function () { showAgentRun(run.id); });
+            agentRuns.appendChild(item);
+        });
+    } catch (error) {
+        agentRunsMsg.textContent = "加载运行历史失败：" + error.message;
+    }
+}
+
+async function showAgentRun(runId) {
+    try {
+        const run = await apiGet("/agent/runs/" + runId);
+        agentAnswer.style.display = "";
+        agentAnswer.textContent = run.answer || "（没有答案）";
+        agentSteps.innerHTML = "";
+        renderSteps(agentSteps, run.steps || []);
+        setAgentMsg("正在查看历史记录 #" + run.id + "：" + (run.question || ""));
+    } catch (error) {
+        setAgentMsg("加载运行记录失败：" + error.message, "err");
+    }
+}
+
 async function runAgent() {
     const question = agentQ.value.trim();
     if (!question) { alert("请输入问题"); return; }
@@ -64,16 +124,10 @@ async function runAgent() {
         agentAnswer.style.display = "";
         agentAnswer.textContent = data.answer || "（没有答案）";
 
-        const title = document.createElement("div");
-        title.className = "steps-title";
-        title.textContent = "思考轨迹（" + (data.steps || []).length + " 步）";
-        agentSteps.appendChild(title);
-
-        (data.steps || []).forEach(function (step) {
-            agentSteps.appendChild(renderStep(step));
-        });
+        renderSteps(agentSteps, data.steps || []);
 
         setAgentMsg("");
+        loadAgentRuns();
     } catch (error) {
         setAgentMsg("失败：" + error.message, "err");
     } finally {
@@ -152,3 +206,5 @@ webQ.addEventListener("keydown", function (e) {
             : "📝 当前模型未标记支持 function calling：自动回退文本 ReAct 解析。";
     } catch (e) { /* 不影响主流程 */ }
 })();
+
+loadAgentRuns();

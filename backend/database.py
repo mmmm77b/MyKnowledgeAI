@@ -411,6 +411,25 @@ def _migration_011_indexes(conn):
         fts_index.rebuild(conn)
 
 
+def _migration_012_agent_runs(conn):
+    """Agent 运行记录：保存每次运行的问题/答案/步骤/状态/耗时，可回看与评估。"""
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS agent_runs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER DEFAULT 0,
+            question TEXT NOT NULL,
+            answer TEXT,
+            steps TEXT,
+            status TEXT DEFAULT 'ok',
+            error TEXT,
+            max_steps INTEGER DEFAULT 5,
+            elapsed_ms INTEGER,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_runs_user ON agent_runs(user_id, id)")
+
+
 MIGRATIONS = [
     (1, "baseline: documents/chunks/sources/items/ingest_tasks/sessions/messages/chunk_vec/crawl_lock",
      _migration_001_baseline),
@@ -424,6 +443,7 @@ MIGRATIONS = [
     (9, "fts5: chunks_fts 关键词索引（中文 bigram）", _migration_009_fts5),
     (10, "enrich: documents.enrich/enrich_error（异步分析状态）", _migration_010_enrich),
     (11, "indexes: chunks(document_id)/feedback(user_id)/documents(user_id,status)", _migration_011_indexes),
+    (12, "agent_runs: Agent 运行记录（问题/答案/步骤/状态/耗时）", _migration_012_agent_runs),
 ]
 
 

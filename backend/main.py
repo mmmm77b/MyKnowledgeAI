@@ -1465,7 +1465,8 @@ def run_agent(payload: AgentRequest, request: Request):
     if payload.max_steps < 1 or payload.max_steps > 10:
         raise HTTPException(status_code=400, detail="max_steps 必须在 1 到 10 之间")
 
-    from backend import agent
+    from backend import agent, agent_runs
+    import time as _time
 
     uid = _uid(request)
     if payload.session_id:
@@ -1480,9 +1481,43 @@ def run_agent(payload: AgentRequest, request: Request):
         if history else None
     )
 
+    started = _time.perf_counter()
     result = agent.run_agent(payload.question, max_steps=payload.max_steps,
                              history=messages, user_id=uid)
+    elapsed_ms = int((_time.perf_counter() - started) * 1000)
+    run_id = agent_runs.record_run(
+        user_id=uid,
+        question=payload.question,
+        answer=result.get("answer", ""),
+        steps=result.get("steps", []),
+        status="ok",
+        max_steps=payload.max_steps,
+        elapsed_ms=elapsed_ms,
+    )
+    result["run_id"] = run_id
     return result
+
+
+@app.get("/agent/runs")
+def list_agent_runs(request: Request, limit: int = 20, offset: int = 0):
+    """Agent 运行历史（新的在前）；limit=0 返回全部。只返回当前用户的记录。"""
+    from backend import agent_runs
+    if limit < 0 or offset < 0:
+        raise HTTPException(status_code=400, detail="limit / offset 不能为负")
+    if limit > 100:
+        raise HTTPException(status_code=400, detail="limit 最大 100")
+    runs, total = agent_runs.list_runs(user_id=_uid(request), limit=limit, offset=offset)
+    return {"total": total, "runs": runs}
+
+
+@app.get("/agent/runs/{run_id}")
+def get_agent_run(run_id: int, request: Request):
+    """一次 Agent 运行的完整记录（含 steps 轨迹）。"""
+    from backend import agent_runs
+    run = agent_runs.get_run(run_id, user_id=_uid(request))
+    if run is None:
+        raise HTTPException(status_code=404, detail="运行记录不存在")
+    return run
 
 
 # ==================== MCP（外部工具） ====================
