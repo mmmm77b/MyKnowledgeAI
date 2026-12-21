@@ -29,6 +29,13 @@ def test_extract_json_returns_none_for_garbage():
     assert learning._extract_json("") is None
 
 
+def test_extract_json_repairs_dirty_key_and_trailing_comma():
+    raw = '{"title":"T","steps":[{" "title":"S1","goal":"g"},]}'
+    data = learning._extract_json(raw)
+    assert data["title"] == "T"
+    assert data["steps"][0]["title"] == "S1"
+
+
 def test_normalize_quiz_drops_invalid_questions():
     items = [
         {"question": "q1", "options": ["a", "b", "c", "d"], "answer_index": 2,
@@ -223,3 +230,85 @@ def test_learn_review_endpoint(client):
     body = r.json()
     assert body["total_topics"] == 1
     assert body["items"][0]["priority"] == "review"
+
+
+def test_normalize_plan_steps_drops_invalid(monkeypatch):
+    out = learning._normalize_plan_steps([
+        {"title": "第一步", "goal": "g", "task": "t", "checkpoint": "c"},
+        {"title": "  "}, "x", {},
+    ])
+    assert len(out) == 1
+    assert out[0] == {"title": "第一步", "goal": "g", "task": "t", "checkpoint": "c"}
+
+
+def test_build_plan_no_sources_returns_error(monkeypatch):
+    monkeypatch.setattr(learning, "hybrid_search", lambda **kw: [])
+    plan = learning.build_plan("不存在的主题")
+    assert "没有找到" in plan["error"]
+    assert plan["steps"] == []
+
+
+def test_build_plan_returns_steps(monkeypatch):
+    monkeypatch.setattr(learning, "hybrid_search", lambda **kw: RESULTS)
+    payload = ('{"title": "RAG 入门计划", "goal": "能讲清 RAG 流程", "steps": ['
+               '{"title": "第一步", "goal": "g", "task": "t", "checkpoint": "c"},'
+               '{"title": "第二步", "goal": "g2", "task": "t2", "checkpoint": "c2"}]}')
+    monkeypatch.setattr(learning, "chat_with_llm", lambda prompt, think=False: payload)
+    plan = learning.build_plan("RAG", level="beginner")
+    assert plan["title"] == "RAG 入门计划"
+    assert len(plan["steps"]) == 2
+    assert plan["steps"][1]["title"] == "第二步"
+    assert plan["sources"] == RESULTS
+
+
+def test_build_plan_model_error(monkeypatch):
+    monkeypatch.setattr(learning, "hybrid_search", lambda **kw: RESULTS)
+    def boom(prompt, think=False):
+        raise RuntimeError("down")
+    monkeypatch.setattr(learning, "chat_with_llm", boom)
+    assert "模型不可用" in learning.build_plan("RAG")["error"]
+
+
+def test_build_plan_invalid_json_or_empty_steps(monkeypatch):
+    monkeypatch.setattr(learning, "hybrid_search", lambda **kw: RESULTS)
+    monkeypatch.setattr(learning, "chat_with_llm", lambda prompt, think=False: "not json")
+    assert "没有返回合法" in learning.build_plan("RAG")["error"]
+    monkeypatch.setattr(learning, "chat_with_llm",
+                        lambda prompt, think=False: '{"title":"t","goal":"g","steps":[]}')
+    assert "没有可用步骤" in learning.build_plan("RAG")["error"]
+
+
+def test_save_and_list_plans_user_isolated(test_db):
+    pid = learning.save_plan(1, "RAG", "beginner", "RAG 计划", "目标",
+                             [{"title": "s1", "goal": "g", "task": "t", "checkpoint": "c"}])
+    learning.save_plan(2, "Other", "beginner", "Other 计划", "", [])
+    plans = learning.list_plans(user_id=1)
+    assert len(plans) == 1 and plans[0]["id"] == pid
+    assert plans[0]["steps"][0]["title"] == "s1"
+    assert plans[0]["title"] == "RAG 计划"
+
+
+def test_learn_plan_endpoint_success_and_saves(client, monkeypatch):
+    monkeypatch.setattr(learning, "hybrid_search", lambda **kw: RESULTS)
+    monkeypatch.setattr(learning, "chat_with_llm",
+                        lambda prompt, think=False: '{"title":"T","goal":"G","steps":[{"title":"S1","goal":"g","task":"t","checkpoint":"c"}]}')
+    r = client.post("/learn/plan", json={"topic": "RAG", "level": "beginner"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["id"] > 0 and body["steps"][0]["title"] == "S1"
+    plans = client.get("/learn/plans").json()["plans"]
+    assert len(plans) == 1 and plans[0]["title"] == "T"
+
+
+def test_learn_plan_endpoint_error_not_saved(client, monkeypatch):
+    monkeypatch.setattr(learning, "hybrid_search", lambda **kw: [])
+    r = client.post("/learn/plan", json={"topic": "无资料主题"})
+    assert r.status_code == 200
+    assert "没有找到" in r.json()["error"]
+    assert client.get("/learn/plans").json()["plans"] == []
+
+
+def test_learn_plan_endpoint_validation(client):
+    assert client.post("/learn/plan", json={"topic": "   "}).status_code == 400
+    assert client.post("/learn/plan", json={"topic": "RAG", "level": "x"}).status_code == 400
+    assert client.get("/learn/plans", params={"limit": 999}).status_code == 400

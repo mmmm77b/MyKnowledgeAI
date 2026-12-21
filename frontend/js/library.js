@@ -915,6 +915,95 @@ document.getElementById("learn-topic").addEventListener("keydown", function (eve
     if (event.key === "Enter") { event.preventDefault(); learnTopic(); }
 });
 
+async function learnPlan() {
+    const topicEl = document.getElementById("learn-topic");
+    const levelEl = document.getElementById("learn-level");
+    const box = document.getElementById("learn-plan-result");
+    const topic = topicEl.value.trim();
+    if (!topic) { alert("请输入想学的主题"); return; }
+    const btn = document.getElementById("learn-plan-btn");
+    btn.disabled = true;
+    box.innerHTML = '<div class="msg">正在生成学习计划（可能要十几秒）…</div>';
+    try {
+        const response = await fetch(API + "/learn/plan", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ topic: topic, level: levelEl.value, top_k: 3 }),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "HTTP " + response.status);
+        renderPlan(box, data);
+    } catch (error) {
+        box.innerHTML = "";
+        const msg = document.createElement("div");
+        msg.className = "msg err";
+        msg.textContent = "生成失败：" + error.message;
+        box.appendChild(msg);
+    } finally {
+        btn.disabled = false;
+    }
+}
+
+function renderPlan(box, data) {
+    box.innerHTML = "";
+    const wrap = document.createElement("div");
+    wrap.className = "note-block";
+    if (data.error) {
+        const err = document.createElement("p");
+        err.className = "msg err";
+        err.textContent = data.error;
+        wrap.appendChild(err);
+    }
+    const h = document.createElement("h3");
+    h.textContent = "学习计划 · " + (data.title || data.topic || "");
+    wrap.appendChild(h);
+    if (data.goal) {
+        const goal = document.createElement("p");
+        goal.textContent = "目标：" + data.goal;
+        wrap.appendChild(goal);
+    }
+    (data.steps || []).forEach(function (step, i) {
+        const row = document.createElement("div");
+        row.className = "note-block";
+        const t = document.createElement("p");
+        t.style.fontWeight = "600";
+        t.textContent = (i + 1) + ". " + step.title;
+        row.appendChild(t);
+        if (step.goal) {
+            const g = document.createElement("div");
+            g.className = "msg";
+            g.textContent = "目标：" + step.goal;
+            row.appendChild(g);
+        }
+        if (step.task) {
+            const tk = document.createElement("div");
+            tk.className = "msg";
+            tk.textContent = "任务：" + step.task;
+            row.appendChild(tk);
+        }
+        if (step.checkpoint) {
+            const c = document.createElement("div");
+            c.className = "msg";
+            c.textContent = "检验：" + step.checkpoint;
+            row.appendChild(c);
+        }
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "note-edit-btn";
+        btn.textContent = "学习这一步";
+        btn.addEventListener("click", function () {
+            document.getElementById("learn-topic").value = step.title || data.topic || "";
+            document.getElementById("learn-level").value = data.level || "beginner";
+            learnTopic();
+        });
+        row.appendChild(btn);
+        wrap.appendChild(row);
+    });
+    box.appendChild(wrap);
+}
+
+document.getElementById("learn-plan-btn").addEventListener("click", learnPlan);
+
 
 // 导出链接指向后端（相对路径会指到前端 5500，所以用 JS 设绝对地址）
 document.querySelectorAll(".mini-link").forEach(function (link) {

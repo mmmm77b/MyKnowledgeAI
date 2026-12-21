@@ -53,8 +53,23 @@ def _extract_json(raw):
     try:
         data = json.loads(text[start:end + 1])
     except json.JSONDecodeError:
-        return None
+        # 模型偶尔会在 key 前后多写空格（如 " title": ...）或留下尾随逗号，
+        # 先尝试修复再解析一次。
+        try:
+            data = json.loads(_repair_json(text[start:end + 1]))
+        except json.JSONDecodeError:
+            return None
     return data if isinstance(data, dict) else None
+
+
+def _repair_json(text):
+    """修复模型输出里常见的 JSON 小毛病：key 内多余空格、尾随逗号。"""
+    repaired = re.sub(r'"\s+([A-Za-z_][A-Za-z0-9_]*)"\s*:', r'"\1":', text)
+    repaired = re.sub(r'"([A-Za-z_][A-Za-z0-9_]*)\s+"\s*:', r'"\1":', repaired)
+    # 形如 {" "title": ...} 的脏 key（前引号后多了空格）
+    repaired = re.sub(r'"\s+"([A-Za-z_][A-Za-z0-9_]*)"\s*:', r'"\1":', repaired)
+    repaired = re.sub(r",\s*([}\]])", r"\1", repaired)
+    return repaired
 
 
 def _normalize_quiz(items):
@@ -125,6 +140,14 @@ def build_lesson(topic, level="beginner", top_k=3, user_id=None):
         }
 
     data = _extract_json(raw)
+    if not data:
+        # 输出格式不对时重试一次（给模型更明确的格式提醒）
+        try:
+            raw = chat_with_llm(prompt + "\n\n注意：只输出一个合法 JSON 对象，不要代码块。",
+                                think=False)
+            data = _extract_json(raw)
+        except Exception:
+            data = None
     if not data:
         return {
             "topic": topic, "level": level,
@@ -281,3 +304,141 @@ def review_plan(user_id=None):
         "total_topics": len(items),
         "need_review": sum(1 for x in items if x["priority"] in ("review", "practice")),
     }
+
+
+PLAN_PROMPT_TEMPLATE = """你是一位耐心的技术老师。请只依据下面给出的知识库资料，为主题制定一个循序渐进的学习计划。
+
+主题：{topic}
+难度：{level_label}
+知识库资料：
+{context}
+
+只输出一个 JSON 对象，不要输出其他文字或代码块：
+{{
+  "title": "学习计划标题（不超过 30 字）",
+  "goal": "学完后能做什么（一句话）",
+  "steps": [
+    {{"title": "步骤标题", "goal": "这一步的目标", "task": "具体学习任务（一句话）", "checkpoint": "怎么检验学会了"}}
+  ]
+}}
+
+要求：
+1. 严格依据资料，不要编造资料里没有的内容；资料不足时说明不足。
+2. steps 给 3-5 步，由浅入深、循序渐进，每步都有 title/goal/task/checkpoint。
+3. 全程使用中文。
+"""
+
+
+def _normalize_plan_steps(items):
+    out = []
+    for item in items if isinstance(items, list) else []:
+        if not isinstance(item, dict):
+            continue
+        title = str(item.get("title") or "").strip()
+        if not title:
+            continue
+        out.append({
+            "title": title,
+            "goal": str(item.get("goal") or "").strip(),
+            "task": str(item.get("task") or "").strip(),
+            "checkpoint": str(item.get("checkpoint") or "").strip(),
+        })
+    return out
+
+
+def build_plan(topic, level="beginner", top_k=3, user_id=None):
+    """生成学习计划（不落库）。返回 {topic, level, title, goal, steps, sources}。"""
+    topic = (topic or "").strip()
+    if not topic:
+        raise ValueError("学习主题不能为空")
+    if level not in LEVELS:
+        raise ValueError("难度必须是 beginner / intermediate / advanced")
+    top_k = max(1, min(int(top_k or 3), 10))
+    results = hybrid_search(query=topic, top_k=top_k,
+                            use_rerank=app_settings.use_rerank(), user_id=user_id)
+    if not results:
+        return {"topic": topic, "level": level, "title": topic, "goal": "",
+                "steps": [], "sources": [],
+                "error": "知识库中暂时没有找到与该主题相关的资料，无法生成学习计划。"}
+    prompt = PLAN_PROMPT_TEMPLATE.format(
+        topic=topic, level_label=LEVEL_LABELS[level], context=_build_context(results))
+    try:
+        raw = chat_with_llm(prompt, think=False)
+    except Exception as exc:
+        return {"topic": topic, "level": level, "title": topic, "goal": "",
+                "steps": [], "sources": results,
+                "error": f"模型不可用：{type(exc).__name__}: {exc}"}
+    data = _extract_json(raw)
+    if not data:
+        # 输出格式不对时重试一次（给模型更明确的格式提醒）
+        try:
+            raw = chat_with_llm(prompt + "\n\n注意：只输出一个合法 JSON 对象，不要代码块。",
+                                think=False)
+            data = _extract_json(raw)
+        except Exception:
+            data = None
+    if not data:
+        return {"topic": topic, "level": level, "title": topic, "goal": "",
+                "steps": [], "sources": results,
+                "error": "模型没有返回合法的学习计划，请重试。"}
+    steps = _normalize_plan_steps(data.get("steps"))
+    if not steps:
+        return {"topic": topic, "level": level, "title": topic, "goal": "",
+                "steps": [], "sources": results,
+                "error": "模型返回的学习计划没有可用步骤，请重试。"}
+    return {
+        "topic": topic, "level": level,
+        "title": str(data.get("title") or topic).strip(),
+        "goal": str(data.get("goal") or "").strip(),
+        "steps": steps, "sources": results,
+    }
+
+
+def save_plan(user_id, topic, level, title, goal, steps, sources=None):
+    """保存学习计划，返回 plan_id。"""
+    import json as _json
+    from backend.database import get_connection
+    conn = get_connection()
+    try:
+        cur = conn.execute(
+            """INSERT INTO learning_plans (user_id, topic, level, title, goal, steps)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (user_id, (topic or "").strip(), level or "beginner",
+             title or topic or "", goal or "",
+             _json.dumps(steps or [], ensure_ascii=False)),
+        )
+        conn.commit()
+        return cur.lastrowid
+    finally:
+        conn.close()
+
+
+def _parse_plan_row(row):
+    import json as _json
+    d = dict(row)
+    try:
+        d["steps"] = _json.loads(d.get("steps") or "[]")
+    except Exception:
+        d["steps"] = []
+    return d
+
+
+def list_plans(user_id=None, limit=10):
+    """最近学习计划（含 steps），新的在前。"""
+    from backend.database import get_connection
+    conn = get_connection()
+    try:
+        sql = """SELECT id, topic, level, title, goal, steps, created_at
+                 FROM learning_plans"""
+        args = []
+        if user_id is not None:
+            sql += " WHERE user_id = ?"
+            args.append(user_id)
+        sql += " ORDER BY id DESC"
+        if limit > 0:
+            sql += " LIMIT ?"
+            args.append(limit)
+        rows = conn.execute(sql, args).fetchall()
+    finally:
+        conn.close()
+    return [_parse_plan_row(r) for r in rows]

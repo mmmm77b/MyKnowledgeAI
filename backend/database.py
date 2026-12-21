@@ -450,6 +450,25 @@ def _migration_013_learning_attempts(conn):
     )
 
 
+def _migration_014_learning_plans(conn):
+    """学习计划：按主题生成的循序渐进步骤（每步目标/任务/检验点），可回看。"""
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS learning_plans (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER DEFAULT 0,
+            topic TEXT NOT NULL,
+            level TEXT DEFAULT 'beginner',
+            title TEXT,
+            goal TEXT,
+            steps TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_learning_plans_user ON learning_plans(user_id, id)"
+    )
+
+
 MIGRATIONS = [
     (1, "baseline: documents/chunks/sources/items/ingest_tasks/sessions/messages/chunk_vec/crawl_lock",
      _migration_001_baseline),
@@ -465,6 +484,7 @@ MIGRATIONS = [
     (11, "indexes: chunks(document_id)/feedback(user_id)/documents(user_id,status)", _migration_011_indexes),
     (12, "agent_runs: Agent 运行记录（问题/答案/步骤/状态/耗时）", _migration_012_agent_runs),
     (13, "learning_attempts: 学习答题记录（主题/难度/题目/是否正确）", _migration_013_learning_attempts),
+    (14, "learning_plans: 学习计划（主题/难度/标题/目标/步骤）", _migration_014_learning_plans),
 ]
 
 

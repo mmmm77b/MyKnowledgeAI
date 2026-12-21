@@ -1514,6 +1514,42 @@ def learn_review(request: Request):
     return learning.review_plan(user_id=_uid(request))
 
 
+class LearnPlanRequest(BaseModel):
+    topic: str
+    level: str = "beginner"
+    top_k: int = 3
+    save: bool = True
+
+
+@app.post("/learn/plan")
+def learn_plan(payload: LearnPlanRequest, request: Request):
+    """生成循序渐进的学习计划；成功后保存到 learning_plans。"""
+    if not payload.topic.strip():
+        raise HTTPException(status_code=400, detail="学习主题不能为空")
+    if payload.level not in ("beginner", "intermediate", "advanced"):
+        raise HTTPException(status_code=400, detail="level 必须是 beginner / intermediate / advanced")
+    if payload.top_k < 1 or payload.top_k > 10:
+        raise HTTPException(status_code=400, detail="top_k 必须在 1 到 10 之间")
+    from backend import learning
+    plan = learning.build_plan(payload.topic, level=payload.level,
+                               top_k=payload.top_k, user_id=_uid(request))
+    if payload.save and not plan.get("error"):
+        plan["id"] = learning.save_plan(
+            _uid(request), plan["topic"], plan["level"], plan["title"], plan["goal"],
+            plan["steps"], plan.get("sources"),
+        )
+    return plan
+
+
+@app.get("/learn/plans")
+def learn_plans(request: Request, limit: int = 10):
+    """最近保存的学习计划（含步骤）。"""
+    from backend import learning
+    if limit < 0 or limit > 50:
+        raise HTTPException(status_code=400, detail="limit 必须在 0 到 50 之间")
+    return {"plans": learning.list_plans(user_id=_uid(request), limit=limit)}
+
+
 class AgentRequest(BaseModel):
     question: str
     session_id: int = None
