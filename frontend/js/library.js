@@ -864,6 +864,52 @@ async function loadLearningHistory() {
     } catch (e) { /* 忽略 */ }
 }
 
+async function loadLearningReview() {
+    const box = document.getElementById("learn-review");
+    if (!box) return;
+    try {
+        const response = await fetch(API + "/learn/review");
+        if (!response.ok) return;
+        const data = await response.json();
+        box.innerHTML = "";
+        const items = data.items || [];
+        if (!items.length) return;
+        const title = document.createElement("div");
+        title.className = "msg";
+        title.style.fontWeight = "600";
+        title.textContent = "复习建议（" + data.total_topics + " 个主题，"
+            + data.need_review + " 个需重点复习）";
+        box.appendChild(title);
+        const priorityLabel = { review: "重点复习", practice: "多练几题",
+                                consolidate: "巩固", mastered: "已掌握" };
+        items.forEach(function (item) {
+            const row = document.createElement("div");
+            row.className = "msg";
+            const text = document.createElement("span");
+            text.textContent = "[" + (priorityLabel[item.priority] || item.priority) + "] "
+                + item.topic + "：" + item.correct + "/" + item.total
+                + "（" + Math.round((item.accuracy || 0) * 100) + "%）· "
+                + item.action + " · 建议难度：" + item.suggested_level;
+            row.appendChild(text);
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "note-edit-btn";
+            btn.style.marginLeft = "8px";
+            btn.textContent = "重新学习";
+            btn.addEventListener("click", function () {
+                const topicEl = document.getElementById("learn-topic");
+                const levelEl = document.getElementById("learn-level");
+                topicEl.value = item.topic;
+                levelEl.value = item.suggested_level;
+                learnTopic();
+                box.scrollIntoView({ behavior: "smooth", block: "start" });
+            });
+            row.appendChild(btn);
+            box.appendChild(row);
+        });
+    } catch (e) { /* 忽略 */ }
+}
+
 document.getElementById("learn-btn").addEventListener("click", learnTopic);
 document.getElementById("learn-topic").addEventListener("keydown", function (event) {
     if (event.key === "Enter") { event.preventDefault(); learnTopic(); }
@@ -882,3 +928,4 @@ document.querySelectorAll(".mini-link").forEach(function (link) {
 load();
 loadStats();
 loadLearningHistory();
+loadLearningReview();

@@ -1507,6 +1507,13 @@ def learn_attempts(request: Request, limit: int = 20):
     }
 
 
+@app.get("/learn/review")
+def learn_review(request: Request):
+    """基于掌握度的复习建议：按主题正确率排序，给出建议难度。"""
+    from backend import learning
+    return learning.review_plan(user_id=_uid(request))
+
+
 class AgentRequest(BaseModel):
     question: str
     session_id: int = None

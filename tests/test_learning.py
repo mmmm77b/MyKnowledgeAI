@@ -166,3 +166,60 @@ def test_learn_attempt_validation(client):
         "topic": "RAG", "question": "q", "selected_index": -1, "answer_index": 0,
     }).status_code == 400
     assert client.get("/learn/attempts", params={"limit": 999}).status_code == 400
+
+
+def test_review_plan_suggests_review_for_low_accuracy(test_db):
+    for _ in range(3):
+        learning.record_attempt(0, "RAG", "intermediate", "q", 0, 1, False)
+    plan = learning.review_plan()
+    item = plan["items"][0]
+    assert item["topic"] == "RAG"
+    assert item["accuracy"] == 0.0
+    assert item["priority"] == "review"
+    assert item["suggested_level"] == "beginner"
+    assert plan["need_review"] == 1
+
+
+def test_review_plan_mastered_suggests_higher_level(test_db):
+    for _ in range(3):
+        learning.record_attempt(0, "RAG", "beginner", "q", 1, 1, True)
+    item = learning.review_plan()["items"][0]
+    assert item["priority"] == "mastered"
+    assert item["suggested_level"] == "intermediate"
+
+
+def test_review_plan_practice_when_few_attempts(test_db):
+    learning.record_attempt(0, "RAG", "beginner", "q", 1, 1, True)
+    item = learning.review_plan()["items"][0]
+    assert item["priority"] == "practice"
+    assert item["suggested_level"] == "beginner"
+
+
+def test_review_plan_sorted_by_accuracy_and_isolated(test_db):
+    for _ in range(3):
+        learning.record_attempt(1, "A", "beginner", "q", 0, 1, False)
+    for _ in range(3):
+        learning.record_attempt(1, "B", "beginner", "q", 1, 1, True)
+    learning.record_attempt(2, "OTHER", "beginner", "q", 0, 1, False)
+    plan = learning.review_plan(user_id=1)
+    assert [x["topic"] for x in plan["items"]] == ["A", "B"]
+    assert plan["items"][0]["accuracy"] < plan["items"][1]["accuracy"]
+
+
+def test_review_plan_empty(test_db):
+    assert learning.review_plan(user_id=999) == {
+        "items": [], "total_topics": 0, "need_review": 0
+    }
+
+
+def test_learn_review_endpoint(client):
+    for _ in range(3):
+        client.post("/learn/attempts", json={
+            "topic": "RAG", "level": "beginner", "question": "q",
+            "selected_index": 0, "answer_index": 1,
+        })
+    r = client.get("/learn/review")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["total_topics"] == 1
+    assert body["items"][0]["priority"] == "review"

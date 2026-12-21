@@ -213,3 +213,71 @@ def mastery(user_id=None):
         "accuracy": round(correct / total, 4) if total else 0.0,
         "by_topic": by_topic,
     }
+
+
+def review_plan(user_id=None):
+    """基于答题记录给出复习建议：按正确率从低到高排序，并建议下一难度。
+
+    纯规则（不调模型）：可测试、可解释。
+    - 正确率 < 60%：重点复习，建议回到基础难度
+    - 60%–79%：巩固，保持当前难度
+    - ≥ 80% 且至少 3 题：已掌握，建议挑战更高难度
+    - 答题少于 3 题：样本不足，先多练几题
+    """
+    from backend.database import get_connection
+    conn = get_connection()
+    try:
+        sql = "SELECT topic, level, correct FROM learning_attempts ORDER BY id"
+        args = []
+        if user_id is not None:
+            sql = ("SELECT topic, level, correct FROM learning_attempts "
+                   "WHERE user_id = ? ORDER BY id")
+            args.append(user_id)
+        rows = conn.execute(sql, args).fetchall()
+    finally:
+        conn.close()
+
+    topics = {}
+    for r in rows:
+        topic = r["topic"]
+        b = topics.setdefault(topic, {"total": 0, "correct": 0, "level": "beginner"})
+        b["total"] += 1
+        b["correct"] += 1 if r["correct"] else 0
+        if r["level"] in LEVELS:
+            b["level"] = r["level"]
+
+    items = []
+    for topic, b in topics.items():
+        total, correct = b["total"], b["correct"]
+        accuracy = round(correct / total, 4) if total else 0.0
+        level = b["level"]
+        if total < 3:
+            priority, action = "practice", "样本不足，建议多练几题"
+            suggested = level
+        elif accuracy < 0.6:
+            priority, action = "review", "重点复习，建议重新看基础讲解"
+            suggested = "beginner"
+        elif accuracy < 0.8:
+            priority, action = "consolidate", "巩固，建议再看一遍要点"
+            suggested = level
+        else:
+            priority, action = "mastered", "已掌握，可挑战更高难度"
+            idx = LEVELS.index(level) if level in LEVELS else 0
+            suggested = LEVELS[min(idx + 1, len(LEVELS) - 1)]
+        items.append({
+            "topic": topic,
+            "level": level,
+            "suggested_level": suggested,
+            "total": total,
+            "correct": correct,
+            "accuracy": accuracy,
+            "priority": priority,
+            "action": action,
+        })
+    # 正确率低的优先；同正确率时题量多的优先
+    items.sort(key=lambda x: (x["accuracy"], -x["total"], x["topic"]))
+    return {
+        "items": items,
+        "total_topics": len(items),
+        "need_review": sum(1 for x in items if x["priority"] in ("review", "practice")),
+    }
