@@ -420,6 +420,13 @@ def _parse_plan_row(row):
         d["steps"] = _json.loads(d.get("steps") or "[]")
     except Exception:
         d["steps"] = []
+    try:
+        d["completed_steps"] = _json.loads(d.get("completed_steps") or "[]")
+    except Exception:
+        d["completed_steps"] = []
+    total = len(d["steps"])
+    done = len([i for i in d["completed_steps"] if isinstance(i, int) and 0 <= i < total])
+    d["progress"] = round(done / total, 4) if total else 0.0
     return d
 
 
@@ -428,7 +435,7 @@ def list_plans(user_id=None, limit=10):
     from backend.database import get_connection
     conn = get_connection()
     try:
-        sql = """SELECT id, topic, level, title, goal, steps, created_at
+        sql = """SELECT id, topic, level, title, goal, steps, completed_steps, created_at
                  FROM learning_plans"""
         args = []
         if user_id is not None:
@@ -442,3 +449,68 @@ def list_plans(user_id=None, limit=10):
     finally:
         conn.close()
     return [_parse_plan_row(r) for r in rows]
+
+
+def get_plan(plan_id, user_id=None):
+    """取一个学习计划（含 steps/completed_steps/progress）；不存在或不属于该用户返回 None。"""
+    from backend.database import get_connection
+    conn = get_connection()
+    try:
+        sql = """SELECT id, topic, level, title, goal, steps, completed_steps, created_at
+                 FROM learning_plans WHERE id = ?"""
+        args = [plan_id]
+        if user_id is not None:
+            sql += " AND user_id = ?"
+            args.append(user_id)
+        row = conn.execute(sql, args).fetchone()
+    finally:
+        conn.close()
+    return _parse_plan_row(row) if row else None
+
+
+def set_plan_progress(plan_id, completed_steps, user_id=None):
+    """保存已完成步骤下标（去重、排序、过滤越界）；返回更新后的计划，找不到返回 None。"""
+    import json as _json
+    from backend.database import get_connection
+    conn = get_connection()
+    try:
+        sql = "SELECT id, steps FROM learning_plans WHERE id = ?"
+        args = [plan_id]
+        if user_id is not None:
+            sql += " AND user_id = ?"
+            args.append(user_id)
+        row = conn.execute(sql, args).fetchone()
+        if row is None:
+            return None
+        try:
+            steps = _json.loads(row["steps"] or "[]")
+        except Exception:
+            steps = []
+        clean = sorted({int(i) for i in (completed_steps or [])
+                        if isinstance(i, int) or str(i).isdigit()})
+        clean = [i for i in clean if 0 <= i < len(steps)]
+        conn.execute(
+            "UPDATE learning_plans SET completed_steps = ? WHERE id = ?",
+            (_json.dumps(clean), plan_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return get_plan(plan_id, user_id=user_id)
+
+
+def delete_plan(plan_id, user_id=None):
+    """删除学习计划；不存在/不属于该用户返回 False。"""
+    from backend.database import get_connection
+    conn = get_connection()
+    try:
+        sql = "DELETE FROM learning_plans WHERE id = ?"
+        args = [plan_id]
+        if user_id is not None:
+            sql += " AND user_id = ?"
+            args.append(user_id)
+        cur = conn.execute(sql, args)
+        conn.commit()
+        return cur.rowcount > 0
+    finally:
+        conn.close()

@@ -962,6 +962,15 @@ function renderPlan(box, data) {
         goal.textContent = "目标：" + data.goal;
         wrap.appendChild(goal);
     }
+    if (data.id) {
+        const done = (data.completed_steps || []).length;
+        const total = (data.steps || []).length;
+        const bar = document.createElement("div");
+        bar.className = "msg plan-progress";
+        bar.textContent = "进度：" + done + "/" + total
+            + "（" + Math.round((data.progress || 0) * 100) + "%）";
+        wrap.appendChild(bar);
+    }
     (data.steps || []).forEach(function (step, i) {
         const row = document.createElement("div");
         row.className = "note-block";
@@ -997,9 +1006,91 @@ function renderPlan(box, data) {
             learnTopic();
         });
         row.appendChild(btn);
+        const done = data.completed_steps || [];
+        const mark = document.createElement("label");
+        mark.style.marginLeft = "8px";
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = done.indexOf(i) >= 0;
+        cb.addEventListener("change", function () {
+            const current = Array.from(document.querySelectorAll("#learn-plan-result .plan-step-done"))
+                .filter(function (x) { return x.checked; })
+                .map(function (x) { return Number(x.dataset.stepIndex); });
+            savePlanProgress(data.id, current, box);
+        });
+        cb.className = "plan-step-done";
+        cb.dataset.stepIndex = String(i);
+        mark.appendChild(cb);
+        mark.appendChild(document.createTextNode(" 已完成"));
+        row.appendChild(mark);
         wrap.appendChild(row);
     });
     box.appendChild(wrap);
+}
+
+async function savePlanProgress(planId, completedSteps, box) {
+    if (!planId) return;
+    try {
+        const response = await fetch(API + "/learn/plans/" + planId + "/progress", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ completed_steps: completedSteps }),
+        });
+        if (!response.ok) return;
+        const plan = await response.json();
+        const bar = box.querySelector(".plan-progress");
+        if (bar) bar.textContent = "进度：" + (plan.completed_steps || []).length
+            + "/" + (plan.steps || []).length + "（" + Math.round((plan.progress || 0) * 100) + "%）";
+        loadPlanHistory();
+    } catch (e) { /* 忽略 */ }
+}
+
+async function loadPlanHistory() {
+    const box = document.getElementById("learn-plans-history");
+    if (!box) return;
+    try {
+        const response = await fetch(API + "/learn/plans?limit=5");
+        if (!response.ok) return;
+        const data = await response.json();
+        box.innerHTML = "";
+        const plans = data.plans || [];
+        if (!plans.length) return;
+        const title = document.createElement("div");
+        title.className = "msg";
+        title.style.fontWeight = "600";
+        title.textContent = "我的学习计划";
+        box.appendChild(title);
+        plans.forEach(function (plan) {
+            const row = document.createElement("div");
+            row.className = "msg";
+            const text = document.createElement("span");
+            text.textContent = "#" + plan.id + " " + (plan.title || plan.topic) + " · 进度 "
+                + (plan.completed_steps || []).length + "/" + (plan.steps || []).length
+                + "（" + Math.round((plan.progress || 0) * 100) + "%）";
+            row.appendChild(text);
+            const view = document.createElement("button");
+            view.type = "button";
+            view.className = "note-edit-btn";
+            view.style.marginLeft = "8px";
+            view.textContent = "查看";
+            view.addEventListener("click", function () {
+                renderPlan(document.getElementById("learn-plan-result"), plan);
+            });
+            row.appendChild(view);
+            const del = document.createElement("button");
+            del.type = "button";
+            del.className = "note-edit-btn";
+            del.style.marginLeft = "6px";
+            del.textContent = "删除";
+            del.addEventListener("click", async function () {
+                if (!confirm("删除学习计划「" + (plan.title || plan.topic) + "」？")) return;
+                await fetch(API + "/learn/plans/" + plan.id, { method: "DELETE" });
+                loadPlanHistory();
+            });
+            row.appendChild(del);
+            box.appendChild(row);
+        });
+    } catch (e) { /* 忽略 */ }
 }
 
 document.getElementById("learn-plan-btn").addEventListener("click", learnPlan);
@@ -1018,3 +1109,4 @@ load();
 loadStats();
 loadLearningHistory();
 loadLearningReview();
+loadPlanHistory();

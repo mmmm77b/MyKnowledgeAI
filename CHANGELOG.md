@@ -7,6 +7,7 @@
 
 ### Improved
 
+- **学习计划进度跟踪**：`learning_plans` 增加 `completed_steps`（migration v15，SQLite/Postgres 同步）；新增 `GET /learn/plans/{id}`、`PUT /learn/plans/{id}/progress`（去重、过滤越界步骤）、`DELETE /learn/plans/{id}`；计划返回 `progress` 百分比；知识库页计划每步可勾选“已完成”并实时保存进度，页面下方列出“我的学习计划”，可查看、继续或删除（library.js v41）
 - **循序渐进的学习计划**：新增 `learning_plans` 表（migration v14，SQLite/Postgres 同步）、`POST /learn/plan`（生成并保存标题/目标/3–5 个步骤，每步含 title/goal/task/checkpoint）和 `GET /learn/plans`；`build_plan` 对模型 JSON 脏 key/尾随逗号做修复并在解析失败时重试一次；知识库页新增“生成学习计划”按钮与计划展示，每步可点“学习这一步”直接生成讲解（library.js v40）
 - **基于掌握度的复习建议**：新增 `GET /learn/review` 与 `learning.review_plan()`（纯规则、可测试）：按主题正确率排序，给出 priority（review/practice/consolidate/mastered）、建议难度和行动建议（低正确率回基础、高正确率挑战更高难度、样本少先多练）；知识库页显示“复习建议（N 个主题，M 个需重点复习）”，每行有“重新学习”按钮，自动填好主题与建议难度（library.js v39）
 - **学习记录与掌握度**：新增 `learning_attempts` 表（migration v13，SQLite/Postgres 同步），答题后保存主题/难度/题目/选项/是否正确；新增 `POST /learn/attempts`、`GET /learn/attempts`（最近记录 + 总答题数/正确率/按主题正确率，按用户隔离）；知识库页学习讲解下方显示学习记录与掌握度，答题后实时更新（library.js v38）

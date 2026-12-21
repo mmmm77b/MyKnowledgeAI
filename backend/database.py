@@ -469,6 +469,11 @@ def _migration_014_learning_plans(conn):
     )
 
 
+def _migration_015_learning_plan_progress(conn):
+    """学习计划进度：completed_steps 存已完成步骤下标的 JSON 数组。"""
+    _ensure_column(conn, "learning_plans", "completed_steps", "TEXT")
+
+
 MIGRATIONS = [
     (1, "baseline: documents/chunks/sources/items/ingest_tasks/sessions/messages/chunk_vec/crawl_lock",
      _migration_001_baseline),
@@ -485,6 +490,7 @@ MIGRATIONS = [
     (12, "agent_runs: Agent 运行记录（问题/答案/步骤/状态/耗时）", _migration_012_agent_runs),
     (13, "learning_attempts: 学习答题记录（主题/难度/题目/是否正确）", _migration_013_learning_attempts),
     (14, "learning_plans: 学习计划（主题/难度/标题/目标/步骤）", _migration_014_learning_plans),
+    (15, "learning_plan_progress: learning_plans.completed_steps（完成步骤）", _migration_015_learning_plan_progress),
 ]
 
 

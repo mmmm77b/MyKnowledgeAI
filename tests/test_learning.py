@@ -312,3 +312,47 @@ def test_learn_plan_endpoint_validation(client):
     assert client.post("/learn/plan", json={"topic": "   "}).status_code == 400
     assert client.post("/learn/plan", json={"topic": "RAG", "level": "x"}).status_code == 400
     assert client.get("/learn/plans", params={"limit": 999}).status_code == 400
+
+
+def test_plan_progress_roundtrip_and_percent(test_db):
+    pid = learning.save_plan(0, "RAG", "beginner", "T", "G", [
+        {"title": "a"}, {"title": "b"}, {"title": "c"}, {"title": "d"}])
+    plan = learning.set_plan_progress(pid, [2, 0, 2, 99, -1, "x"])
+    assert plan["completed_steps"] == [0, 2]
+    assert plan["progress"] == 0.5
+    assert plan["steps"][0]["title"] == "a"
+    assert learning.get_plan(pid)["progress"] == 0.5
+
+
+def test_plan_progress_empty_and_invalid_id(test_db):
+    pid = learning.save_plan(0, "RAG", "beginner", "T", "G", [{"title": "a"}, {"title": "b"}])
+    assert learning.set_plan_progress(pid, [])["progress"] == 0.0
+    assert learning.set_plan_progress(999999, [0]) is None
+    assert learning.get_plan(999999) is None
+
+
+def test_plan_progress_user_isolated(test_db):
+    pid = learning.save_plan(1, "RAG", "beginner", "T", "G", [{"title": "a"}])
+    assert learning.set_plan_progress(pid, [0], user_id=2) is None
+    assert learning.get_plan(pid, user_id=2) is None
+    assert learning.delete_plan(pid, user_id=2) is False
+    assert learning.get_plan(pid, user_id=1)["progress"] == 0.0
+
+
+def test_plan_detail_progress_delete_endpoints(client, monkeypatch):
+    monkeypatch.setattr(learning, "hybrid_search", lambda **kw: RESULTS)
+    monkeypatch.setattr(learning, "chat_with_llm",
+                        lambda prompt, think=False: '{"title":"T","goal":"G","steps":[{"title":"S1"},{"title":"S2"}]}')
+    pid = client.post("/learn/plan", json={"topic": "RAG"}).json()["id"]
+    detail = client.get(f"/learn/plans/{pid}").json()
+    assert detail["progress"] == 0.0 and len(detail["steps"]) == 2
+    r = client.put(f"/learn/plans/{pid}/progress", json={"completed_steps": [0]})
+    assert r.status_code == 200 and r.json()["progress"] == 0.5
+    assert client.get(f"/learn/plans/{pid}").json()["completed_steps"] == [0]
+    assert client.delete(f"/learn/plans/{pid}").status_code == 200
+    assert client.get(f"/learn/plans/{pid}").status_code == 404
+    assert client.delete(f"/learn/plans/{pid}").status_code == 404
+
+
+def test_plan_progress_endpoint_404(client):
+    assert client.put("/learn/plans/999999/progress", json={"completed_steps": [0]}).status_code == 404

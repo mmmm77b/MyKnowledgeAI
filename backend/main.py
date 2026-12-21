@@ -1550,6 +1550,39 @@ def learn_plans(request: Request, limit: int = 10):
     return {"plans": learning.list_plans(user_id=_uid(request), limit=limit)}
 
 
+@app.get("/learn/plans/{plan_id}")
+def learn_plan_detail(plan_id: int, request: Request):
+    """一个学习计划（含完成进度）。"""
+    from backend import learning
+    plan = learning.get_plan(plan_id, user_id=_uid(request))
+    if plan is None:
+        raise HTTPException(status_code=404, detail="学习计划不存在")
+    return plan
+
+
+class LearnPlanProgressRequest(BaseModel):
+    completed_steps: list[int] = []
+
+
+@app.put("/learn/plans/{plan_id}/progress")
+def learn_plan_progress(plan_id: int, payload: LearnPlanProgressRequest, request: Request):
+    """更新学习计划进度：传入已完成的步骤下标列表。"""
+    from backend import learning
+    plan = learning.set_plan_progress(plan_id, payload.completed_steps, user_id=_uid(request))
+    if plan is None:
+        raise HTTPException(status_code=404, detail="学习计划不存在")
+    return plan
+
+
+@app.delete("/learn/plans/{plan_id}")
+def learn_plan_delete(plan_id: int, request: Request):
+    """删除学习计划。"""
+    from backend import learning
+    if not learning.delete_plan(plan_id, user_id=_uid(request)):
+        raise HTTPException(status_code=404, detail="学习计划不存在")
+    return {"ok": True, "deleted": plan_id}
+
+
 class AgentRequest(BaseModel):
     question: str
     session_id: int = None

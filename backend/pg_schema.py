@@ -180,6 +180,7 @@ CREATE TABLE IF NOT EXISTS learning_plans (
     title TEXT,
     goal TEXT,
     steps TEXT,
+    completed_steps TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -212,4 +213,5 @@ PG_MIGRATION_ROWS = [
     (12, "agent_runs: Agent 运行记录（问题/答案/步骤/状态/耗时）"),
     (13, "learning_attempts: 学习答题记录（主题/难度/题目/是否正确）"),
     (14, "learning_plans: 学习计划（主题/难度/标题/目标/步骤）"),
+    (15, "learning_plan_progress: learning_plans.completed_steps（完成步骤）"),
 ]
