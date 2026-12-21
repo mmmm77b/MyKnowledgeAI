@@ -1049,10 +1049,11 @@ def search_knowledge(
 
     filters = {k: v for k, v in (("tag", tag), ("date_from", date_from),
                                   ("date_to", date_to), ("source", source)) if v}
+    from backend import app_settings
     results = hybrid_search(
         query=query,
         top_k=top_k,
-        use_rerank=True,
+        use_rerank=app_settings.use_rerank(),
         user_id=_uid(request),
         filters=filters or None,
     )

@@ -21,7 +21,7 @@ def test_graph_final_answer_first_call(monkeypatch):
 def test_graph_tool_then_final(monkeypatch):
     monkeypatch.setattr(agent, "chat_with_tools", lambda *a, **k: None)
     monkeypatch.setattr(agent, "hybrid_search",
-                        lambda q, top_k=3, user_id=None: [{"content": "片段A"}])
+                        lambda q, top_k=3, user_id=None, use_rerank=False: [{"content": "片段A"}])
 
     def fake(msgs):
         if "Observation:" in msgs[-1]["content"]:
@@ -65,7 +65,7 @@ def test_graph_respects_max_steps(monkeypatch):
 
     monkeypatch.setattr(agent, "chat_with_messages", fake)
     monkeypatch.setattr(agent, "hybrid_search",
-                        lambda q, top_k=3, user_id=None: [{"content": "c"}])
+                        lambda q, top_k=3, user_id=None, use_rerank=False: [{"content": "c"}])
     out = agent.run_agent("q", max_steps=2)
     assert calls["n"] == 2
     assert "限定步骤" in out["answer"]
@@ -83,7 +83,7 @@ def test_graph_model_error_returns_message(monkeypatch):
 def test_graph_function_calling_tool_then_final(monkeypatch):
     """function calling 路径：模型用 tool_calls 调 search_kb，拿到结果后直接回答。"""
     monkeypatch.setattr(agent, "hybrid_search",
-                        lambda q, top_k=3, user_id=None: [{"content": "片段A"}])
+                        lambda q, top_k=3, user_id=None, use_rerank=False: [{"content": "片段A"}])
     seq = iter([
         {"tool_calls": [{"name": "search_kb", "arguments": {"query": "x"}}], "content": ""},
         {"tool_calls": [], "content": "有片段"},

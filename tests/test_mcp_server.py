@@ -1,4 +1,4 @@
-﻿"""MCP Server 侧（backend/mcp_server.py）的测试：工具注册 + 调用。"""
+"""MCP Server 侧（backend/mcp_server.py）的测试：工具注册 + 调用。"""
 
 import asyncio
 import json
@@ -27,3 +27,23 @@ def test_mcp_search_kb_tool(test_db, monkeypatch):
     data = json.loads(r.content[0].text)
     assert data["count"] == 1
     assert data["results"][0]["content"] == "片段A"
+
+
+def test_mcp_search_kb_uses_relevance_setting(test_db, monkeypatch):
+    from backend import app_settings
+    from backend import hybrid_search as hs
+    captured = {}
+
+    def fake(query, top_k=3, use_rerank=False):
+        captured["use_rerank"] = use_rerank
+        return []
+
+    monkeypatch.setattr(hs, "hybrid_search", fake)
+    monkeypatch.setattr(app_settings, "use_rerank", lambda: True)
+
+    data = json.loads(asyncio.run(
+        mcp.call_tool("search_kb", {"query": "戚风蛋糕怎么烤不塌？", "top_k": 2})
+    ).content[0].text)
+
+    assert captured["use_rerank"] is True
+    assert data["count"] == 0

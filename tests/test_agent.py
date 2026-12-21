@@ -1,4 +1,4 @@
-﻿"""ReAct Agent 的解析逻辑测试（不碰模型）。"""
+"""ReAct Agent 的解析逻辑测试（不碰模型）。"""
 
 from backend import agent
 
@@ -38,8 +38,39 @@ def test_search_kb_import_is_callable():
 
 
 def test_search_kb_tool_returns_numbered_lines(monkeypatch):
-    monkeypatch.setattr(agent, "hybrid_search", lambda q, top_k=3, user_id=None: [
+    monkeypatch.setattr(agent, "hybrid_search", lambda q, top_k=3, user_id=None, use_rerank=False: [
         {"content": "片段一" * 30, "score": 0.9}])
     monkeypatch.setattr(agent, "_CURRENT_USER", __import__("contextvars").ContextVar("x", default=0))
     out = agent._tool_search_kb("q")
     assert "[1]" in out and "片段一" in out
+
+
+def test_search_kb_uses_relevance_gate_by_default(monkeypatch):
+    """Agent 的知识库检索必须走和问答相同的相关性门控。"""
+    captured = {}
+
+    def fake(q, top_k=3, user_id=None, use_rerank=False):
+        captured["use_rerank"] = use_rerank
+        return []
+
+    monkeypatch.setattr(agent, "hybrid_search", fake)
+    monkeypatch.setattr(agent.app_settings, "use_rerank", lambda: True)
+    out = agent._tool_search_kb("戚风蛋糕怎么烤不塌？")
+
+    assert captured["use_rerank"] is True
+    assert "没有找到相关内容" in out
+
+
+def test_search_kb_respects_disabled_rerank(monkeypatch):
+    captured = {}
+
+    def fake(q, top_k=3, user_id=None, use_rerank=False):
+        captured["use_rerank"] = use_rerank
+        return [{"content": "片段"}]
+
+    monkeypatch.setattr(agent, "hybrid_search", fake)
+    monkeypatch.setattr(agent.app_settings, "use_rerank", lambda: False)
+
+    agent._tool_search_kb("q")
+
+    assert captured["use_rerank"] is False

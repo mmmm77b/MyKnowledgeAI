@@ -370,7 +370,7 @@ curl -X PUT http://127.0.0.1:8000/scheduler \
 | ✅ | 多轮对话 | 已上线：sessions/messages + 会话持久化 | 同一个会话内能追问 |
 | ✅ | 混合检索 | 已上线：BM25 + 向量 RRF 融合 | 关键词 + 向量双路召回 |
 | ✅ | ReAct Agent | 已上线：`backend/agent.py`（3 个工具） | 模型能调 search_kb / fetch_url / summarize |
-| ✅ | 重排（rerank） | 已上线：qwen3:8b listwise 重排（`MKAI_RERANK=0` 可关） | 混合检索的第二步，排序更准 |
+| ✅ | 重排（rerank） | 已上线：qwen3:8b 相关性门控 + 重排（`MKAI_RERANK=0` 可关）；Agent / 知识库搜索 / MCP 共用 | 过滤无关候选并排序 |
 | ✅ | sqlite-vec 向量索引 | 已上线：`chunk_vec` 虚表 + KNN | 万级 chunk 查询 < 200ms |
 | ✅ | 定时任务多进程保护 | 已上线：`crawl_lock` 表 CAS 锁（多 worker 只跑一份） | — |
 | ✅ | 数据导出 / 备份 | 已上线：`GET /export`（JSON）+ `/export/markdown` + `scripts/export_data.py` | 一键导出 JSON / Markdown |
@@ -378,7 +378,7 @@ curl -X PUT http://127.0.0.1:8000/scheduler \
 | ✅ | PDF / docx 解析 | 已上线：`doc_parse.py`（pypdf / python-docx） | 上传即解析入库 |
 | ✅ | Docker 部署 | 已上线：`Dockerfile` + `docker-compose.yml` | 一条命令起全栈 |
 | ✅ | 前端 UI 补齐 | 已上线：agent 页 + 上传/语义搜索/视频/导出入口 + shell.js 统一导航 | — |
-| ✅ | 补测试：scheduler / summarize / HTTP 层 | 已上线：TestClient + 三个层面的测试 | 356 个用例 |
+| ✅ | 补测试：scheduler / summarize / HTTP 层 | 已上线：TestClient + 三个层面的测试 | 360 个用例 |
 | ✅ | 评估集 | 已上线：`data/eval_set.json` + `scripts/eval_retrieval.py` | 分组 hit@k / MRR、top1/topK 负例泄漏率、近 24h 入库覆盖率；JSON 不含片段正文 |
 | ✅ | schema 版本化 | 已上线：`schema_migrations` + `MIGRATIONS` | `get_schema_version()` |
 | ✅ | 分页 + 限流 | 已上线：`/documents?limit=&offset=` + `ratelimit`（429） | — |

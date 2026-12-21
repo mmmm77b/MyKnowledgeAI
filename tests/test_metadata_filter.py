@@ -114,6 +114,23 @@ def test_search_endpoint_accepts_filters(client, monkeypatch):
     assert captured["filters"] == {"tag": "rag", "source": "qbitai.com"}
 
 
+def test_search_endpoint_uses_relevance_setting(client, monkeypatch):
+    from backend import app_settings, main
+    captured = {}
+
+    def fake(query, top_k=3, use_rerank=False, user_id=None, filters=None):
+        captured["use_rerank"] = use_rerank
+        return []
+
+    monkeypatch.setattr(main, "hybrid_search", fake)
+    monkeypatch.setattr(app_settings, "use_rerank", lambda: True)
+
+    r = client.get("/search", params={"query": "戚风蛋糕怎么烤不塌？"})
+
+    assert r.status_code == 200
+    assert captured["use_rerank"] is True
+
+
 def test_chat_routes_forward_publication_window(client, monkeypatch):
     from backend import main
 

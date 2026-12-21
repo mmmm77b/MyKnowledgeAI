@@ -23,6 +23,7 @@ from operator import add
 from typing import Annotated, TypedDict
 
 from backend import extract as extract_text
+from backend import app_settings
 from backend.hybrid_search import hybrid_search
 from backend.llm import chat_with_messages, chat_with_tools
 from backend.logging_utils import get_logger
@@ -38,7 +39,10 @@ _CURRENT_USER = contextvars.ContextVar("agent_user_id", default=None)
 
 def _tool_search_kb(query):
     """工具：检索本地知识库。"""
-    results = hybrid_search(query, top_k=3, user_id=_CURRENT_USER.get())
+    results = hybrid_search(
+        query, top_k=3, user_id=_CURRENT_USER.get(),
+        use_rerank=app_settings.use_rerank(),
+    )
     if not results:
         return "知识库里没有找到相关内容。"
     lines = [f"[{i + 1}] {r['content'][:200]}" for i, r in enumerate(results)]

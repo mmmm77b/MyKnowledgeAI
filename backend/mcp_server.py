@@ -48,9 +48,12 @@ def search_kb(query: str, top_k: int = 5) -> str:
     返回：JSON 字符串，包含片段内容、来源文档、相似度分数
     """
     _ensure_backend_path()
+    from backend import app_settings
     from backend.hybrid_search import hybrid_search
     try:
-        results = hybrid_search(query=query, top_k=top_k, use_rerank=True)
+        results = hybrid_search(
+            query=query, top_k=top_k, use_rerank=app_settings.use_rerank()
+        )
     except Exception as exc:
         return json.dumps({"error": f"{type(exc).__name__}: {exc}"}, ensure_ascii=False)
     items = []

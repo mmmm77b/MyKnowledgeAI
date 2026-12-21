@@ -148,7 +148,7 @@ async function renderSettings(s) {
     // 检索
     const r = document.getElementById("tab-retrieval");
     r.innerHTML = "";
-    const rc = card("检索", "改完立即生效（存 data/app_settings.json）");
+    const rc = card("检索", "改完立即生效（存 data/app_settings.json）；相关性门控只保留能回答问题的候选");
     function toggleRow(label, checked, onChange) {
         const box = document.createElement("div");
         box.className = "settings-row";
@@ -163,7 +163,7 @@ async function renderSettings(s) {
         box.appendChild(cb);
         return box;
     }
-    const rerankRow = toggleRow("LLM 重排 (rerank)", retrieval.rerank, function (v) { retrieval.rerank = v; });
+    const rerankRow = toggleRow("LLM 相关性门控 + 重排 (rerank)", retrieval.rerank, function (v) { retrieval.rerank = v; });
     const semRow = toggleRow("语义分块 (semantic chunk)", retrieval.semantic_chunk, function (v) { retrieval.semantic_chunk = v; });
     rc.appendChild(rerankRow);
     rc.appendChild(semRow);
