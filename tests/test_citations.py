@@ -16,6 +16,13 @@ def test_parse_citations_basic():
     assert out[0]["score"] == 0.91
 
 
+def test_parse_citations_keeps_source_title():
+    results = [{"chunk_id": 1, "document_id": 17, "title": "检索增强生成 RAG 入门",
+                "content": "RAG 是检索增强生成", "score": 0.9}]
+    out = rag_sevice.parse_citations("RAG 是检索增强生成 [1]", results)
+    assert out[0]["title"] == "检索增强生成 RAG 入门"
+
+
 def test_parse_citations_dedup_and_order():
     out = rag_sevice.parse_citations("[2] 先提，[1] 后提，[2] 又提", RESULTS)
     assert [c["n"] for c in out] == [1, 2]

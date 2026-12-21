@@ -87,7 +87,9 @@ def ask_kb(question: str, top_k: int = 3) -> str:
         "answer": result.get("answer", ""),
         "sources": [
             {"content": (s.get("content") or "")[:300],
-             "similarity": s.get("similarity") or s.get("score")}
+             "similarity": s.get("similarity") or s.get("score"),
+             "document_id": s.get("document_id"),
+             "title": s.get("title") or ""}
             for s in (result.get("sources") or [])
         ],
     }, ensure_ascii=False)

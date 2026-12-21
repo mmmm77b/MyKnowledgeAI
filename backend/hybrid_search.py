@@ -360,6 +360,34 @@ def _allowed_document_ids(user_id=None, filters=None):
     return allowed
 
 
+def _attach_document_titles(results, user_id=None):
+    """给检索结果补上来源文档标题（一次批量查询，避免 N+1）。
+
+    标题为空时回退文件名；仍为空则返回空串。文档已被删除/不属于该用户时
+    不返回标题（调用方会保留 document_id 并在前端显示回退文案）。
+    """
+    if not results:
+        return results
+    ids = {r.get("document_id") for r in results if r.get("document_id") is not None}
+    if not ids:
+        return results
+    placeholders = ",".join("?" for _ in ids)
+    sql = f"SELECT id, title, filename FROM documents WHERE id IN ({placeholders})"
+    args = list(ids)
+    if user_id is not None:
+        sql += " AND user_id = ?"
+        args.append(user_id)
+    conn = get_connection()
+    try:
+        rows = conn.execute(sql, args).fetchall()
+    finally:
+        conn.close()
+    titles = {row["id"]: (row["title"] or row["filename"] or "") for row in rows}
+    for r in results:
+        r["title"] = titles.get(r.get("document_id"), "")
+    return results
+
+
 def hybrid_search(query, top_k=3, use_rerank=False, user_id=None, filters=None):
     """双路召回 + RRF 融合 +（可选）LLM 重排。
 
@@ -402,6 +430,7 @@ def hybrid_search(query, top_k=3, use_rerank=False, user_id=None, filters=None):
         fused = rerank(fused, query)
 
     out = fused[:top_k]
+    _attach_document_titles(out, user_id=user_id)
 
     # 检索埋点（/metrics 有计数；/metrics/retrieval 有最近一次的明细）
     try:

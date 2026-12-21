@@ -7,6 +7,7 @@
 
 ### Improved
 
+- **来源显示文档标题**：检索结果（`hybrid_search`）批量补充来源文档标题（空标题回退文件名、按用户范围隔离），问答来源块、知识库语义搜索、`/search`、MCP `search_kb` 和引用解析都带 `title`，不再只能看 document_id
 - **问答引用直达原文档**：回答下的来源片段新增「查看原文档」链接，点击进入知识库 `library.html?doc=<id>` 后清除筛选、自动展开并滚动到该文档；来源文档已删除时给出明确提示。新增 `frontend/js/source-links.js` 处理文档 ID 校验与深链解析，资源版本 index v37 / library v36 / 主题 v2
 - **统一相关性门控入口**：Agent `search_kb`、知识库 `/search`、MCP `search_kb` 都读取设置页的 `rerank` 开关；开启时与问答共用“只保留能回答问题候选”的门控，关闭时恢复普通混合检索。修复 Agent 绕过门控、知识库/MCP 无视设置的问题
 - **全站极简界面**：依据 UI/UX Pro Max 的 Minimalism & Swiss Style 生成项目设计系统；统一 9 个页面为中性浅色画布、单一蓝色强调、扁平卡片与线性 SVG 导航图标，移除标题和操作文案中的装饰性 emoji，保留键盘焦点和减少动态效果适配

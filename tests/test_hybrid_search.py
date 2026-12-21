@@ -236,6 +236,53 @@ def test_fts5_keyword_search(test_db):
     assert any("RAG" in r["content"] for r in results)
 
 
+def test_hybrid_search_attaches_document_titles(test_db, monkeypatch):
+    """检索结果带文档标题（空标题回退文件名），一次查询解决全部结果。"""
+    from backend.database import get_connection
+    conn = get_connection()
+    try:
+        conn.execute("INSERT INTO documents (id, filename, title, content) "
+                     "VALUES (1, 'rag.md', '检索增强生成 RAG 入门', 'body')")
+        conn.execute("INSERT INTO documents (id, filename, title, content) "
+                     "VALUES (2, 'untitled.txt', NULL, 'body')")
+        conn.execute("INSERT INTO chunks (document_id, chunk_index, content) "
+                     "VALUES (1, 0, 'RAG 是检索增强生成')")
+        conn.execute("INSERT INTO chunks (document_id, chunk_index, content) "
+                     "VALUES (2, 0, '另一段 RAG 内容')")
+        conn.commit()
+    finally:
+        conn.close()
+
+    def fake_keyword(q, top_k=5, user_id=None):
+        return [
+            {"chunk_id": 1, "document_id": 1, "content": "RAG 是检索增强生成", "score": 0.9},
+            {"chunk_id": 2, "document_id": 2, "content": "另一段 RAG 内容", "score": 0.8},
+        ]
+
+    monkeypatch.setattr(hybrid_search, "keyword_search", fake_keyword)
+    monkeypatch.setattr(hybrid_search, "vector_search", lambda q, top_k=5, user_id=None: [])
+
+    out = hybrid_search.hybrid_search("RAG", top_k=2, use_rerank=False)
+
+    assert out[0]["title"] == "检索增强生成 RAG 入门"
+    assert out[1]["title"] == "untitled.txt"
+
+
+def test_attach_document_titles_respects_user_scope(test_db):
+    """别人的文档不能借标题泄露给当前用户。"""
+    from backend.database import get_connection
+    conn = get_connection()
+    try:
+        conn.execute("INSERT INTO documents (id, filename, title, user_id) "
+                     "VALUES (9, 'secret.md', '私有文档', 5)")
+        conn.commit()
+    finally:
+        conn.close()
+    out = [{"document_id": 9, "content": "x"}]
+    hybrid_search._attach_document_titles(out, user_id=0)
+    assert out[0]["title"] == ""
+
+
 def test_fts5_index_synced_with_chunks(test_db):
     """FTS 行数应和 chunks 一致（写入/删除同步）。"""
     from backend.database import get_connection

@@ -134,8 +134,9 @@ function renderSources(container, sources) {
             .trim();
         if (text.length > MAX_PREVIEW) text = text.slice(0, MAX_PREVIEW) + "…";
         const num = source.n || (index + 1);
+        const title = (source.title || "").trim();
         sourceItem.appendChild(document.createTextNode(
-            `[${num}]（相似度：${Number(source.score).toFixed(4)}）：${text}`
+            `[${num}]${title ? " " + title : ""}（相似度：${Number(source.score).toFixed(4)}）：${text}`
         ));
         const links = window.MKAISourceLinks;
         const docUrl = links ? links.documentUrl(source.document_id) : null;

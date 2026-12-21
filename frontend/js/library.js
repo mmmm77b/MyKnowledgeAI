@@ -620,8 +620,9 @@ async function semanticSearch() {
             const head = document.createElement("div");
             head.className = "search-result-head";
             const docTitle = document.createElement("strong");
-            docTitle.textContent = doc ? (doc.title || doc.filename || "（无标题）")
-                : ("文档 #" + (item.document_id || "未知"));
+            docTitle.textContent = doc
+                ? (doc.title || doc.filename || "（无标题）")
+                : (item.title || "文档 #" + (item.document_id || "未知"));
             head.appendChild(docTitle);
             if (doc) {
                 const openBtn = document.createElement("button");

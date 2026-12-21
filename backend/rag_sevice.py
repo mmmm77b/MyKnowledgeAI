@@ -68,7 +68,7 @@ _CITATION_RE = _re.compile(r"\[(\d{1,2})\]")
 def parse_citations(answer, results):
     """从回答文本里解析 [n] 引用标记 → 映射回 sources。
 
-    返回 [{n: 1, chunk_id, document_id, score, snippet}]（按 n 升序）。
+    返回 [{n: 1, chunk_id, document_id, title, score, snippet}]（按 n 升序）。
     只保留指向有效 sources 的 n；没有就返回 []。
     """
     if not answer or not results:
@@ -85,6 +85,7 @@ def parse_citations(answer, results):
             "n": n,
             "chunk_id": r.get("chunk_id"),
             "document_id": r.get("document_id"),
+            "title": r.get("title") or "",
             "score": r.get("score"),
             "snippet": (r.get("content") or "")[:120],
         })

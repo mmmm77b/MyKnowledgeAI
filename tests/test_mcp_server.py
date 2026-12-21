@@ -47,3 +47,15 @@ def test_mcp_search_kb_uses_relevance_setting(test_db, monkeypatch):
 
     assert captured["use_rerank"] is True
     assert data["count"] == 0
+
+
+def test_mcp_search_kb_returns_document_title(test_db, monkeypatch):
+    from backend import hybrid_search as hs
+    monkeypatch.setattr(hs, "hybrid_search", lambda **kw: [
+        {"content": "片段A", "document_id": 17, "title": "检索增强生成 RAG 入门",
+         "score": 0.9}
+    ])
+    data = json.loads(asyncio.run(
+        mcp.call_tool("search_kb", {"query": "RAG", "top_k": 2})
+    ).content[0].text)
+    assert data["results"][0]["title"] == "检索增强生成 RAG 入门"
