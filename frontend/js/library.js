@@ -463,12 +463,12 @@ async function load() {
         const data = await response.json();
         DOCS = data.documents || [];
         renderList();
+        await openDocumentFromQuery();
     } catch (error) {
         listEl.innerHTML = '<div class="empty">加载失败：' + error.message +
             "<br>确认后端已启动（uvicorn backend.main:app --reload）</div>";
     }
 }
-
 
 qEl.addEventListener("input", renderList);
 document.getElementById("reload").addEventListener("click", function () {
@@ -663,19 +663,34 @@ async function semanticSearch() {
 }
 
 
-function openDocumentFromSearch(documentId) {
+async function openDocumentFromSearch(documentId) {
     // 清除本地筛选，避免搜索结果对应的文档卡片被隐藏。
     qEl.value = "";
     renderList();
     const card = Array.from(listEl.querySelectorAll(".card")).find(function (item) {
         return Number(item.dataset.documentId) === Number(documentId);
     });
-    if (!card) return;
+    if (!card) return false;
     if (!card.querySelector(".detail")) {
         const doc = DOCS.find(function (item) { return Number(item.id) === Number(documentId); });
-        if (doc) toggleDetail(doc, card);
+        if (doc) await toggleDetail(doc, card);
     }
     card.scrollIntoView({ behavior: "smooth", block: "start" });
+    return true;
+}
+
+async function openDocumentFromQuery() {
+    const links = window.MKAISourceLinks;
+    const documentId = links
+        ? links.documentIdFromSearch(window.location.search)
+        : null;
+    if (!documentId) return false;
+    const opened = await openDocumentFromSearch(documentId);
+    if (!opened) {
+        const notice = document.getElementById("action-msg");
+        if (notice) notice.textContent = "没有找到来源文档 #" + documentId + "，它可能已被删除。";
+    }
+    return opened;
 }
 
 

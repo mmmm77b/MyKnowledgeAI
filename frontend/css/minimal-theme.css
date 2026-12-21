@@ -684,6 +684,20 @@ table.users td {
     color: var(--ui-text-soft);
 }
 
+.source-document-link {
+    display: inline-block;
+    margin-left: 6px;
+    color: var(--ui-accent);
+    font-size: 12px;
+    font-weight: 500;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.source-document-link:hover {
+    text-decoration: underline;
+}
+
 .input-area {
     padding: 14px 30px 18px;
     border-top: 1px solid var(--ui-border);

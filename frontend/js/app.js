@@ -134,8 +134,19 @@ function renderSources(container, sources) {
             .trim();
         if (text.length > MAX_PREVIEW) text = text.slice(0, MAX_PREVIEW) + "…";
         const num = source.n || (index + 1);
-        sourceItem.textContent =
-            `[${num}]（相似度：${Number(source.score).toFixed(4)}）：${text}`;
+        sourceItem.appendChild(document.createTextNode(
+            `[${num}]（相似度：${Number(source.score).toFixed(4)}）：${text}`
+        ));
+        const links = window.MKAISourceLinks;
+        const docUrl = links ? links.documentUrl(source.document_id) : null;
+        if (docUrl) {
+            const link = document.createElement("a");
+            link.className = "source-document-link";
+            link.href = docUrl;
+            link.textContent = "查看原文档";
+            link.setAttribute("aria-label", `查看来源 ${num} 的原文档`);
+            sourceItem.appendChild(link);
+        }
         sourcesDiv.appendChild(sourceItem);
     });
     container.appendChild(sourcesDiv);

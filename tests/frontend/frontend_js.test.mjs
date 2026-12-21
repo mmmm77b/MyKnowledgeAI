@@ -11,10 +11,12 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import fs from "node:fs";
 import path from "node:path";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const JS_DIR = path.join(ROOT, "frontend", "js");
+const require = createRequire(import.meta.url);
 
 function makeContext(extra = {}) {
     const store = new Map(Object.entries(extra.storage || {}));
@@ -87,5 +89,30 @@ test("automations.js: fmtTime 处理空值和时间字符串", () => {
     const fmtTime = vm.runInContext("typeof fmtTime === 'function' ? fmtTime : null", ctx);
     assert.ok(fmtTime, "fmtTime 应存在");
     assert.equal(fmtTime(null), "还没跑过");
-    assert.equal(fmtTime("2026-12-19T09:00:00Z").length, 19);
+  assert.equal(fmtTime("2026-12-19T09:00:00Z").length, 19);
+});
+
+// ---------------------------------------------------------------- source-links.js
+
+test("source-links: valid document id yields library URL", () => {
+  const links = require(path.join(JS_DIR, "source-links.js"));
+  assert.equal(links.documentId(17), 17);
+  assert.equal(links.documentUrl(17), "library.html?doc=17");
+});
+
+test("source-links: invalid document id yields null", () => {
+  const links = require(path.join(JS_DIR, "source-links.js"));
+  for (const value of [null, undefined, "", 0, -1, "abc", 1.5]) {
+    assert.equal(links.documentId(value), null);
+    assert.equal(links.documentUrl(value), null);
+  }
+});
+
+test("source-links: parse doc query safely", () => {
+  const links = require(path.join(JS_DIR, "source-links.js"));
+  assert.equal(links.documentIdFromSearch("?doc=12"), 12);
+  assert.equal(links.documentIdFromSearch("?doc=12&x=1"), 12);
+  assert.equal(links.documentIdFromSearch("?x=1"), null);
+  assert.equal(links.documentIdFromSearch("?doc=abc"), null);
+  assert.equal(links.documentIdFromSearch(""), null);
 });
