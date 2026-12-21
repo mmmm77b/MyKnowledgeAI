@@ -143,3 +143,73 @@ def build_lesson(topic, level="beginner", top_k=3, user_id=None):
         "quiz": _normalize_quiz(data.get("quiz")),
         "sources": results,
     }
+
+
+def record_attempt(user_id, topic, level, question, selected_index,
+                   answer_index, correct):
+    """保存一次自测作答，返回 attempt id。"""
+    from backend.database import get_connection
+    conn = get_connection()
+    try:
+        cur = conn.execute(
+            """INSERT INTO learning_attempts
+               (user_id, topic, level, question, selected_index, answer_index, correct)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (user_id, (topic or "").strip() or "未命名主题", level or "beginner",
+             question or "", selected_index, answer_index, 1 if correct else 0),
+        )
+        conn.commit()
+        return cur.lastrowid
+    finally:
+        conn.close()
+
+
+def list_attempts(user_id=None, limit=20):
+    """最近答题记录（新的在前）；limit=0 返回全部。"""
+    from backend.database import get_connection
+    conn = get_connection()
+    try:
+        sql = """SELECT id, topic, level, question, selected_index, answer_index,
+                        correct, created_at FROM learning_attempts"""
+        args = []
+        if user_id is not None:
+            sql += " WHERE user_id = ?"
+            args.append(user_id)
+        sql += " ORDER BY id DESC"
+        if limit > 0:
+            sql += " LIMIT ?"
+            args.append(limit)
+        rows = conn.execute(sql, args).fetchall()
+    finally:
+        conn.close()
+    return [dict(r) for r in rows]
+
+
+def mastery(user_id=None):
+    """掌握度统计：总答题数、正确数、正确率，以及按主题的正确率。"""
+    from backend.database import get_connection
+    conn = get_connection()
+    try:
+        sql = "SELECT topic, correct FROM learning_attempts"
+        args = []
+        if user_id is not None:
+            sql += " WHERE user_id = ?"
+            args.append(user_id)
+        rows = conn.execute(sql, args).fetchall()
+    finally:
+        conn.close()
+    total = len(rows)
+    correct = sum(1 for r in rows if r["correct"])
+    by_topic = {}
+    for r in rows:
+        b = by_topic.setdefault(r["topic"], {"total": 0, "correct": 0})
+        b["total"] += 1
+        b["correct"] += 1 if r["correct"] else 0
+    for b in by_topic.values():
+        b["accuracy"] = round(b["correct"] / b["total"], 4) if b["total"] else 0.0
+    return {
+        "total": total,
+        "correct": correct,
+        "accuracy": round(correct / total, 4) if total else 0.0,
+        "by_topic": by_topic,
+    }

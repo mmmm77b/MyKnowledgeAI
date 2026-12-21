@@ -792,6 +792,7 @@ function renderLesson(box, data) {
                     const right = oi === q.answer_index;
                     feedback.textContent = (right ? "回答正确。 " : "回答错误。 ") + (q.explanation || "");
                     feedback.className = "msg" + (right ? " ok" : " err");
+                    recordAttempt(data.topic, data.level, q, oi, right);
                 });
                 qbox.appendChild(btn);
             });
@@ -822,6 +823,47 @@ function renderLesson(box, data) {
     box.appendChild(wrap);
 }
 
+async function recordAttempt(topic, level, question, selectedIndex, correct) {
+    try {
+        await fetch(API + "/learn/attempts", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                topic: topic || "", level: level || "beginner",
+                question: question.question, selected_index: selectedIndex,
+                answer_index: question.answer_index,
+            }),
+        });
+        loadLearningHistory();
+    } catch (e) { /* 记录失败不影响答题反馈 */ }
+}
+
+async function loadLearningHistory() {
+    const box = document.getElementById("learn-history");
+    if (!box) return;
+    try {
+        const response = await fetch(API + "/learn/attempts?limit=10");
+        if (!response.ok) return;
+        const data = await response.json();
+        box.innerHTML = "";
+        const m = data.mastery || {};
+        if (!m.total) return;
+        const summary = document.createElement("div");
+        summary.className = "msg";
+        summary.textContent = "学习记录：已答 " + m.total + " 题 · 正确率 "
+            + Math.round((m.accuracy || 0) * 100) + "%";
+        box.appendChild(summary);
+        Object.keys(m.by_topic || {}).forEach(function (topic) {
+            const t = m.by_topic[topic];
+            const line = document.createElement("div");
+            line.className = "msg";
+            line.textContent = "  " + topic + "：" + t.correct + "/" + t.total
+                + "（" + Math.round((t.accuracy || 0) * 100) + "%）";
+            box.appendChild(line);
+        });
+    } catch (e) { /* 忽略 */ }
+}
+
 document.getElementById("learn-btn").addEventListener("click", learnTopic);
 document.getElementById("learn-topic").addEventListener("keydown", function (event) {
     if (event.key === "Enter") { event.preventDefault(); learnTopic(); }
@@ -839,3 +881,4 @@ document.querySelectorAll(".mini-link").forEach(function (link) {
 
 load();
 loadStats();
+loadLearningHistory();

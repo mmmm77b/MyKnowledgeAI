@@ -160,6 +160,18 @@ CREATE TABLE IF NOT EXISTS agent_runs (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS learning_attempts (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER DEFAULT 0,
+    topic TEXT NOT NULL,
+    level TEXT DEFAULT 'beginner',
+    question TEXT NOT NULL,
+    selected_index INTEGER,
+    answer_index INTEGER,
+    correct INTEGER DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS schema_migrations (
     version INTEGER PRIMARY KEY,
     name TEXT,
@@ -172,6 +184,7 @@ CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id);
 CREATE INDEX IF NOT EXISTS idx_documents_user ON documents(user_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_agent_runs_user ON agent_runs(user_id, id);
+CREATE INDEX IF NOT EXISTS idx_learning_attempts_user ON learning_attempts(user_id, id);
 """
 
 # sqlite MIGRATIONS 的三条（版本、名字）——PG 建完表后写进 schema_migrations
@@ -185,4 +198,5 @@ PG_MIGRATION_ROWS = [
     (7, "content_agent: users.mainline + documents.status/md5/recommend"),
     (8, "token_version: users.token_version（token 吊销）"),
     (12, "agent_runs: Agent 运行记录（问题/答案/步骤/状态/耗时）"),
+    (13, "learning_attempts: 学习答题记录（主题/难度/题目/是否正确）"),
 ]

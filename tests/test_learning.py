@@ -111,3 +111,58 @@ def test_learn_endpoint_validation(client):
     assert client.post("/learn", json={"topic": "   "}).status_code == 400
     assert client.post("/learn", json={"topic": "RAG", "level": "x"}).status_code == 400
     assert client.post("/learn", json={"topic": "RAG", "top_k": 0}).status_code == 400
+
+
+def test_record_attempt_and_mastery(test_db):
+    a = learning.record_attempt(0, "RAG", "beginner", "q1", 1, 1, True)
+    b = learning.record_attempt(0, "RAG", "beginner", "q2", 0, 2, False)
+    assert a and b and b > a
+    m = learning.mastery()
+    assert m["total"] == 2 and m["correct"] == 1
+    assert m["accuracy"] == 0.5
+    assert m["by_topic"]["RAG"] == {"total": 2, "correct": 1, "accuracy": 0.5}
+
+
+def test_list_attempts_newest_first_and_user_scope(test_db):
+    mine = learning.record_attempt(1, "RAG", "beginner", "q", 0, 0, True)
+    learning.record_attempt(2, "Other", "beginner", "q", 1, 0, False)
+    rows = learning.list_attempts(user_id=1)
+    assert len(rows) == 1 and rows[0]["id"] == mine
+    assert rows[0]["question"] == "q" and rows[0]["correct"] == 1
+    assert learning.mastery(user_id=1)["total"] == 1
+
+
+def test_mastery_empty(test_db):
+    assert learning.mastery(user_id=999) == {
+        "total": 0, "correct": 0, "accuracy": 0.0, "by_topic": {}
+    }
+
+
+def test_learn_attempt_endpoint_saves_correct_flag(client):
+    r = client.post("/learn/attempts", json={
+        "topic": "RAG", "level": "beginner", "question": "q1",
+        "selected_index": 2, "answer_index": 2,
+    })
+    assert r.status_code == 200
+    assert r.json()["correct"] is True
+    r2 = client.post("/learn/attempts", json={
+        "topic": "RAG", "level": "beginner", "question": "q2",
+        "selected_index": 0, "answer_index": 1,
+    })
+    assert r2.json()["correct"] is False
+
+    data = client.get("/learn/attempts").json()
+    assert data["mastery"]["total"] == 2
+    assert data["mastery"]["correct"] == 1
+    assert len(data["attempts"]) == 2
+    assert data["attempts"][0]["question"] == "q2"
+
+
+def test_learn_attempt_validation(client):
+    assert client.post("/learn/attempts", json={
+        "topic": "RAG", "question": "   ", "selected_index": 0, "answer_index": 0,
+    }).status_code == 400
+    assert client.post("/learn/attempts", json={
+        "topic": "RAG", "question": "q", "selected_index": -1, "answer_index": 0,
+    }).status_code == 400
+    assert client.get("/learn/attempts", params={"limit": 999}).status_code == 400

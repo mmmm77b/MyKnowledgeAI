@@ -7,6 +7,7 @@
 
 ### Improved
 
+- **学习记录与掌握度**：新增 `learning_attempts` 表（migration v13，SQLite/Postgres 同步），答题后保存主题/难度/题目/选项/是否正确；新增 `POST /learn/attempts`、`GET /learn/attempts`（最近记录 + 总答题数/正确率/按主题正确率，按用户隔离）；知识库页学习讲解下方显示学习记录与掌握度，答题后实时更新（library.js v38）
 - **学习讲解与自测题**：新增 `POST /learn` 和 `backend/learning.py`，基于知识库检索结果生成入门/进阶/高阶分级讲解、关键要点和 3 道带答案解析的自测题，并返回引用来源；知识库页新增“学习讲解”输入框与难度选择，可答题看解析、点来源回原文档；无资料/模型不可用时明确报错不编造
 - **Agent 固定评测集**：新增 `data/agent_eval_set.json`（6 题：知识问答 4 / 工具调用 1 / 负例 1）与 `scripts/eval_agent.py`，检查最终答案关键内容、预期工具调用、状态与耗时步骤；真实评测 6/6（100%）通过、平均 2 步、平均约 19.5 秒；收紧 Agent 规则“知识库无资料时不要用自己的通用知识补充具体做法”
 - **Agent 失败状态与运行评估**：`run_agent` 返回明确 `status`（ok/error/max_steps），`POST /agent` 无论成功、步数用尽还是抛异常都写入 `agent_runs`；新增 `GET /agent/runs/stats`（总数、成功率、平均耗时、平均步骤数，按用户隔离）；Agent 页显示运行评估摘要，历史列表区分失败状态

@@ -1454,6 +1454,14 @@ class LearnRequest(BaseModel):
     top_k: int = 3
 
 
+class LearnAttemptRequest(BaseModel):
+    topic: str
+    level: str = "beginner"
+    question: str
+    selected_index: int
+    answer_index: int
+
+
 @app.post("/learn")
 def learn(payload: LearnRequest, request: Request):
     """基于知识库生成分级学习讲解和自测题。"""
@@ -1469,6 +1477,35 @@ def learn(payload: LearnRequest, request: Request):
                                      top_k=payload.top_k, user_id=_uid(request))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/learn/attempts")
+def learn_attempt(payload: LearnAttemptRequest, request: Request):
+    """保存一次自测作答。correct 由后端比较 selected_index 与 answer_index 得出。"""
+    if not payload.question.strip():
+        raise HTTPException(status_code=400, detail="题目不能为空")
+    if payload.selected_index < 0 or payload.answer_index < 0:
+        raise HTTPException(status_code=400, detail="选项索引不能为负")
+    from backend import learning
+    correct = payload.selected_index == payload.answer_index
+    attempt_id = learning.record_attempt(
+        _uid(request), payload.topic, payload.level, payload.question,
+        payload.selected_index, payload.answer_index, correct,
+    )
+    return {"id": attempt_id, "correct": correct}
+
+
+@app.get("/learn/attempts")
+def learn_attempts(request: Request, limit: int = 20):
+    """学习记录与掌握度统计（当前用户）。"""
+    from backend import learning
+    if limit < 0 or limit > 200:
+        raise HTTPException(status_code=400, detail="limit 必须在 0 到 200 之间")
+    return {
+        "attempts": learning.list_attempts(user_id=_uid(request), limit=limit),
+        "mastery": learning.mastery(user_id=_uid(request)),
+    }
+
 
 class AgentRequest(BaseModel):
     question: str
