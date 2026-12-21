@@ -36,8 +36,90 @@ def test_parse_order_from_llm_reply():
     assert hybrid_search._parse_order("1,1,2", 3) == [0, 1]
 
 
+def test_parse_rerank_selection_returns_only_chosen_candidates():
+    assert hybrid_search._parse_rerank_selection("2,1,3", 3) == [1, 0, 2]
+    assert hybrid_search._parse_rerank_selection("2", 3) == [1]
+    assert hybrid_search._parse_rerank_selection("2,2", 3) == [1]
+
+
+def test_parse_rerank_selection_zero_means_nothing_relevant():
+    assert hybrid_search._parse_rerank_selection("0", 3) == []
+    assert hybrid_search._parse_rerank_selection(" 0\n", 3) == []
+    assert hybrid_search._parse_rerank_selection("0,0", 3) == []
+
+
+def test_parse_rerank_selection_invalid_output_returns_none():
+    for raw in ("", "   ", "abc", "9,99", "0,2", "0,abc"):
+        assert hybrid_search._parse_rerank_selection(raw, 3) is None
+
+
+def test_rerank_drops_candidates_the_model_does_not_select(monkeypatch):
+    data = [
+        {"chunk_id": 1, "content": "关于猫的介绍"},
+        {"chunk_id": 2, "content": "关于狗的讲解"},
+        {"chunk_id": 3, "content": "关于兔子的文章"},
+    ]
+    hybrid_search.reset_rerank_cache()
+    monkeypatch.setattr(hybrid_search, "chat_with_llm", lambda prompt, think=None: "3")
+
+    out = hybrid_search.rerank(data, "兔子")
+
+    assert [item["chunk_id"] for item in out] == [3]
+
+
+def test_rerank_zero_returns_no_sources(monkeypatch):
+    data = [
+        {"chunk_id": 1, "content": "关于猫的介绍"},
+        {"chunk_id": 2, "content": "关于狗的讲解"},
+    ]
+    hybrid_search.reset_rerank_cache()
+    monkeypatch.setattr(hybrid_search, "chat_with_llm", lambda prompt, think=None: "0")
+
+    assert hybrid_search.rerank(data, "量子计算") == []
+
+
+def test_rerank_zero_is_cached(monkeypatch):
+    """同一问题、同一候选重复问，不应反复让模型判断『都不相关』。"""
+    hybrid_search.reset_rerank_cache()
+    calls = []
+
+    def fake(prompt, think=None):
+        calls.append(prompt)
+        return "0"
+
+    monkeypatch.setattr(hybrid_search, "chat_with_llm", fake)
+    data = [{"chunk_id": 1, "content": "猫"}, {"chunk_id": 2, "content": "狗"}]
+
+    assert hybrid_search.rerank(data, "量子计算") == []
+    assert hybrid_search.rerank(data, "量子计算") == []
+    assert len(calls) == 1
+
+
+def test_rerank_prompt_uses_longer_snippets(monkeypatch):
+    """200 字截断会把唯一相关证据切掉；提示应保留候选正文前 300 字。"""
+    hybrid_search.reset_rerank_cache()
+    prompts = []
+    long_text = "开头" + ("无关内容" * 40) + "Redis 用 sorted set 做共享限流计数"
+
+    def fake(prompt, think=None):
+        prompts.append(prompt)
+        return "1"
+
+    monkeypatch.setattr(hybrid_search, "chat_with_llm", fake)
+    data = [
+        {"chunk_id": 1, "content": long_text},
+        {"chunk_id": 2, "content": "另一段无关内容"},
+    ]
+
+    out = hybrid_search.rerank(data, "Redis 限流用什么数据结构？")
+
+    assert [item["chunk_id"] for item in out] == [1]
+    assert "sorted set" in prompts[0]
+    assert "只输出编号" in prompts[0]
+
+
 def test_rerank_reorders_by_llm(monkeypatch):
-    """rerank 按 LLM 给的编号顺序重排。"""
+    """rerank 按 LLM 给出的编号顺序重排；模型选了全部候选时都保留。"""
     data = [
         {"chunk_id": 1, "content": "关于猫的介绍"},
         {"chunk_id": 2, "content": "关于狗的讲解"},
@@ -65,18 +147,18 @@ def test_rerank_falls_back_to_original_when_llm_breaks(monkeypatch):
     assert hybrid_search.rerank(data, "q") == data
 
 
-def test_rerank_single_result_no_llm_call(monkeypatch):
-    """只有 1 条结果时不调 LLM。"""
+def test_rerank_single_result_still_checks_relevance(monkeypatch):
+    """只有 1 条候选也要判断相关性，否则无关内容会绕过门控。"""
     called = []
 
     def fake(prompt, think=None):
         called.append(1)
-        return "1"
+        return "0"
 
     monkeypatch.setattr(hybrid_search, "chat_with_llm", fake)
     data = [{"chunk_id": 1, "content": "x"}]
-    hybrid_search.rerank(data, "q")
-    assert called == []
+    assert hybrid_search.rerank(data, "q") == []
+    assert called == [1]
 
 
 def test_keyword_search_returns_chunk_id(test_db):

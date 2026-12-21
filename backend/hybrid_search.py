@@ -172,15 +172,14 @@ def _rrf_fuse(keyword_results, vector_results, top_k, k=60):
     return out
 
 
-_RERANK_PROMPT = """你是一个检索结果的相关性排序器。
+_RERANK_PROMPT = """你是检索相关性判断器。下面给出用户问题和候选片段。请只挑出「能够直接回答用户问题」的候选编号，按相关性从高到低输出编号，用英文逗号分隔；如果没有任何候选能回答问题，只输出 0。不要解释。
 
 用户问题：{query}
 
-候选片段（编号，共 {n} 条）：
+候选片段：
 {snippets}
 
-请只输出一行：按与用户问题的相关性，从高到低排列的编号，用英文逗号分隔。
-不要解释，不要输出其他文字。例如：3,1,5,2,4
+只输出编号：
 """
 
 
@@ -201,6 +200,43 @@ def _apply_rerank_order(results, order):
     return [results[i] for i in order] + [results[i] for i in rest]
 
 
+def _apply_rerank_selection(results, order):
+    """只保留重排器明确选中的候选，按它给出的顺序返回。
+
+    与 _apply_rerank_order 不同：没被点到的候选是「不相关」，不能补到后面，
+    否则「全部不相关、只输出 0」会退化成原始 top_k。
+    """
+    return [results[i] for i in order if 0 <= i < len(results)]
+
+
+def _parse_rerank_selection(raw, n):
+    """解析相关性门控输出；返回 0-based 选中下标，无效输出返回 None。
+
+    - 明确输出 0（或 0,0）→ []，表示没有任何候选能回答问题。
+    - 输出 1..n 的编号（可只选一部分）→ 按给出顺序去重。
+    - 空文本、没有编号、只有越界编号、0 和有效编号混在一起 → None，
+      调用方应保留原候选，避免模型偶发坏输出把结果全部清空。
+    """
+    text = (raw or "").strip()
+    if not text:
+        return None
+    # 只接受编号和常见分隔符，避免“0,abc”“编号：2”等杂输出被误当有效判断。
+    if not re.fullmatch(r"[\d\s,，、;；]+", text):
+        return None
+    nums = [int(x) for x in re.findall(r"\d+", text)]
+    if not nums:
+        return None
+    if 0 in nums:
+        return [] if all(x == 0 for x in nums) else None
+    selected = []
+    seen = set()
+    for x in nums:
+        if 1 <= x <= n and x not in seen:
+            selected.append(x - 1)
+            seen.add(x)
+    return selected or None
+
+
 # rerank 缓存：LLM listwise 每次 +2~3 秒（风险点），同一 (query, 候选 chunk 序列) 命中就复用
 _RERANK_CACHE = {}     # (query, ids) -> (expire_at, order_list)
 _RERANK_CACHE_TTL = 600   # 秒
@@ -213,14 +249,15 @@ def reset_rerank_cache():
 
 
 def rerank(results, query):
-    """用 qwen3:8b 做 listwise 重排。
+    """用 qwen3:8b 做 listwise 相关性判断和重排。
 
-    把 query + 候选片段（编号）发给模型，让它按相关性从高到低输出编号序列，
-    按这个顺序重排。解析失败就原样返回（保守，绝不因为重排失败而丢结果）。
+    把 query + 候选片段（编号）发给模型，让它只输出能直接回答问题的编号，
+    按这个顺序返回；没有相关候选时模型输出 0，此时返回 []。
+    模型异常、输出无法解析就原样返回（保守，绝不因为重排失败而丢结果）。
     返回结构不变（仍是 [{'chunk_id', content, score', ...}]），顺序变。
     带 TTL 缓存（同样 query + 同样候选序列 → 不再调 LLM）。
     """
-    if not results or len(results) < 2:
+    if not results:
         return results
 
     import time as _time
@@ -228,28 +265,28 @@ def rerank(results, query):
     cache_key = (query, ids)
     hit = _RERANK_CACHE.get(cache_key)
     if hit and hit[0] > _time.time():
-        return _apply_rerank_order(results, list(hit[1]))
+        return _apply_rerank_selection(results, list(hit[1]))
 
     n = len(results)
     snippets = "\n".join(
-        f"[{i + 1}] {item.get('content', '')[:200].replace(chr(10), ' ')}"
+        f"[{i + 1}] {item.get('content', '')[:300].replace(chr(10), ' ')}"
         for i, item in enumerate(results)
     )
-    prompt = _RERANK_PROMPT.format(query=query, n=n, snippets=snippets)
+    prompt = _RERANK_PROMPT.format(query=query, snippets=snippets)
 
     try:
         raw = chat_with_llm(prompt, think=False)
     except Exception:
         return results
 
-    order = _parse_order(raw, n)
-    if not order:
+    selected = _parse_rerank_selection(raw, n)
+    if selected is None:
         return results
 
     if len(_RERANK_CACHE) >= _RERANK_CACHE_MAX:
         _RERANK_CACHE.clear()
-    _RERANK_CACHE[cache_key] = (_time.time() + _RERANK_CACHE_TTL, list(order))
-    return _apply_rerank_order(results, order)
+    _RERANK_CACHE[cache_key] = (_time.time() + _RERANK_CACHE_TTL, list(selected))
+    return _apply_rerank_selection(results, selected)
 
 
 def _allowed_document_ids(user_id=None, filters=None):
