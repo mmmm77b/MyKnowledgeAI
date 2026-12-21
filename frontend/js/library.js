@@ -700,6 +700,133 @@ document.getElementById("semantic-q").addEventListener("keydown", function (even
     if (event.key === "Enter") { event.preventDefault(); semanticSearch(); }
 });
 
+// ---------------------------------------------------------------- 学习讲解
+
+async function learnTopic() {
+    const topicEl = document.getElementById("learn-topic");
+    const levelEl = document.getElementById("learn-level");
+    const box = document.getElementById("learn-result");
+    const topic = topicEl.value.trim();
+    if (!topic) { alert("请输入想学的主题"); return; }
+    const btn = document.getElementById("learn-btn");
+    btn.disabled = true;
+    box.innerHTML = '<div class="msg">正在生成学习讲解与自测题（可能要十几秒）…</div>';
+    try {
+        const response = await fetch(API + "/learn", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ topic: topic, level: levelEl.value, top_k: 3 }),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "HTTP " + response.status);
+        renderLesson(box, data);
+    } catch (error) {
+        box.innerHTML = "";
+        const msg = document.createElement("div");
+        msg.className = "msg err";
+        msg.textContent = "生成失败：" + error.message;
+        box.appendChild(msg);
+    } finally {
+        btn.disabled = false;
+    }
+}
+
+function renderLesson(box, data) {
+    box.innerHTML = "";
+    const wrap = document.createElement("div");
+    wrap.className = "note-block";
+
+    if (data.error) {
+        const err = document.createElement("p");
+        err.className = "msg err";
+        err.textContent = data.error;
+        wrap.appendChild(err);
+    }
+
+    const heading = document.createElement("h3");
+    heading.textContent = "学习讲解 · " + (data.topic || "");
+    wrap.appendChild(heading);
+
+    const text = document.createElement("div");
+    text.className = "lecture";
+    text.style.whiteSpace = "pre-wrap";
+    text.textContent = data.explanation || "";
+    wrap.appendChild(text);
+
+    if (data.key_points && data.key_points.length) {
+        const h = document.createElement("h3");
+        h.textContent = "关键要点";
+        wrap.appendChild(h);
+        const ul = document.createElement("ul");
+        data.key_points.forEach(function (point) {
+            const li = document.createElement("li");
+            li.textContent = point;
+            ul.appendChild(li);
+        });
+        wrap.appendChild(ul);
+    }
+
+    const quiz = data.quiz || [];
+    if (quiz.length) {
+        const h = document.createElement("h3");
+        h.textContent = "自测题（" + quiz.length + " 题）";
+        wrap.appendChild(h);
+        quiz.forEach(function (q, qi) {
+            const qbox = document.createElement("div");
+            qbox.className = "note-block";
+            const qt = document.createElement("p");
+            qt.style.fontWeight = "600";
+            qt.textContent = (qi + 1) + ". " + q.question;
+            qbox.appendChild(qt);
+            const feedback = document.createElement("div");
+            feedback.className = "msg";
+            q.options.forEach(function (opt, oi) {
+                const btn = document.createElement("button");
+                btn.type = "button";
+                btn.className = "note-edit-btn";
+                btn.style.display = "block";
+                btn.style.marginTop = "4px";
+                btn.textContent = String.fromCharCode(65 + oi) + ". " + opt;
+                btn.addEventListener("click", function () {
+                    qbox.querySelectorAll("button").forEach(function (b) { b.disabled = true; });
+                    const right = oi === q.answer_index;
+                    feedback.textContent = (right ? "回答正确。 " : "回答错误。 ") + (q.explanation || "");
+                    feedback.className = "msg" + (right ? " ok" : " err");
+                });
+                qbox.appendChild(btn);
+            });
+            qbox.appendChild(feedback);
+            wrap.appendChild(qbox);
+        });
+    }
+
+    if (data.sources && data.sources.length) {
+        const h = document.createElement("h3");
+        h.textContent = "参考资料";
+        wrap.appendChild(h);
+        const links = window.MKAISourceLinks;
+        data.sources.forEach(function (s, i) {
+            const line = document.createElement("div");
+            line.className = "msg";
+            line.textContent = "[" + (i + 1) + "] " + (s.title || "（无标题）");
+            const url = links ? links.documentUrl(s.document_id) : null;
+            if (url) {
+                const a = document.createElement("a");
+                a.href = url;
+                a.textContent = " 查看原文档";
+                line.appendChild(a);
+            }
+            wrap.appendChild(line);
+        });
+    }
+    box.appendChild(wrap);
+}
+
+document.getElementById("learn-btn").addEventListener("click", learnTopic);
+document.getElementById("learn-topic").addEventListener("keydown", function (event) {
+    if (event.key === "Enter") { event.preventDefault(); learnTopic(); }
+});
+
 
 // 导出链接指向后端（相对路径会指到前端 5500，所以用 JS 设绝对地址）
 document.querySelectorAll(".mini-link").forEach(function (link) {

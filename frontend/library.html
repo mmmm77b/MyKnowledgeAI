@@ -442,6 +442,18 @@
     </div>
     <div id="semantic-result"></div>
 
+    <!-- 学习讲解（基于知识库生成分级讲解 + 自测题） -->
+    <div class="search-bar" aria-label="学习讲解">
+        <input id="learn-topic" type="text" placeholder="输入想学的主题，比如：RAG 的核心流程">
+        <select id="learn-level" aria-label="讲解难度">
+            <option value="beginner">入门</option>
+            <option value="intermediate">进阶</option>
+            <option value="advanced">高阶</option>
+        </select>
+        <button id="learn-btn">学习讲解</button>
+    </div>
+    <div id="learn-result"></div>
+
     <div id="list"><div class="empty">加载中…</div></div>
 
 </div>
@@ -451,7 +463,7 @@
 
 <script src="js/shell.js?v=35"></script>
 <script src="js/source-links.js?v=1"></script>
-<script src="js/library.js?v=36"></script>
+<script src="js/library.js?v=37"></script>
 
 </body>
 

@@ -1,0 +1,113 @@
+"""学习讲解（POST /learn）的测试：不联网、不调真模型。"""
+
+import pytest
+from fastapi.testclient import TestClient
+
+from backend import learning
+from backend.main import app
+
+
+@pytest.fixture
+def client(test_db):
+    with TestClient(app) as c:
+        yield c
+
+
+RESULTS = [
+    {"chunk_id": 1, "document_id": 17, "title": "检索增强生成 RAG 入门",
+     "content": "RAG 是检索增强生成，先检索资料再生成答案。", "score": 0.9},
+]
+
+
+def test_extract_json_handles_code_fence():
+    raw = '```json\n{"explanation": "hi", "quiz": []}\n```'
+    assert learning._extract_json(raw) == {"explanation": "hi", "quiz": []}
+
+
+def test_extract_json_returns_none_for_garbage():
+    assert learning._extract_json("not json") is None
+    assert learning._extract_json("") is None
+
+
+def test_normalize_quiz_drops_invalid_questions():
+    items = [
+        {"question": "q1", "options": ["a", "b", "c", "d"], "answer_index": 2,
+         "explanation": "e1"},
+        {"question": "", "options": ["a", "b"], "answer_index": 0},
+        {"question": "q2", "options": ["a"], "answer_index": 0},
+        {"question": "q3", "options": ["a", "b"], "answer_index": 9},
+        {"question": "q4", "options": ["a", "b"], "answer_index": "x"},
+        "not a dict",
+    ]
+    out = learning._normalize_quiz(items)
+    assert len(out) == 1
+    assert out[0]["question"] == "q1" and out[0]["answer_index"] == 2
+
+
+def test_build_lesson_no_sources_returns_message(monkeypatch):
+    monkeypatch.setattr(learning, "hybrid_search", lambda **kw: [])
+    out = learning.build_lesson("戚风蛋糕怎么烤", level="beginner")
+    assert "没有找到" in out["explanation"]
+    assert out["quiz"] == [] and out["sources"] == []
+
+
+def test_build_lesson_returns_explanation_and_quiz(monkeypatch):
+    monkeypatch.setattr(learning, "hybrid_search", lambda **kw: RESULTS)
+    payload = ('{"explanation": "RAG 先检索再生成。", "key_points": ["检索", "生成"], '
+               '"quiz": [{"question": "RAG 全称?", "options": ["A", "B", "C", "D"], '
+               '"answer_index": 0, "explanation": "是 Retrieval-Augmented Generation"}]}')
+    monkeypatch.setattr(learning, "chat_with_llm", lambda prompt, think=False: payload)
+
+    out = learning.build_lesson("RAG 是什么", level="intermediate")
+
+    assert out["explanation"] == "RAG 先检索再生成。"
+    assert out["key_points"] == ["检索", "生成"]
+    assert len(out["quiz"]) == 1
+    assert out["quiz"][0]["answer_index"] == 0
+    assert out["sources"] == RESULTS
+    assert out["level"] == "intermediate"
+
+
+def test_build_lesson_model_error_returns_error(monkeypatch):
+    monkeypatch.setattr(learning, "hybrid_search", lambda **kw: RESULTS)
+
+    def boom(prompt, think=False):
+        raise RuntimeError("ollama down")
+
+    monkeypatch.setattr(learning, "chat_with_llm", boom)
+    out = learning.build_lesson("RAG")
+    assert "模型不可用" in out["error"]
+    assert out["quiz"] == []
+
+
+def test_build_lesson_invalid_model_output_returns_error(monkeypatch):
+    monkeypatch.setattr(learning, "hybrid_search", lambda **kw: RESULTS)
+    monkeypatch.setattr(learning, "chat_with_llm", lambda prompt, think=False: "not json")
+    out = learning.build_lesson("RAG")
+    assert "没有返回合法的学习内容" in out["error"]
+
+
+def test_build_lesson_validates_topic_and_level(monkeypatch):
+    with pytest.raises(ValueError):
+        learning.build_lesson("   ")
+    with pytest.raises(ValueError):
+        learning.build_lesson("RAG", level="expert")
+
+
+def test_learn_endpoint_success(client, monkeypatch):
+    monkeypatch.setattr(learning, "hybrid_search", lambda **kw: RESULTS)
+    monkeypatch.setattr(learning, "chat_with_llm",
+                        lambda prompt, think=False: '{"explanation":"讲解","key_points":["a"],"quiz":[]}')
+
+    r = client.post("/learn", json={"topic": "RAG", "level": "beginner", "top_k": 3})
+
+    assert r.status_code == 200
+    body = r.json()
+    assert body["explanation"] == "讲解"
+    assert body["sources"][0]["document_id"] == 17
+
+
+def test_learn_endpoint_validation(client):
+    assert client.post("/learn", json={"topic": "   "}).status_code == 400
+    assert client.post("/learn", json={"topic": "RAG", "level": "x"}).status_code == 400
+    assert client.post("/learn", json={"topic": "RAG", "top_k": 0}).status_code == 400

@@ -1448,6 +1448,28 @@ def session_messages(session_id: int, request: Request):
 
 # ==================== Agent（ReAct 工具调用） ====================
 
+class LearnRequest(BaseModel):
+    topic: str
+    level: str = "beginner"
+    top_k: int = 3
+
+
+@app.post("/learn")
+def learn(payload: LearnRequest, request: Request):
+    """基于知识库生成分级学习讲解和自测题。"""
+    if not payload.topic.strip():
+        raise HTTPException(status_code=400, detail="学习主题不能为空")
+    if payload.level not in ("beginner", "intermediate", "advanced"):
+        raise HTTPException(status_code=400, detail="level 必须是 beginner / intermediate / advanced")
+    if payload.top_k < 1 or payload.top_k > 10:
+        raise HTTPException(status_code=400, detail="top_k 必须在 1 到 10 之间")
+    from backend import learning
+    try:
+        return learning.build_lesson(payload.topic, level=payload.level,
+                                     top_k=payload.top_k, user_id=_uid(request))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
 class AgentRequest(BaseModel):
     question: str
     session_id: int = None

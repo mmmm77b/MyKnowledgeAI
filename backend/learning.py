@@ -1,0 +1,145 @@
+"""学习讲解：基于知识库检索生成分级讲解 + 自测题。
+
+小步 MVP：不引入新存储，一次请求返回讲解和 3 道选择题（含答案与解析），
+并附带引用的知识库来源。失败（无检索结果 / 模型不可用 / JSON 不合法）返回
+明确错误，不编造内容。
+"""
+
+import json
+import re
+
+from backend.hybrid_search import hybrid_search
+from backend.llm import chat_with_llm
+from backend import app_settings
+
+LEVELS = ("beginner", "intermediate", "advanced")
+LEVEL_LABELS = {"beginner": "入门", "intermediate": "进阶", "advanced": "高阶"}
+
+PROMPT_TEMPLATE = """你是一位耐心的技术老师。请只依据下面给出的知识库资料，为学生的主题做一段分级讲解，并出 3 道自测题。
+
+主题：{topic}
+难度：{level_label}
+知识库资料：
+{context}
+
+只输出一个 JSON 对象，不要输出任何其他文字或代码块：
+{{
+  "explanation": "按该难度讲清概念、原理和实际用途，200-500 字，可用换行分段",
+  "key_points": ["要点1", "要点2", "要点3"],
+  "quiz": [
+    {{"question": "题目", "options": ["选项A", "选项B", "选项C", "选项D"], "answer_index": 0, "explanation": "为什么选这个"}}
+  ]
+}}
+
+要求：
+1. 严格依据资料，不要编造资料里没有的内容；资料不足时说明不足。
+2. quiz 必须正好 3 题，每题 4 个选项，answer_index 是 0-3 的整数。
+3. 使用中文；难度越高，讲解越深入。
+"""
+
+
+def _extract_json(raw):
+    """从模型输出里提取 JSON 对象；失败返回 None。"""
+    if not raw:
+        return None
+    text = raw.strip()
+    fence = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.S)
+    if fence:
+        text = fence.group(1)
+    start = text.find("{")
+    end = text.rfind("}")
+    if start == -1 or end <= start:
+        return None
+    try:
+        data = json.loads(text[start:end + 1])
+    except json.JSONDecodeError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _normalize_quiz(items):
+    """校验并规范化自测题；不合法的题丢弃。"""
+    out = []
+    for item in items if isinstance(items, list) else []:
+        if not isinstance(item, dict):
+            continue
+        question = str(item.get("question") or "").strip()
+        options = [str(o).strip() for o in (item.get("options") or []) if str(o).strip()]
+        try:
+            idx = int(item.get("answer_index"))
+        except (TypeError, ValueError):
+            continue
+        if not question or len(options) < 2 or not (0 <= idx < len(options)):
+            continue
+        out.append({
+            "question": question,
+            "options": options,
+            "answer_index": idx,
+            "explanation": str(item.get("explanation") or "").strip(),
+        })
+    return out
+
+
+def _build_context(results):
+    return "\n\n".join(
+        f"[{i + 1}] {r.get('title') or '（无标题）'}：{(r.get('content') or '')[:400]}"
+        for i, r in enumerate(results)
+    )
+
+
+def build_lesson(topic, level="beginner", top_k=3, user_id=None):
+    """生成学习讲解与自测题。
+
+    返回 {topic, level, explanation, key_points, quiz, sources}；
+    无检索结果时 explanation 说明知识库没有相关内容、quiz 为空；
+    模型不可用/输出不合法时返回 error 字段，不抛出。
+    """
+    topic = (topic or "").strip()
+    if not topic:
+        raise ValueError("学习主题不能为空")
+    if level not in LEVELS:
+        raise ValueError("难度必须是 beginner / intermediate / advanced")
+    top_k = max(1, min(int(top_k or 3), 10))
+
+    results = hybrid_search(
+        query=topic, top_k=top_k, use_rerank=app_settings.use_rerank(),
+        user_id=user_id,
+    )
+    if not results:
+        return {
+            "topic": topic, "level": level,
+            "explanation": "知识库中暂时没有找到与该主题相关的资料，无法生成讲解。",
+            "key_points": [], "quiz": [], "sources": [],
+        }
+
+    prompt = PROMPT_TEMPLATE.format(
+        topic=topic, level_label=LEVEL_LABELS[level], context=_build_context(results)
+    )
+    try:
+        raw = chat_with_llm(prompt, think=False)
+    except Exception as exc:
+        return {
+            "topic": topic, "level": level,
+            "explanation": "", "key_points": [], "quiz": [], "sources": results,
+            "error": f"模型不可用：{type(exc).__name__}: {exc}",
+        }
+
+    data = _extract_json(raw)
+    if not data:
+        return {
+            "topic": topic, "level": level,
+            "explanation": "", "key_points": [], "quiz": [], "sources": results,
+            "error": "模型没有返回合法的学习内容，请重试。",
+        }
+
+    key_points = data.get("key_points") or []
+    if not isinstance(key_points, list):
+        key_points = [str(key_points)]
+    return {
+        "topic": topic,
+        "level": level,
+        "explanation": str(data.get("explanation") or "").strip(),
+        "key_points": [str(p) for p in key_points if str(p).strip()],
+        "quiz": _normalize_quiz(data.get("quiz")),
+        "sources": results,
+    }
