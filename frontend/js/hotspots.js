@@ -7,6 +7,7 @@ const windowEl = document.getElementById("window");
 const refreshBtn = document.getElementById("refresh");
 const reloadBtn = document.getElementById("reload");
 const batchBtn = document.getElementById("batch-ingest");
+const selectAllBtn = document.getElementById("select-unindexed");
 
 let pollTimer = null;
 let batchRunning = false;
@@ -18,10 +19,31 @@ function updateBatchButton() {
     if (batchRunning) {
         batchBtn.textContent = "批量收录中…";
         batchBtn.disabled = true;
+        selectAllBtn.disabled = true;
         return;
     }
     batchBtn.textContent = "收录选中 " + selectedItems.size + " 条";
     batchBtn.disabled = refreshBtn.disabled || selectedItems.size === 0;
+    const selectable = Array.from(listEl.querySelectorAll(".batch-select input"))
+        .filter(function (checkbox) { return !checkbox.disabled; });
+    const allSelected = selectable.length > 0 && selectable.every(function (checkbox) {
+        return checkbox.checked;
+    });
+    selectAllBtn.textContent = allSelected ? "取消全选" : "全选可见未收录";
+    selectAllBtn.disabled = refreshBtn.disabled || selectable.length === 0;
+}
+
+
+function toggleVisibleSelection() {
+    if (batchRunning || refreshBtn.disabled) return;
+    const selectable = Array.from(listEl.querySelectorAll(".batch-select input"))
+        .filter(function (checkbox) { return !checkbox.disabled; });
+    if (!selectable.length) return;
+    const selectAll = !selectable.every(function (checkbox) { return checkbox.checked; });
+    selectable.forEach(function (checkbox) {
+        checkbox.checked = selectAll;
+        checkbox.dispatchEvent(new Event("change", { bubbles: true }));
+    });
 }
 
 
@@ -230,6 +252,7 @@ async function load() {
             listEl.innerHTML =
                 '<div class="empty">还没有数据。点"立即抓取"，等几秒再刷新。</div>';
             statusEl.textContent = "共 0 条" + coverageSuffix;
+            updateBatchButton();
             return;
         }
 
@@ -238,12 +261,14 @@ async function load() {
         });
         statusEl.textContent =
             data.hotspots.length + " 条热点 / 原始 " + data.total_items + " 条" + coverageSuffix;
+        updateBatchButton();
     } catch (error) {
         coverageLabel = "";
         listEl.innerHTML =
             '<div class="empty">加载失败：' + error.message +
             '<br>确认后端已启动（uvicorn backend.main:app --reload）</div>';
         statusEl.textContent = "";
+        updateBatchButton();
     }
 }
 
@@ -534,6 +559,7 @@ function pollIngest(itemId, button, container, startedAt) {
 refreshBtn.addEventListener("click", refresh);
 reloadBtn.addEventListener("click", load);
 batchBtn.addEventListener("click", batchIngest);
+selectAllBtn.addEventListener("click", toggleVisibleSelection);
 windowEl.addEventListener("change", load);
 
 load();
