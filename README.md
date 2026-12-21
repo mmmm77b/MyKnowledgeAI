@@ -140,7 +140,7 @@ python -m http.server 5500 --directory frontend
 |---|---|---|
 | 问答 | `http://127.0.0.1:5500/index.html` | 基于知识库提问 |
 | **知识库** | `http://127.0.0.1:5500/library.html` | 看已收录内容、读笔记、删除；语义搜索结果显示来源与发布时间并可直达文档；上传 / 视频 / 导出 |
-| 热点榜 | `http://127.0.0.1:5500/hotspots.html` | 看今天有什么值得读的；可逐条收录或勾选多条后顺序批量收录 |
+| 热点榜 | `http://127.0.0.1:5500/hotspots.html` | 看今天有什么值得读的；显示入库覆盖率，可逐条或勾选多条后顺序收录 |
 | 抓取设置 | `http://127.0.0.1:5500/sources.html` | 改抓哪些源、关键词、权重、定时 |
 | ReAct Agent | `http://127.0.0.1:5500/agent.html` | 让 Agent 自己调工具多步推理（看 steps 轨迹） |
 | 登录 | `http://127.0.0.1:5500/login.html` | 开了 `MKAI_AUTH=1` 时的登录/注册页 |
@@ -378,7 +378,7 @@ curl -X PUT http://127.0.0.1:8000/scheduler \
 | ✅ | PDF / docx 解析 | 已上线：`doc_parse.py`（pypdf / python-docx） | 上传即解析入库 |
 | ✅ | Docker 部署 | 已上线：`Dockerfile` + `docker-compose.yml` | 一条命令起全栈 |
 | ✅ | 前端 UI 补齐 | 已上线：agent 页 + 上传/语义搜索/视频/导出入口 + shell.js 统一导航 | — |
-| ✅ | 补测试：scheduler / summarize / HTTP 层 | 已上线：TestClient + 三个层面的测试 | 344 个用例 |
+| ✅ | 补测试：scheduler / summarize / HTTP 层 | 已上线：TestClient + 三个层面的测试 | 346 个用例 |
 | ✅ | 评估集 | 已上线：`data/eval_set.json` + `scripts/eval_retrieval.py` | 分组 hit@k / MRR、top1/topK 负例泄漏率、近 24h 入库覆盖率；JSON 不含片段正文 |
 | ✅ | schema 版本化 | 已上线：`schema_migrations` + `MIGRATIONS` | `get_schema_version()` |
 | ✅ | 分页 + 限流 | 已上线：`/documents?limit=&offset=` + `ratelimit`（429） | — |

@@ -418,8 +418,22 @@ def list_hotspots(hours=24, limit=20, per_source_cap=None):
             """,
             (since,),
         ).fetchall()
+        coverage_row = conn.execute(
+            """
+            SELECT COUNT(*) AS recent_items,
+                   COUNT(document_id) AS indexed_items,
+                   COUNT(DISTINCT document_id) AS indexed_documents
+            FROM items
+            WHERE published_at >= ?
+            """,
+            (since,),
+        ).fetchone()
     finally:
         conn.close()
+
+    recent_items = int(coverage_row["recent_items"] or 0)
+    indexed_items = int(coverage_row["indexed_items"] or 0)
+    indexed_documents = int(coverage_row["indexed_documents"] or 0)
 
     weights = {
         source["id"]: float(source.get("weight", 1.0))
@@ -481,6 +495,13 @@ def list_hotspots(hours=24, limit=20, per_source_cap=None):
         "per_source_cap": per_source_cap,
         "total_items": len(rows),
         "total_clusters": len(results),
+        "coverage": {
+            "window_hours": hours,
+            "recent_items": recent_items,
+            "indexed_items": indexed_items,
+            "indexed_documents": indexed_documents,
+            "index_rate": round(indexed_items / recent_items, 4) if recent_items else 0.0,
+        },
         "hotspots": picked,
     }
 

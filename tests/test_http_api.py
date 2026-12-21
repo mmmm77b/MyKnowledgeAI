@@ -4,6 +4,8 @@ TestClient + with 会触发 app 的 startup/shutdown（init_db、scheduler.start
 用 test_db fixture 把 DB_PATH 指到临时库。
 """
 
+from datetime import datetime, timezone
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -87,6 +89,43 @@ def test_sources_impls_and_config(client):
     r = client.get("/sources/config")
     assert r.status_code == 200
     assert "sources" in r.json()
+
+
+def test_hotspots_expose_recent_indexing_coverage(client):
+    from backend.database import get_connection
+
+    with get_connection() as conn:
+        cursor = conn.execute(
+            "INSERT INTO documents (filename, content, title) VALUES (?, ?, ?)",
+            ("news.txt", "fixture", "news"),
+        )
+        document_id = cursor.lastrowid
+        published_at = datetime.now(timezone.utc).isoformat()
+        for index, linked_document in enumerate((document_id, document_id, None)):
+            conn.execute(
+                """INSERT INTO items
+                   (source_id, external_id, title, url, url_hash, published_at, document_id)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                ("test", str(index), f"News {index}", f"https://example.test/{index}",
+                 str(index), published_at, linked_document),
+            )
+        conn.commit()
+
+    coverage = client.get("/hotspots?hours=24").json()["coverage"]
+    assert coverage == {
+        "window_hours": 24,
+        "recent_items": 3,
+        "indexed_items": 2,
+        "indexed_documents": 1,
+        "index_rate": 0.6667,
+    }
+
+
+def test_hotspots_empty_window_has_zero_indexing_coverage(client):
+    coverage = client.get("/hotspots?hours=24").json()["coverage"]
+    assert coverage["recent_items"] == 0
+    assert coverage["indexed_items"] == 0
+    assert coverage["index_rate"] == 0.0
 
 
 def test_scheduler_get(client):

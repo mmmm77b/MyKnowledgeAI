@@ -10,6 +10,7 @@ const batchBtn = document.getElementById("batch-ingest");
 
 let pollTimer = null;
 let batchRunning = false;
+let coverageLabel = "";
 const selectedItems = new Map();
 
 
@@ -191,6 +192,25 @@ function formatTime(iso) {
 }
 
 
+function formatCoverage(coverage) {
+    if (!coverage) return "";
+    const recent = Number(coverage.recent_items || 0);
+    const indexed = Number(coverage.indexed_items || 0);
+    const rate = Number(coverage.index_rate || 0);
+    return "入库覆盖 " + indexed + "/" + recent + "（" + (rate * 100).toFixed(1) + "%）";
+}
+
+
+async function refreshCoverage() {
+    const response = await fetch(
+        API + "/hotspots?hours=" + windowEl.value + "&limit=1"
+    );
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    const data = await response.json();
+    coverageLabel = formatCoverage(data.coverage);
+}
+
+
 async function load() {
     if (!batchRunning) {
         selectedItems.clear();
@@ -203,11 +223,13 @@ async function load() {
         const response = await fetch(API + "/hotspots?hours=" + hours + "&limit=30");
         if (!response.ok) throw new Error("HTTP " + response.status);
         const data = await response.json();
+        coverageLabel = formatCoverage(data.coverage);
+        const coverageSuffix = coverageLabel ? " · " + coverageLabel : "";
 
         if (!data.hotspots.length) {
             listEl.innerHTML =
                 '<div class="empty">还没有数据。点"立即抓取"，等几秒再刷新。</div>';
-            statusEl.textContent = "共 0 条";
+            statusEl.textContent = "共 0 条" + coverageSuffix;
             return;
         }
 
@@ -215,8 +237,9 @@ async function load() {
             listEl.appendChild(renderCard(hotspot, index));
         });
         statusEl.textContent =
-            data.hotspots.length + " 条热点 / 原始 " + data.total_items + " 条";
+            data.hotspots.length + " 条热点 / 原始 " + data.total_items + " 条" + coverageSuffix;
     } catch (error) {
+        coverageLabel = "";
         listEl.innerHTML =
             '<div class="empty">加载失败：' + error.message +
             '<br>确认后端已启动（uvicorn backend.main:app --reload）</div>';
@@ -316,9 +339,17 @@ async function ingest(itemId, button, container, manualText) {
             } else {
                 renderNote(container, null, state.extract_backend);
             }
+            if (!batchRunning) {
+                try { await refreshCoverage(); } catch (_) { /* keep ingest result */ }
+                statusEl.textContent = "收录完成" + (coverageLabel ? " · " + coverageLabel : "");
+            }
             return "done";
         }
         renderNote(container, state.note, state.extract_backend);
+        if (!batchRunning) {
+            try { await refreshCoverage(); } catch (_) { /* keep ingest result */ }
+            statusEl.textContent = "收录完成" + (coverageLabel ? " · " + coverageLabel : "");
+        }
         return "done";
     } catch (error) {
         button.disabled = false;
@@ -384,8 +415,12 @@ async function batchIngest() {
     updateBatchButton();
 
     if (!needsText) await load();
+    else if (done) {
+        try { await refreshCoverage(); } catch (_) { /* preserve paste forms */ }
+    }
     statusEl.textContent = "批量收录结束：成功 " + done + " 条，待粘贴正文 " +
-        needsText + " 条，失败 " + failed + " 条";
+        needsText + " 条，失败 " + failed + " 条" +
+        (coverageLabel ? " · " + coverageLabel : "");
 }
 
 
