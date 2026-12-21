@@ -1095,6 +1095,29 @@ async function loadPlanHistory() {
 
 document.getElementById("learn-plan-btn").addEventListener("click", learnPlan);
 
+// 难度策略提示：选择难度时展示会按什么深度讲解
+let LEVEL_GUIDES = {};
+async function loadLevelGuides() {
+    try {
+        const response = await fetch(API + "/learn/levels");
+        if (!response.ok) return;
+        const data = await response.json();
+        (data.levels || []).forEach(function (g) { LEVEL_GUIDES[g.level] = g; });
+        showLevelHint();
+    } catch (e) { /* 忽略 */ }
+}
+
+function showLevelHint() {
+    const el = document.getElementById("learn-level-hint");
+    const levelEl = document.getElementById("learn-level");
+    if (!el || !levelEl) return;
+    const g = LEVEL_GUIDES[levelEl.value];
+    el.textContent = g ? (g.label + "：" + g.focus + "（" + g.length + "）") : "";
+}
+
+document.getElementById("learn-level").addEventListener("change", showLevelHint);
+loadLevelGuides();
+
 
 // 导出链接指向后端（相对路径会指到前端 5500，所以用 JS 设绝对地址）
 document.querySelectorAll(".mini-link").forEach(function (link) {

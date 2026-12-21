@@ -50,7 +50,7 @@
 | RAG 问答 | ✅ | 基于本地知识库回答 + 引用片段；可按资讯发布时间筛选近 24 小时 / 7 天 |
 | **知识库浏览 / 删除** | ✅ | 列表带笔记摘要和标签，点开看笔记，原文折叠，硬删级联清片段 |
 | **引用直达原文** | ✅ | 问答回答的来源片段显示编号、文档标题和正文，可点「查看原文档」跳到知识库对应文档自动展开；不再展示易误读的原始融合分；文档已删除时有提示 |
-| **学习讲解与自测** | ✅ | 知识库页输入主题选难度，生成分级讲解、要点和 3 道带解析的选择题，来源可点回原文档；答题记录与掌握度统计保存到数据库；按掌握度给出复习建议；可生成循序渐进的学习计划并勾选步骤记录进度 |
+| **学习讲解与自测** | ✅ | 知识库页输入主题选难度（入门/进阶/高阶各有讲解策略），生成分级讲解、要点和 3 道带解析的选择题，来源可点回原文档；答题记录与掌握度统计保存到数据库；按掌握度给出复习建议；可生成循序渐进的学习计划并勾选步骤记录进度 |
 | 流式输出 | ✅ | 边生成边显示，首字约 4 秒 |
 | 上传 .txt / .md / .pdf / .docx / .srt / .vtt | ✅ | 都能解析入库（PDF 用 pypdf，docx 用 python-docx，字幕转带时间戳文本） |
 | **混合检索** | ✅ | 关键词 + 向量双路召回，RRF 融合 + LLM 相关性门控/重排（只保留能直接回答的候选，无相关返回空；`MKAI_RERANK=0` 可关） |
@@ -381,7 +381,7 @@ curl -X PUT http://127.0.0.1:8000/scheduler \
 | ✅ | PDF / docx 解析 | 已上线：`doc_parse.py`（pypdf / python-docx） | 上传即解析入库 |
 | ✅ | Docker 部署 | 已上线：`Dockerfile` + `docker-compose.yml` | 一条命令起全栈 |
 | ✅ | 前端 UI 补齐 | 已上线：agent 页 + 上传/语义搜索/视频/导出入口 + shell.js 统一导航 | — |
-| ✅ | 补测试：scheduler / summarize / HTTP 层 | 已上线：TestClient + 三个层面的测试 | 421 个用例 |
+| ✅ | 补测试：scheduler / summarize / HTTP 层 | 已上线：TestClient + 三个层面的测试 | 424 个用例 |
 | ✅ | 评估集 | 已上线：`data/eval_set.json` + `scripts/eval_retrieval.py` | 分组 hit@k / MRR、top1/topK 负例泄漏率、近 24h 入库覆盖率；JSON 不含片段正文 |
 | ✅ | Agent 评估集 | 已上线：`data/agent_eval_set.json` + `scripts/eval_agent.py` | 6 题检查答案、工具、耗时；真实评测 6/6 通过 |
 | ✅ | schema 版本化 | 已上线：`schema_migrations` + `MIGRATIONS` | `get_schema_version()` |

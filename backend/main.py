@@ -1514,6 +1514,13 @@ def learn_review(request: Request):
     return learning.review_plan(user_id=_uid(request))
 
 
+@app.get("/learn/levels")
+def learn_levels():
+    """各难度的讲解策略（面向谁/深度/术语/长度），供前端提示与评测使用。"""
+    from backend import learning
+    return {"levels": [learning.level_guide(level) for level in learning.LEVELS]}
+
+
 class LearnPlanRequest(BaseModel):
     topic: str
     level: str = "beginner"

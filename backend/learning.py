@@ -15,16 +15,51 @@ from backend import app_settings
 LEVELS = ("beginner", "intermediate", "advanced")
 LEVEL_LABELS = {"beginner": "入门", "intermediate": "进阶", "advanced": "高阶"}
 
+# 每个难度的讲解策略：明确面向谁、讲多深、用什么术语、怎么组织。
+LEVEL_GUIDES = {
+    "beginner": {
+        "audience": "刚开始接触这个主题的初学者",
+        "focus": "先讲清它是什么、解决什么问题，用生活化比喻和简单例子；避免公式和未解释的术语",
+        "terms": "尽量用日常语言，必须出现的术语第一次出现时用一句话解释",
+        "length": "250-400 字，分 2-3 段",
+    },
+    "intermediate": {
+        "audience": "已经知道基本概念、想理解原理和实现的开发者",
+        "focus": "讲清核心流程、关键步骤之间的因果关系和常见做法；给具体例子说明为什么这样做",
+        "terms": "可以直接使用常见技术术语，但要讲清它们在流程里的作用",
+        "length": "350-550 字，分 3 段",
+    },
+    "advanced": {
+        "audience": "有实践经验的工程师，关注底层机制和工程取舍",
+        "focus": "讲清底层机制、设计取舍、边界条件和常见坑；指出资料里提到的指标/参数及其意义",
+        "terms": "可以使用专业术语和指标（如 embedding、chunk、hit@k），重点讲清原理和权衡",
+        "length": "450-700 字，分 3-4 段",
+    },
+}
+
+
+def level_guide(level):
+    """返回某难度的讲解策略（面向谁/深度/术语/长度），非法难度抛 ValueError。"""
+    if level not in LEVELS:
+        raise ValueError("难度必须是 beginner / intermediate / advanced")
+    g = LEVEL_GUIDES[level]
+    return {"level": level, "label": LEVEL_LABELS[level], **g}
+
+
 PROMPT_TEMPLATE = """你是一位耐心的技术老师。请只依据下面给出的知识库资料，为学生的主题做一段分级讲解，并出 3 道自测题。
 
 主题：{topic}
 难度：{level_label}
+面向对象：{audience}
+讲解要求：{focus}
+术语要求：{terms}
+篇幅要求：{length}
 知识库资料：
 {context}
 
 只输出一个 JSON 对象，不要输出任何其他文字或代码块：
 {{
-  "explanation": "按该难度讲清概念、原理和实际用途，200-500 字，可用换行分段",
+  "explanation": "按上面的面向对象、讲解要求、术语要求和篇幅要求来写，可用换行分段",
   "key_points": ["要点1", "要点2", "要点3"],
   "quiz": [
     {{"question": "题目", "options": ["选项A", "选项B", "选项C", "选项D"], "answer_index": 0, "explanation": "为什么选这个"}}
@@ -34,7 +69,7 @@ PROMPT_TEMPLATE = """你是一位耐心的技术老师。请只依据下面给�
 要求：
 1. 严格依据资料，不要编造资料里没有的内容；资料不足时说明不足。
 2. quiz 必须正好 3 题，每题 4 个选项，answer_index 是 0-3 的整数。
-3. 使用中文；难度越高，讲解越深入。
+3. 使用中文；讲解必须符合上面的难度策略，不要只换个说法。
 """
 
 
@@ -127,8 +162,11 @@ def build_lesson(topic, level="beginner", top_k=3, user_id=None):
             "key_points": [], "quiz": [], "sources": [],
         }
 
+    guide = LEVEL_GUIDES[level]
     prompt = PROMPT_TEMPLATE.format(
-        topic=topic, level_label=LEVEL_LABELS[level], context=_build_context(results)
+        topic=topic, level_label=LEVEL_LABELS[level], context=_build_context(results),
+        audience=guide["audience"], focus=guide["focus"],
+        terms=guide["terms"], length=guide["length"],
     )
     try:
         raw = chat_with_llm(prompt, think=False)

@@ -356,3 +356,38 @@ def test_plan_detail_progress_delete_endpoints(client, monkeypatch):
 
 def test_plan_progress_endpoint_404(client):
     assert client.put("/learn/plans/999999/progress", json={"completed_steps": [0]}).status_code == 404
+
+
+def test_level_guides_have_distinct_strategies():
+    guides = {level: learning.level_guide(level) for level in learning.LEVELS}
+    assert guides["beginner"]["label"] == "入门"
+    assert guides["advanced"]["label"] == "高阶"
+    # 三个难度的面向对象/要求必须不同，不能只是换个名字
+    assert len({g["focus"] for g in guides.values()}) == 3
+    assert len({g["audience"] for g in guides.values()}) == 3
+    with pytest.raises(ValueError):
+        learning.level_guide("expert")
+
+
+def test_prompt_includes_level_strategy(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(learning, "hybrid_search", lambda **kw: RESULTS)
+
+    def fake(prompt, think=False):
+        captured["prompt"] = prompt
+        return '{"explanation":"x","key_points":[],"quiz":[]}'
+
+    monkeypatch.setattr(learning, "chat_with_llm", fake)
+    learning.build_lesson("RAG", level="advanced")
+    prompt = captured["prompt"]
+    assert "面向对象：" in prompt and "讲解要求：" in prompt
+    assert "篇幅要求：" in prompt
+    assert learning.LEVEL_GUIDES["advanced"]["focus"] in prompt
+
+
+def test_learn_levels_endpoint(client):
+    r = client.get("/learn/levels")
+    assert r.status_code == 200
+    levels = r.json()["levels"]
+    assert [x["level"] for x in levels] == list(learning.LEVELS)
+    assert all(x.get("focus") and x.get("length") for x in levels)
