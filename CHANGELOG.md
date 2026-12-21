@@ -7,6 +7,7 @@
 
 ### Improved
 
+- **Agent 固定评测集**：新增 `data/agent_eval_set.json`（6 题：知识问答 4 / 工具调用 1 / 负例 1）与 `scripts/eval_agent.py`，检查最终答案关键内容、预期工具调用、状态与耗时步骤；真实评测 6/6（100%）通过、平均 2 步、平均约 19.5 秒；收紧 Agent 规则“知识库无资料时不要用自己的通用知识补充具体做法”
 - **Agent 失败状态与运行评估**：`run_agent` 返回明确 `status`（ok/error/max_steps），`POST /agent` 无论成功、步数用尽还是抛异常都写入 `agent_runs`；新增 `GET /agent/runs/stats`（总数、成功率、平均耗时、平均步骤数，按用户隔离）；Agent 页显示运行评估摘要，历史列表区分失败状态
 - **Agent 运行历史**：每次 Agent 运行的问题、答案、步骤轨迹、状态、耗时落库 `agent_runs`（migration v12，SQLite/Postgres 同步）；`POST /agent` 返回 `run_id`，新增 `GET /agent/runs` 与 `GET /agent/runs/{id}`（按用户隔离）；Agent 页新增运行历史列表，点击可回看当时的答案与步骤轨迹，刷新不丢
 - **问答来源去原始分数**：来源片段只显示编号、文档标题和正文，不再显示实际为 RRF 融合分的“相似度 0.0320”，避免被误读为余弦相似度；**资讯范围记忆**：问答页刷新后保留上次选择的全部知识 / 近 24 小时 / 近 7 天，非法存储值回退全部知识（app.js v39）

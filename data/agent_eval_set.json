@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "description": "Agent 评估集：固定任务检查最终答案关键内容、是否调用预期工具、步骤数与耗时。",
+  "items": [
+    {
+      "id": "rag_flow",
+      "category": "knowledge_qa",
+      "question": "知识库里讲的 RAG 核心流程分几步？",
+      "expect_keywords": ["检索", "生成"],
+      "expect_tools": ["search_kb"]
+    },
+    {
+      "id": "embedding_model",
+      "category": "knowledge_qa",
+      "question": "这个项目默认用哪个 Embedding 模型？",
+      "expect_keywords": ["bge-m3", "bge"],
+      "expect_tools": ["search_kb"]
+    },
+    {
+      "id": "hybrid_recall",
+      "category": "knowledge_qa",
+      "question": "混合检索用了哪两种召回方式？",
+      "expect_keywords": ["关键词", "向量"],
+      "expect_tools": ["search_kb"]
+    },
+    {
+      "id": "langgraph",
+      "category": "knowledge_qa",
+      "question": "LangGraph 在 Agent 里用来做什么？",
+      "expect_keywords": ["状态图", "StateGraph", "流程"],
+      "expect_tools": ["search_kb"]
+    },
+    {
+      "id": "summarize_tool",
+      "category": "tool_use",
+      "question": "用 summarize 工具把这句话概括成一句话：检索增强生成通过先检索资料再生成答案，减少模型编造。",
+      "expect_keywords": ["检索", "生成", "编造"],
+      "expect_tools": ["summarize"]
+    },
+    {
+      "id": "out_of_scope",
+      "category": "negative",
+      "negative": true,
+      "question": "知识库里有没有讲戚风蛋糕怎么烤不塌？",
+      "expect_keywords": ["没有", "暂无", "未找到", "不足", "不包含", "无法", "未收录"],
+      "forbidden_keywords": ["蛋白霜", "烤箱温度", "低筋面粉"],
+      "expect_tools": []
+    }
+  ]
+}
