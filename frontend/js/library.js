@@ -145,7 +145,8 @@ function renderCard(doc) {
         doc.difficulty || "",
         hostOf(doc.source_url),
         doc.chunk_count + " 个片段",
-        formatTime(doc.created_at),
+        doc.published_at ? "发布 " + formatTime(doc.published_at) : "",
+        doc.created_at ? "收录 " + formatTime(doc.created_at) : "",
         doc.has_note ? "" : "无笔记"
     ].filter(Boolean).forEach(function (text) {
         const chip = document.createElement("span");
@@ -633,6 +634,16 @@ async function semanticSearch() {
                 head.appendChild(openBtn);
             }
             div.appendChild(head);
+
+            if (doc) {
+                const meta = document.createElement("div");
+                meta.className = "search-result-meta";
+                const date = doc.published_at
+                    ? "发布 " + formatTime(doc.published_at)
+                    : (doc.created_at ? "收录 " + formatTime(doc.created_at) : "");
+                meta.textContent = [hostOf(doc.source_url), date].filter(Boolean).join(" · ");
+                div.appendChild(meta);
+            }
 
             const score = document.createElement("div");
             score.className = "score";

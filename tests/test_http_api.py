@@ -124,6 +124,32 @@ def test_documents_list_after_insert(client, test_db):
     assert data["documents"][0]["title"] == "标题A"
 
 
+def test_document_endpoints_include_latest_source_publication_time(client):
+    from backend.database import get_connection
+
+    with get_connection() as conn:
+        cursor = conn.execute(
+            "INSERT INTO documents (filename, content, title) VALUES (?, ?, ?)",
+            ("news.txt", "fixture content", "AI 新闻"),
+        )
+        document_id = cursor.lastrowid
+        for index, published_at in enumerate(("2026-12-20T10:00:00+00:00", "2026-12-21T08:30:00+00:00")):
+            conn.execute(
+                """INSERT INTO items
+                   (source_id, external_id, title, url, url_hash, published_at, document_id)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                ("test", str(index), "AI 新闻", f"https://example.test/{index}", str(index),
+                 published_at, document_id),
+            )
+        conn.commit()
+
+    listed = client.get("/documents").json()["documents"][0]
+    detail = client.get(f"/documents/{document_id}").json()
+    expected = "2026-12-21T08:30:00+00:00"
+    assert listed["published_at"] == expected
+    assert detail["published_at"] == expected
+
+
 # ---------------------------------------------------------------- 请求 ID / 统一异常 / 分页
 
 def test_response_has_request_id(client):

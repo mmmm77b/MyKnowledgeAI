@@ -754,6 +754,8 @@ def list_documents(request: Request, limit: int = 0, offset: int = 0):
         rows = conn.execute(
             """
             SELECT d.id, d.title, d.filename, d.source_url, d.created_at, d.summary,
+                   (SELECT MAX(i.published_at) FROM items i WHERE i.document_id = d.id)
+                       AS published_at,
                    d.status, d.recommend, d.enrich, d.enrich_error,
                    COUNT(c.id) AS chunk_count
             FROM documents d
@@ -773,6 +775,7 @@ def list_documents(request: Request, limit: int = 0, offset: int = 0):
             "title": row["title"] or row["filename"],
             "source_url": row["source_url"],
             "created_at": row["created_at"],
+            "published_at": row["published_at"],
             "chunk_count": row["chunk_count"],
             # 列表只给摘要，点进去再拿全文，避免一次返回几 MB
             "tldr": note.get("tldr", ""),
@@ -805,6 +808,8 @@ def get_document(document_id: int, request: Request):
         row = conn.execute(
             """
             SELECT id, filename, title, content, source_url, summary, created_at,
+                   (SELECT MAX(i.published_at) FROM items i WHERE i.document_id = documents.id)
+                       AS published_at,
                    status, recommend, enrich, enrich_error
             FROM documents
             WHERE id = ? AND user_id = ?
