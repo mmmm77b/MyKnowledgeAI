@@ -7,6 +7,7 @@ const agentAnswer = document.getElementById("agent-answer");
 const agentSteps = document.getElementById("agent-steps");
 const agentRuns = document.getElementById("agent-runs");
 const agentRunsMsg = document.getElementById("agent-runs-msg");
+const agentStats = document.getElementById("agent-stats");
 
 function setAgentMsg(text, kind) {
     agentMsg.textContent = text || "";
@@ -96,6 +97,20 @@ async function loadAgentRuns() {
     }
 }
 
+async function loadAgentStats() {
+    if (!agentStats) return;
+    try {
+        const s = await apiGet("/agent/runs/stats");
+        if (!s.total) { agentStats.textContent = ""; return; }
+        agentStats.textContent = "运行评估：共 " + s.total + " 次 · 成功率 "
+            + Math.round((s.success_rate || 0) * 100) + "% · 平均 "
+            + (s.avg_steps != null ? s.avg_steps : "—") + " 步 · 平均耗时 "
+            + (s.avg_elapsed_ms != null ? (s.avg_elapsed_ms / 1000).toFixed(1) + " 秒" : "—");
+    } catch (error) {
+        agentStats.textContent = "";
+    }
+}
+
 async function showAgentRun(runId) {
     try {
         const run = await apiGet("/agent/runs/" + runId);
@@ -128,6 +143,7 @@ async function runAgent() {
 
         setAgentMsg("");
         loadAgentRuns();
+        loadAgentStats();
     } catch (error) {
         setAgentMsg("失败：" + error.message, "err");
     } finally {
@@ -208,3 +224,4 @@ webQ.addEventListener("keydown", function (e) {
 })();
 
 loadAgentRuns();
+loadAgentStats();

@@ -95,3 +95,29 @@ def get_run(run_id, user_id=None):
     d = dict(row)
     d["steps"] = _parse_steps(d.get("steps"))
     return d
+
+
+def stats(user_id=None):
+    """Agent 评估统计：完成率、平均耗时、平均步骤数。按用户隔离。"""
+    conn = get_connection()
+    try:
+        sql = "SELECT status, elapsed_ms, steps FROM agent_runs"
+        args = []
+        if user_id is not None:
+            sql += " WHERE user_id = ?"
+            args.append(user_id)
+        rows = conn.execute(sql, args).fetchall()
+    finally:
+        conn.close()
+    total = len(rows)
+    ok = sum(1 for r in rows if (r["status"] or "ok") == "ok")
+    elapsed = [r["elapsed_ms"] for r in rows if r["elapsed_ms"] is not None]
+    steps = [len(_parse_steps(r["steps"])) for r in rows]
+    return {
+        "total": total,
+        "ok": ok,
+        "failed": total - ok,
+        "success_rate": round(ok / total, 4) if total else 0.0,
+        "avg_elapsed_ms": round(sum(elapsed) / len(elapsed)) if elapsed else None,
+        "avg_steps": round(sum(steps) / len(steps), 2) if steps else None,
+    }

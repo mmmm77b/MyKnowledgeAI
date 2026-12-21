@@ -262,6 +262,7 @@ class AgentState(TypedDict):
     raw: str
     action: str | None
     args: dict | None
+    error: str | None
 
 
 def _node_call_model(state):
@@ -342,7 +343,7 @@ def _node_call_model(state):
         raw = chat_with_messages(messages)
     except Exception as exc:
         log.error("agent 调模型失败：%s", exc)
-        return {"answer": f"调用模型失败：{exc}", "step": step + 1}
+        return {"answer": f"调用模型失败：{exc}", "step": step + 1, "error": "model_error"}
 
     parsed = _parse(raw)
 
@@ -443,7 +444,8 @@ def _route_after_tool(state):
 
 def _node_give_up(state):
     """步数用完还没 Final Answer → 兜底回答。"""
-    return {"answer": "抱歉，我在限定步骤内没能得出答案，请换个问法或补充信息。"}
+    return {"answer": "抱歉，我在限定步骤内没能得出答案，请换个问法或补充信息。",
+            "error": "max_steps"}
 
 
 def build_graph(max_steps=MAX_STEPS):
@@ -500,6 +502,7 @@ def run_agent(question, max_steps=MAX_STEPS, history=None, user_id=None):
         "action": None,
         "args": None,
         "max_steps": max_steps,
+        "error": None,
     }
 
     graph = build_graph(max_steps)
@@ -508,10 +511,18 @@ def run_agent(question, max_steps=MAX_STEPS, history=None, user_id=None):
         final_state = graph.invoke(initial, config={"recursion_limit": max(25, max_steps * 3 + 5)})
     except Exception as exc:  # 图执行异常 → 给兜底答案（不抛）
         log.error("LangGraph 执行失败：%s", exc)
-        return {"answer": f"调用模型失败：{exc}", "steps": []}
+        return {"answer": f"调用模型失败：{exc}", "steps": [],
+                "status": "error", "error": str(exc)}
 
     answer = final_state.get("answer") or "抱歉，我在限定步骤内没能得出答案，请换个问法或补充信息。"
-    return {"answer": answer, "steps": final_state.get("steps") or []}
+    error = final_state.get("error")
+    status = "ok"
+    if error == "max_steps":
+        status = "max_steps"
+    elif error:
+        status = "error"
+    return {"answer": answer, "steps": final_state.get("steps") or [],
+            "status": status, "error": error or ""}
 
 
 if __name__ == "__main__":

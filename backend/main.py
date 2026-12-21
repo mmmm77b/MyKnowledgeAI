@@ -1482,15 +1482,25 @@ def run_agent(payload: AgentRequest, request: Request):
     )
 
     started = _time.perf_counter()
-    result = agent.run_agent(payload.question, max_steps=payload.max_steps,
-                             history=messages, user_id=uid)
+    try:
+        result = agent.run_agent(payload.question, max_steps=payload.max_steps,
+                                 history=messages, user_id=uid)
+    except Exception as exc:
+        elapsed_ms = int((_time.perf_counter() - started) * 1000)
+        agent_runs.record_run(
+            user_id=uid, question=payload.question, answer="", steps=[],
+            status="error", error=f"{type(exc).__name__}: {exc}",
+            max_steps=payload.max_steps, elapsed_ms=elapsed_ms,
+        )
+        raise HTTPException(status_code=500, detail=f"Agent 运行失败：{exc}")
     elapsed_ms = int((_time.perf_counter() - started) * 1000)
     run_id = agent_runs.record_run(
         user_id=uid,
         question=payload.question,
         answer=result.get("answer", ""),
         steps=result.get("steps", []),
-        status="ok",
+        status=result.get("status", "ok"),
+        error=result.get("error", ""),
         max_steps=payload.max_steps,
         elapsed_ms=elapsed_ms,
     )
@@ -1508,6 +1518,13 @@ def list_agent_runs(request: Request, limit: int = 20, offset: int = 0):
         raise HTTPException(status_code=400, detail="limit 最大 100")
     runs, total = agent_runs.list_runs(user_id=_uid(request), limit=limit, offset=offset)
     return {"total": total, "runs": runs}
+
+
+@app.get("/agent/runs/stats")
+def agent_run_stats(request: Request):
+    """Agent 运行评估：总运行数、成功率、平均耗时、平均步骤数（当前用户）。"""
+    from backend import agent_runs
+    return agent_runs.stats(user_id=_uid(request))
 
 
 @app.get("/agent/runs/{run_id}")

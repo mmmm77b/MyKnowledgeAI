@@ -93,3 +93,99 @@ def test_agent_runs_list_and_detail_endpoints(client, monkeypatch):
 def test_agent_runs_list_validates_limit(client):
     assert client.get("/agent/runs", params={"limit": 999}).status_code == 400
     assert client.get("/agent/runs", params={"offset": -1}).status_code == 400
+
+
+def test_record_run_keeps_failed_status(test_db):
+    rid = agent_runs.record_run(0, "q", "", [], status="error", error="model_error",
+                                elapsed_ms=500)
+    run = agent_runs.get_run(rid)
+    assert run["status"] == "error"
+    assert run["error"] == "model_error"
+
+
+def test_stats_computes_success_rate_and_averages(test_db):
+    agent_runs.record_run(0, "q1", "a1", [{"type": "final", "text": "a1"}],
+                          status="ok", elapsed_ms=1000)
+    agent_runs.record_run(0, "q2", "a2", [{"type": "tool", "tool": "search_kb"},
+                                          {"type": "final", "text": "a2"}],
+                          status="ok", elapsed_ms=3000)
+    agent_runs.record_run(0, "q3", "", [], status="error", error="model_error",
+                          elapsed_ms=2000)
+
+    s = agent_runs.stats()
+
+    assert s["total"] == 3
+    assert s["ok"] == 2
+    assert s["failed"] == 1
+    assert s["success_rate"] == 0.6667
+    assert s["avg_elapsed_ms"] == 2000
+    assert s["avg_steps"] == 1.0
+
+
+def test_stats_isolated_by_user(test_db):
+    agent_runs.record_run(1, "mine", "a", [], status="ok", elapsed_ms=100)
+    agent_runs.record_run(2, "other", "b", [], status="error", elapsed_ms=900)
+    s = agent_runs.stats(user_id=1)
+    assert s["total"] == 1 and s["ok"] == 1 and s["success_rate"] == 1.0
+
+
+def test_stats_empty_returns_zero():
+    assert agent_runs.stats(user_id=999999) == {
+        "total": 0, "ok": 0, "failed": 0, "success_rate": 0.0,
+        "avg_elapsed_ms": None, "avg_steps": None,
+    }
+
+
+def test_post_agent_records_max_steps_status(client, monkeypatch):
+    """步数用尽不是成功完成：要记为 max_steps。"""
+    from backend import agent
+
+    monkeypatch.setattr(agent, "run_agent", lambda *a, **k: {
+        "answer": "抱歉，我在限定步骤内没能得出答案",
+        "steps": [{"type": "tool", "tool": "search_kb"}],
+        "status": "max_steps", "error": "max_steps",
+    })
+
+    body = client.post("/agent", json={"question": "复杂问题", "max_steps": 2}).json()
+
+    run = client.get(f"/agent/runs/{body['run_id']}").json()
+    assert run["status"] == "max_steps"
+    assert run["error"] == "max_steps"
+
+
+def test_post_agent_exception_still_records_error_run(client, monkeypatch):
+    """run_agent 抛异常时：接口 500，但失败运行也要落库用于评估。"""
+    from backend import agent
+
+    def boom(*a, **k):
+        raise RuntimeError("graph exploded")
+
+    monkeypatch.setattr(agent, "run_agent", boom)
+
+    r = client.post("/agent", json={"question": "会失败的问题"})
+    assert r.status_code == 500
+
+    listed = client.get("/agent/runs").json()
+    assert listed["total"] == 1
+    run = listed["runs"][0]
+    assert run["status"] == "error"
+    assert "graph exploded" in run["error"]
+    assert run["question"] == "会失败的问题"
+
+
+def test_agent_stats_endpoint(client, monkeypatch):
+    from backend import agent
+
+    seq = iter([
+        {"answer": "a", "steps": [{"type": "final", "text": "a"}], "status": "ok"},
+        {"answer": "b", "steps": [], "status": "error", "error": "model_error"},
+    ])
+    monkeypatch.setattr(agent, "run_agent", lambda *a, **k: next(seq))
+
+    client.post("/agent", json={"question": "q1"})
+    client.post("/agent", json={"question": "q2"})
+    s = client.get("/agent/runs/stats").json()
+
+    assert s["total"] == 2 and s["ok"] == 1 and s["failed"] == 1
+    assert s["success_rate"] == 0.5
+    assert isinstance(s["avg_elapsed_ms"], int)
