@@ -168,6 +168,13 @@ otifications 表（migration v5）+ GET /notifications + POST /notifications/{id
 - **sources_config**：配置文件缺失时给默认配置（新装/打包后首次运行不再报错）
 - 测试 332 → 339（test_offline_desktop.py 7 个）；修 2 个异步竞态测试（mock start_analyze）
 
+### 桌面端分发加固（验收后修复）
+
+- **数据目录安全**：打包版数据从「安装目录旁 data/」改为 `%APPDATA%\MyKnowledgeAI\data`（卸载不删）；兼容老版本（安装目录旁已有 knowledge.db 则继续用）；`app.getPath` 移到 whenReady 后解析
+- **首次启动 Ollama 引导**：没检测到 Ollama 时弹引导弹窗（离线降级说明 + 一键打开 ollama.com 下载页），窗口出来后弹不挡主界面；OLLAMA_HOST 环境变量支持
+- **桌面端用户视角验收**（CDP 实测）：9 个页面全部渲染正常无报错；真实问答跑通（RAG 回答带 [1] 引用 + 参考片段）；设置页 5 tab；Agent 页显示 function calling 模式；`mkaiDesktop.status()` 正常；拖拽上传（IPC 代发）成功；关闭窗口 → 托盘常驻（进程还在）；单实例锁生效（第二实例被拦 + 原窗口恢复）
+- 文档：测试数 285 → 339 全面更新；README 桌面端数据目录/引导说明更新
+
 ## [0.1.0] - 2026-12-18
 
 首个正式版本：**本地优先的 AI 技术热点采集 + 个人知识库**（FastAPI + SQLite / Ollama）。

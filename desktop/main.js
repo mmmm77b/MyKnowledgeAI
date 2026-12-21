@@ -4,7 +4,9 @@
 // 1. 启动本地后端（开发态 = 项目 .venv 的 python -m uvicorn；打包后 = 内置的 PyInstaller 后端 exe）
 // 2. 起一个本地静态服务器（服务 frontend/）+ /api 反向代理到后端（解决跨域 + 同源探测）
 // 3. 独立窗口（无浏览器壳）、托盘图标、最小化到托盘、系统通知、拖拽上传、全局快捷键、开机自启
-// 4. 数据目录：开发态 = 项目 data/；打包后 = 安装目录旁 data/；可用 MKAI_DATA_DIR 覆盖
+// 4. 数据目录：开发态 = 项目 data/；打包后 = %APPDATA%\MyKnowledgeAI\data
+//    （不放在安装目录旁 —— 卸载/升级安装目录时数据会被删掉）；可用 MKAI_DATA_DIR 覆盖
+//    兼容老版本：安装目录旁已有 data/knowledge.db → 继续用它
 
 const {
   app, BrowserWindow, Tray, Menu, Notification, ipcMain, shell,
@@ -22,13 +24,17 @@ const frontendDir = isDev
   ? path.join(projectRoot, "frontend")
   : path.join(process.resourcesPath, "frontend");
 
+let DATA_DIR = "";   // 在 app.whenReady() 里解析（app.getPath 要在 ready 后）
+
 function resolveDataDir() {
   if (process.env.MKAI_DATA_DIR) return process.env.MKAI_DATA_DIR;
   if (isDev) return path.join(projectRoot, "data");
-  // 打包后：数据放「安装目录旁 data/」（用户选的是「放项目」——随安装走，不散到 AppData）
-  return path.join(path.dirname(app.getPath("exe")), "data");
+  // 兼容老版本：安装目录旁已经有数据库 → 继续用它（避免升级后「数据不见了」）
+  const legacy = path.join(path.dirname(app.getPath("exe")), "data");
+  if (fs.existsSync(path.join(legacy, "knowledge.db"))) return legacy;
+  // 默认：用户数据目录（%APPDATA%\MyKnowledgeAI\data），卸载不删
+  return path.join(app.getPath("userData"), "data");
 }
-const DATA_DIR = resolveDataDir();
 
 let mainWindow = null;
 let tray = null;
@@ -201,14 +207,36 @@ async function waitForBackend(timeoutMs = 90000) {
 }
 
 async function checkOllama() {
+  const host = (process.env.OLLAMA_HOST || "http://127.0.0.1:11434").replace(/\/$/, "");
   try {
-    await httpGetJson("http://127.0.0.1:11434/api/tags", 1500);
+    await httpGetJson(host + "/api/tags", 1500);
     ollamaUp = true;
   } catch (_) {
     ollamaUp = false;
   }
   updateTray();
   return ollamaUp;
+}
+
+// 没装/没起 Ollama 时的首次引导：说明离线降级 + 一键打开下载页
+function showOllamaGuide() {
+  const choice = dialog.showMessageBoxSync({
+    type: "info",
+    title: "MyKnowledgeAI · 未检测到 Ollama",
+    message: "没有检测到本地 Ollama（AI 模型服务）",
+    detail:
+      "现在会进入「离线模式」：检索、知识库、笔记、热点照常可用，\n" +
+      "但 AI 问答会降级为「检索结果直出」，不会生成回答。\n\n" +
+      "想用 AI 问答：\n" +
+      "1. 去 ollama.com 下载并安装 Ollama\n" +
+      "2. 装完执行：ollama pull qwen3:8b  和  ollama pull bge-m3\n" +
+      "3. 重启 MyKnowledgeAI\n\n" +
+      "是否打开 Ollama 下载页？",
+    buttons: ["打开下载页", "先这样用（离线模式）"],
+    defaultId: 0,
+    cancelId: 1,
+  });
+  if (choice === 0) shell.openExternal("https://ollama.com/download");
 }
 
 // ------------------------------------------------------------------ 窗口 / 托盘 / 通知
@@ -360,6 +388,7 @@ if (!gotLock) {
   app.on("second-instance", () => showWindow());
 
   app.whenReady().then(async () => {
+    DATA_DIR = resolveDataDir();
     log("desktop start, dev=", isDev, "data=", DATA_DIR);
     try {
       backendPort = await pickBackendPort();
@@ -374,7 +403,8 @@ if (!gotLock) {
         );
       }
       await checkOllama();
-      if (!ollamaUp) {
+      const offline = !ollamaUp;
+      if (offline) {
         log("未检测到 Ollama：离线模式（检索/笔记可用，AI 问答降级为检索结果直出）");
         notify("MyKnowledgeAI · 离线模式",
                "未检测到本地 Ollama：AI 问答会降级为检索结果直出，检索/笔记/热点仍可用。");
@@ -383,6 +413,7 @@ if (!gotLock) {
       createTray();
       pollNotifications();
       notifTimer = setInterval(pollNotifications, 25000);
+      if (offline) showOllamaGuide();   // 窗口出来后再弹引导，不挡主界面
 
       // 全局快捷键：Ctrl+Shift+Space 唤起并聚焦提问框
       try {

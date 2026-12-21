@@ -1,4 +1,4 @@
-﻿# MyKnowledgeAI
+# MyKnowledgeAI
 
 [![tests](https://github.com/mmmm77b/MyKnowledgeAI/actions/workflows/test.yml/badge.svg)](https://github.com/mmmm77b/MyKnowledgeAI/actions/workflows/test.yml)
 [![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -68,14 +68,15 @@
 装好后：
 
 - 双击 `MyKnowledgeAI` 图标 → 独立窗口启动（不是浏览器标签页），后端自动起在随机空闲端口
-- **数据目录**：安装目录旁的 `data/`（`knowledge.db` / `uploads/` / `logs/`）；开发态用项目 `data/`
+- **数据目录**：打包版 = `%APPDATA%\MyKnowledgeAI\data\`（`knowledge.db` / `uploads/` / `logs/`，**卸载不删**）；
+  开发态用项目 `data/`；可用 `MKAI_DATA_DIR` 覆盖。老版本若安装目录旁已有 `data/knowledge.db`，会自动继续用那个（数据不丢）
 - **托盘图标**：关闭窗口 = 最小化到托盘（不退出）；右键托盘 → 显示 / 打开数据目录 / 开机自启 / 退出
 - **系统通知**：站内通知（定时研究/自动化完成）→ Windows 通知
 - **拖拽上传**：把文件拖进窗口 → 直接进知识库
 - **全局快捷键**：`Ctrl+Shift+Space` 唤起窗口并聚焦提问框
 - **离线可用**：没装/没起 Ollama 时 → 检索降级为关键词检索、问答返回检索结果直出（不报错），
   笔记/热点/知识库管理照常可用；托盘提示「离线模式」
-- 首次启动若没有 Ollama 会弹通知说明降级
+- **首次启动引导**：没检测到 Ollama 会弹通知 + 引导弹窗（说明离线降级 + 一键打开 ollama.com 下载页）
 
 开发 / 重新打包（在 `desktop/` 下）：
 
@@ -150,7 +151,7 @@ python -m http.server 5500 --directory frontend
 .venv\Scripts\python.exe -m pytest tests -q
 ```
 
-285 个用例，不依赖网络和 Ollama（完全离线）。改了后端代码建议先跑一遍。
+339 个用例，不依赖网络和 Ollama（完全离线）。改了后端代码建议先跑一遍。
 
 推送到 `main` 或提 PR 时，GitHub Actions 会自动跑同一套检查（`.github/workflows/test.yml`）：pytest + 后端编译 + 前端 JS 语法。
 
@@ -350,7 +351,7 @@ curl -X PUT http://127.0.0.1:8000/scheduler \
 | 向量索引 | sqlite-vec（`chunk_vec` KNN）；PG 模式 pgvector（`embedding_vec` + hnsw）；都没就回退全表余弦 |
 | 调度多进程 | 有 `crawl_lock` 表（DB CAS 锁），多 worker 只抓一份 |
 | 上传格式 | .txt / .md / .pdf / .docx / .srt / .vtt 均可（`doc_parse.py`）；旧版只支持 .txt |
-| 测试覆盖 | 285 个 pytest 用例 + CI + 前端 JS 纯逻辑单测（node:test 4 个）；真 Ollama 调用 / DOM 交互未覆盖 |
+| 测试覆盖 | 339 个 pytest 用例 + CI + 前端 JS 纯逻辑单测（node:test 4 个）；真 Ollama 调用 / DOM 交互未覆盖 |
 | 限流 | 默认进程内滑窗；`MKAI_REDIS_URL` 设了走 Redis sorted set（多 worker 共享），挂了回退内存 |
 | 分页 | `/documents` `/sessions` `/hotspots` `/automations` 都有 limit/offset；items 等没有 |
 | 认证（可选） | `MKAI_AUTH=1` 开；注册/登录 JWT；数据按 user_id 隔离 |
@@ -365,7 +366,7 @@ curl -X PUT http://127.0.0.1:8000/scheduler \
 |---|---|---|---|
 | ✅ | 知识库页面（列表 / 详情 / 删除） | 已上线：`library.html` | 能浏览、看笔记、硬删级联清片段 |
 | ✅ | 数据概览 | 已上线：`GET /stats` + 页面顶部卡片 | 文档数 / 片段数 / 今日新增 / 来源分布 |
-| ✅ | pytest 关键路径测试 + CI | 已上线：285 个用例，GitHub Actions 自动跑 | 解析 / 去重 / 打分 / 切片 / 删除 / 抽取都有用例 |
+| ✅ | pytest 关键路径测试 + CI | 已上线：339 个用例，GitHub Actions 自动跑 | 解析 / 去重 / 打分 / 切片 / 删除 / 抽取都有用例 |
 | ✅ | 多轮对话 | 已上线：sessions/messages + 会话持久化 | 同一个会话内能追问 |
 | ✅ | 混合检索 | 已上线：BM25 + 向量 RRF 融合 | 关键词 + 向量双路召回 |
 | ✅ | ReAct Agent | 已上线：`backend/agent.py`（3 个工具） | 模型能调 search_kb / fetch_url / summarize |
@@ -377,7 +378,7 @@ curl -X PUT http://127.0.0.1:8000/scheduler \
 | ✅ | PDF / docx 解析 | 已上线：`doc_parse.py`（pypdf / python-docx） | 上传即解析入库 |
 | ✅ | Docker 部署 | 已上线：`Dockerfile` + `docker-compose.yml` | 一条命令起全栈 |
 | ✅ | 前端 UI 补齐 | 已上线：agent 页 + 上传/语义搜索/视频/导出入口 + shell.js 统一导航 | — |
-| ✅ | 补测试：scheduler / summarize / HTTP 层 | 已上线：TestClient + 三个层面的测试 | 285 个用例 |
+| ✅ | 补测试：scheduler / summarize / HTTP 层 | 已上线：TestClient + 三个层面的测试 | 339 个用例 |
 | ✅ | 评估集 | 已上线：`data/eval_set.json` + `scripts/eval_retrieval.py` | hit@k / MRR |
 | ✅ | schema 版本化 | 已上线：`schema_migrations` + `MIGRATIONS` | `get_schema_version()` |
 | ✅ | 分页 + 限流 | 已上线：`/documents?limit=&offset=` + `ratelimit`（429） | — |
