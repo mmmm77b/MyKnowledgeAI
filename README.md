@@ -378,8 +378,8 @@ curl -X PUT http://127.0.0.1:8000/scheduler \
 | ✅ | PDF / docx 解析 | 已上线：`doc_parse.py`（pypdf / python-docx） | 上传即解析入库 |
 | ✅ | Docker 部署 | 已上线：`Dockerfile` + `docker-compose.yml` | 一条命令起全栈 |
 | ✅ | 前端 UI 补齐 | 已上线：agent 页 + 上传/语义搜索/视频/导出入口 + shell.js 统一导航 | — |
-| ✅ | 补测试：scheduler / summarize / HTTP 层 | 已上线：TestClient + 三个层面的测试 | 339 个用例 |
-| ✅ | 评估集 | 已上线：`data/eval_set.json` + `scripts/eval_retrieval.py` | hit@k / MRR |
+| ✅ | 补测试：scheduler / summarize / HTTP 层 | 已上线：TestClient + 三个层面的测试 | 343 个用例 |
+| ✅ | 评估集 | 已上线：`data/eval_set.json` + `scripts/eval_retrieval.py` | 分组 hit@k / MRR、负例泄漏率、近 24h 资讯入库覆盖率 |
 | ✅ | schema 版本化 | 已上线：`schema_migrations` + `MIGRATIONS` | `get_schema_version()` |
 | ✅ | 分页 + 限流 | 已上线：`/documents?limit=&offset=` + `ratelimit`（429） | — |
 | ✅ | 统一异常 + 请求 ID | 已上线：`X-Request-ID` 头 + `{detail, request_id}` 错误体 | — |

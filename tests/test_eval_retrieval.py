@@ -70,6 +70,30 @@ def test_summarize_by_category_separates_positive_and_negative_metrics(ev):
     assert result["out_of_scope"]["negative_leak_rate"] == 0.5
 
 
+def test_summarize_news_coverage_counts_linked_items_and_distinct_documents(ev):
+    rows = [
+        {"document_id": 7},
+        {"document_id": 7},
+        {"document_id": None},
+    ]
+
+    result = ev.summarize_news_coverage(rows, hours=24)
+
+    assert result == {
+        "window_hours": 24,
+        "recent_items": 3,
+        "indexed_items": 2,
+        "indexed_documents": 1,
+        "index_rate": 0.6667,
+    }
+
+
+def test_summarize_news_coverage_handles_empty_window(ev):
+    result = ev.summarize_news_coverage([], hours=24)
+    assert result["recent_items"] == 0
+    assert result["index_rate"] == 0.0
+
+
 def test_eval_set_file_is_valid(ev):
     data = ev.load_eval_set(ROOT / "data" / "eval_set.json")
     assert len(data["items"]) >= 5

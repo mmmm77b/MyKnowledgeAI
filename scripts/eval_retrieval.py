@@ -7,13 +7,15 @@
     .venv\\Scripts\\python.exe scripts\\eval_retrieval.py --json
 
 评分口径：一道题在返回的 top-k 片段里，只要有任意一条包含任一 expect_keyword
-就算「命中」；第一个命中所在的排名 r 贡献 1/r 给 MRR。JSON 输出包括 summary、by_category、details。
+就算「命中」；第一个命中所在的排名 r 贡献 1/r 给 MRR。JSON 输出包括
+summary、by_category、news_coverage、details。
 注意：需要 Ollama 在跑（hybrid_search 要算向量；开重排还要调 qwen3）。
 """
 
 import argparse
 import json
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -133,6 +135,38 @@ def summarize_by_category(details, k):
     }
 
 
+def summarize_news_coverage(rows, hours=24):
+    """统计近期采集条目中已有知识文档关联的比例；不读取条目正文。"""
+    recent_items = len(rows)
+    indexed_items = sum(1 for row in rows if row["document_id"] is not None)
+    indexed_documents = len(
+        {row["document_id"] for row in rows if row["document_id"] is not None}
+    )
+    return {
+        "window_hours": hours,
+        "recent_items": recent_items,
+        "indexed_items": indexed_items,
+        "indexed_documents": indexed_documents,
+        "index_rate": round(indexed_items / recent_items, 4) if recent_items else 0.0,
+    }
+
+
+def recent_news_coverage(hours=24, now=None):
+    """从 items 表读取近期条目及 document_id 状态，不读取新闻内容。"""
+    from backend.database import get_connection
+
+    now = now or datetime.now(timezone.utc)
+    since = (now - timedelta(hours=hours)).isoformat()
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT document_id FROM items WHERE published_at >= ?", (since,)
+        ).fetchall()
+    finally:
+        conn.close()
+    return summarize_news_coverage(rows, hours=hours)
+
+
 def main():
     parser = argparse.ArgumentParser(description="检索评估")
     parser.add_argument("--k", type=int, default=3, help="top_k (默认 3)")
@@ -148,9 +182,11 @@ def main():
     details = evaluate(items, top_k=args.k, use_rerank=use_rerank)
     summary = summarize(details, args.k)
     by_category = summarize_by_category(details, args.k)
+    news_coverage = recent_news_coverage()
 
     if args.json:
-        print(json.dumps({"summary": summary, "by_category": by_category, "details": details},
+        print(json.dumps({"summary": summary, "by_category": by_category,
+                          "news_coverage": news_coverage, "details": details},
                          ensure_ascii=False, indent=2))
         return 1 if summary.get("hit_at_k", 0) < 1.0 else 0
 
@@ -175,6 +211,9 @@ def main():
     if summary.get("negative_total"):
         print(f"负例泄漏率 = {summary.get('negative_leak_rate', 0):.1%} "
               f"（{summary.get('negative_leaked', 0)}/{summary.get('negative_total', 0)}）")
+    print(f"近 {news_coverage['window_hours']} 小时资讯：{news_coverage['recent_items']} 条，"
+          f"{news_coverage['indexed_items']} 条已进入知识库 "
+          f"（覆盖率 {news_coverage['index_rate']:.1%}）")
     print("主题分组：")
     for category, stats in by_category.items():
         label = CATEGORY_LABELS.get(category, category)
