@@ -1,420 +1,486 @@
 {
-  "version": 3,
-  "description": "检索评估集：每条给一个提问 + 期望命中的关键词（在检索到的 chunk 文本里出现即算命中）。跑 scripts/eval_retrieval.py 计 hit@k / MRR。",
+  "version": 4,
+  "description": "检索评估集：按采集文章事实、技术原理/实操、越界负例分组；统计 hit@k / MRR 和负例泄漏率。",
   "items": [
     {
       "question": "Hyper3D Low-Poly 是什么，能做什么？",
       "expect_keywords": [
         "Hyper3D",
         "Low-Poly"
-      ]
+      ],
+      "category": "article_facts"
     },
     {
       "question": "AI 生成的 200 万面高模能被压到多少面？",
       "expect_keywords": [
         "5354",
         "5169"
-      ]
+      ],
+      "category": "article_facts"
     },
     {
       "question": "Hyper3D Rigging 自动绑骨是怎么做的？",
       "expect_keywords": [
         "Rigging"
-      ]
+      ],
+      "category": "article_facts"
     },
     {
       "question": "AI 3D 模型减面为什么容易把细节削平？",
       "expect_keywords": [
         "减面"
-      ]
+      ],
+      "category": "article_facts"
     },
     {
       "question": "游戏里角色模型面数一般多少合适？",
       "expect_keywords": [
         "面数",
         "8000"
-      ]
+      ],
+      "category": "article_facts"
     },
     {
       "question": "影视飓风做的多模态评测基准叫什么？",
       "expect_keywords": [
         "MediaStormBench"
-      ]
+      ],
+      "category": "article_facts"
     },
     {
       "question": "怎么判断一段视频是用哪种 Log 曲线拍的？",
       "expect_keywords": [
         "Log"
-      ]
+      ],
+      "category": "article_facts"
     },
     {
       "question": "索尼、大疆的 Log 曲线编码分别叫什么？",
       "expect_keywords": [
         "S-Log3",
         "D-Log"
-      ]
+      ],
+      "category": "article_facts"
     },
     {
       "question": "视频元数据丢了还能怎么还原色彩？",
       "expect_keywords": [
         "元数据"
-      ]
+      ],
+      "category": "article_facts"
     },
     {
       "question": "影视飓风 benchmark 有哪些合作机构？",
       "expect_keywords": [
         "国科大"
-      ]
+      ],
+      "category": "article_facts"
     },
     {
       "question": "AI 做 3D 模型的工具 Hyper3D 主要能干啥？",
       "expect_keywords": [
         "Hyper3D"
-      ]
+      ],
+      "category": "article_facts"
     },
     {
       "question": "Hyper3D 的低多边形风格模型叫什么？",
       "expect_keywords": [
         "Low-Poly"
-      ]
+      ],
+      "category": "article_facts"
     },
     {
       "question": "200 万面的高模减到低模，面数大概剩多少？",
       "expect_keywords": [
         "5354",
         "5169"
-      ]
+      ],
+      "category": "article_facts"
     },
     {
       "question": "Hyper3D 给模型自动加骨骼的模块叫什么？",
       "expect_keywords": [
         "Rigging"
-      ]
+      ],
+      "category": "article_facts"
     },
     {
       "question": "AI 减面为什么容易把细节削平？",
       "expect_keywords": [
         "减面"
-      ]
+      ],
+      "category": "article_facts"
     },
     {
       "question": "游戏角色模型常见的面数上限是多少？",
       "expect_keywords": [
         "8000"
-      ]
+      ],
+      "category": "article_facts"
     },
     {
       "question": "影视飓风做的那个多模态评测基准是什么？",
       "expect_keywords": [
         "MediaStormBench"
-      ]
+      ],
+      "category": "article_facts"
     },
     {
       "question": "视频用 Log 曲线拍完，后期怎么还原色彩？",
       "expect_keywords": [
         "Log",
         "元数据"
-      ]
+      ],
+      "category": "article_facts"
     },
     {
       "question": "索尼相机的 Log 曲线编码叫什么？",
       "expect_keywords": [
         "S-Log3"
-      ]
+      ],
+      "category": "article_facts"
     },
     {
       "question": "大疆的 Log 曲线编码叫什么？",
       "expect_keywords": [
         "D-Log"
-      ]
+      ],
+      "category": "article_facts"
     },
     {
       "question": "Log 视频的元数据丢了，色彩还能还原吗？",
       "expect_keywords": [
         "元数据"
-      ]
+      ],
+      "category": "article_facts"
     },
     {
       "question": "AI 模型减面的副作用是什么？",
       "expect_keywords": [
         "减面"
-      ]
+      ],
+      "category": "article_facts"
     },
     {
       "question": "哪个工具能生成低多边形（Low-Poly）3D 模型？",
       "expect_keywords": [
         "Low-Poly"
-      ]
+      ],
+      "category": "article_facts"
     },
     {
       "question": "自动绑骨（Rigging）是做什么的？",
       "expect_keywords": [
         "Rigging"
-      ]
+      ],
+      "category": "article_facts"
     },
     {
       "question": "200 万面压到五千多面是什么概念？",
       "expect_keywords": [
         "5354"
-      ]
+      ],
+      "category": "article_facts"
     },
     {
       "question": "MediaStormBench 是评测什么的？",
       "expect_keywords": [
         "MediaStormBench"
-      ]
+      ],
+      "category": "article_facts"
     },
     {
       "question": "怎么判断一段视频用的是哪种 Log 曲线？",
       "expect_keywords": [
         "Log"
-      ]
+      ],
+      "category": "article_facts"
     },
     {
       "question": "S-Log3 和 D-Log 分别是哪家厂商的？",
       "expect_keywords": [
         "S-Log3",
         "D-Log"
-      ]
+      ],
+      "category": "article_facts"
     },
     {
       "question": "角色模型 8000 个面够不够用？",
       "expect_keywords": [
         "8000"
-      ]
+      ],
+      "category": "article_facts"
     },
     {
       "question": "AI 生成 3D 模型时面数一般怎么控制？",
       "expect_keywords": [
         "面数"
-      ]
+      ],
+      "category": "article_facts"
     },
     {
       "question": "RAG 是什么，核心流程分几步？",
       "expect_keywords": [
         "RAG",
         "分块"
-      ]
+      ],
+      "category": "technical_reference"
     },
     {
       "question": "RAG 分块一般多大、重叠多少？",
       "expect_keywords": [
         "300",
         "50"
-      ]
+      ],
+      "category": "technical_reference"
     },
     {
       "question": "向量数据库的核心操作叫什么？",
       "expect_keywords": [
         "近似最近邻",
         "ANN"
-      ]
+      ],
+      "category": "technical_reference"
     },
     {
       "question": "sqlite-vec 和 pgvector 分别用在什么数据库上？",
       "expect_keywords": [
         "SQLite",
         "PostgreSQL"
-      ]
+      ],
+      "category": "technical_reference"
     },
     {
       "question": "pgvector 默认推荐哪种索引？",
       "expect_keywords": [
         "HNSW"
-      ]
+      ],
+      "category": "technical_reference"
     },
     {
       "question": "本项目默认的 embedding 模型是什么，多少维？",
       "expect_keywords": [
         "bge-m3",
         "1024"
-      ]
+      ],
+      "category": "technical_reference"
     },
     {
       "question": "换 embedding 模型要注意什么？",
       "expect_keywords": [
         "维度"
-      ]
+      ],
+      "category": "technical_reference"
     },
     {
       "question": "LangGraph 的状态图英文叫什么？",
       "expect_keywords": [
         "StateGraph"
-      ]
+      ],
+      "category": "technical_reference"
     },
     {
       "question": "ReAct 的三个字段是什么？",
       "expect_keywords": [
         "Thought",
         "Action"
-      ]
+      ],
+      "category": "technical_reference"
     },
     {
       "question": "LangGraph 里怎么防死循环？",
       "expect_keywords": [
         "max_steps",
         "recursion_limit"
-      ]
+      ],
+      "category": "technical_reference"
     },
     {
       "question": "少样本提示词叫什么？",
       "expect_keywords": [
         "Few-shot"
-      ]
+      ],
+      "category": "technical_reference"
     },
     {
       "question": "思维链的英文是什么？",
       "expect_keywords": [
         "Chain-of-Thought"
-      ]
+      ],
+      "category": "technical_reference"
     },
     {
       "question": "提示词注入的英文怎么说？",
       "expect_keywords": [
         "prompt injection"
-      ]
+      ],
+      "category": "technical_reference"
     },
     {
       "question": "SQLite 的全文检索扩展叫什么？",
       "expect_keywords": [
         "FTS5"
-      ]
+      ],
+      "category": "technical_reference"
     },
     {
       "question": "SQLite 的写前日志模式缩写是什么？",
       "expect_keywords": [
         "WAL"
-      ]
+      ],
+      "category": "technical_reference"
     },
     {
       "question": "FastAPI 用什么模型类做请求校验？",
       "expect_keywords": [
         "Pydantic"
-      ]
+      ],
+      "category": "technical_reference"
     },
     {
       "question": "SSE 的中文名是什么？",
       "expect_keywords": [
         "Server-Sent Events"
-      ]
+      ],
+      "category": "technical_reference"
     },
     {
       "question": "混合检索的融合方法叫什么？",
       "expect_keywords": [
         "RRF"
-      ]
+      ],
+      "category": "technical_reference"
     },
     {
       "question": "重排序更稳的专用模型叫什么？",
       "expect_keywords": [
         "reranker",
         "cross-encoder"
-      ]
+      ],
+      "category": "technical_reference"
     },
     {
       "question": "多轮对话历史太长怎么处理？",
       "expect_keywords": [
         "截断"
-      ]
+      ],
+      "category": "technical_reference"
     },
     {
       "question": "扫描版 PDF 用什么兜底？",
       "expect_keywords": [
         "OCR",
         "tesseract"
-      ]
+      ],
+      "category": "technical_reference"
     },
     {
       "question": "PDF 表格用什么库抽？",
       "expect_keywords": [
         "pdfplumber"
-      ]
+      ],
+      "category": "technical_reference"
     },
     {
       "question": "限流超了返回什么状态码？",
       "expect_keywords": [
         "429"
-      ]
+      ],
+      "category": "technical_reference"
     },
     {
       "question": "Redis 限流用什么数据结构？",
       "expect_keywords": [
         "sorted set"
-      ]
+      ],
+      "category": "technical_reference"
     },
     {
       "question": "MCP 的英文全称是什么？",
       "expect_keywords": [
         "Model Context Protocol"
-      ]
+      ],
+      "category": "technical_reference"
     },
     {
       "question": "MCP 工具白名单字段叫什么？",
       "expect_keywords": [
         "allowed_tools"
-      ]
+      ],
+      "category": "technical_reference"
     },
     {
       "question": "function calling 相比文本解析好在哪？",
       "expect_keywords": [
         "稳定",
         "JSON Schema"
-      ]
+      ],
+      "category": "technical_reference"
     },
     {
       "question": "MRR 的中文是什么？",
       "expect_keywords": [
         "平均倒数排名"
-      ]
+      ],
+      "category": "technical_reference"
     },
     {
       "question": "OpenAI 兼容接口的核心路径是什么？",
       "expect_keywords": [
         "chat/completions"
-      ]
+      ],
+      "category": "technical_reference"
     },
     {
       "question": "多用户隔离靠哪个字段？",
       "expect_keywords": [
         "user_id"
-      ]
+      ],
+      "category": "technical_reference"
     },
     {
       "question": "密码哈希用的什么算法？",
       "expect_keywords": [
         "pbkdf2"
-      ]
+      ],
+      "category": "technical_reference"
     },
     {
       "question": "定时研究跑完发通知的表叫什么？",
       "expect_keywords": [
         "notifications"
-      ]
+      ],
+      "category": "technical_reference"
     },
     {
       "question": "前端读 SSE 流用什么 API？",
       "expect_keywords": [
         "ReadableStream"
-      ]
+      ],
+      "category": "technical_reference"
     },
     {
       "question": "中断前端请求用什么对象？",
       "expect_keywords": [
         "AbortController"
-      ]
+      ],
+      "category": "technical_reference"
     },
     {
       "question": "compose 里 postgres 用的什么镜像？",
       "expect_keywords": [
         "pgvector/pgvector"
-      ]
+      ],
+      "category": "technical_reference"
     },
     {
       "question": "SSRF 防护要拒绝什么地址？",
       "expect_keywords": [
         "169.254.169.254",
         "内网"
-      ]
+      ],
+      "category": "technical_reference"
     },
     {
       "question": "量子计算机的容错编码怎么做？",
@@ -422,7 +488,8 @@
       "forbidden_keywords": [
         "量子",
         "qubit"
-      ]
+      ],
+      "category": "out_of_scope"
     },
     {
       "question": "红烧肉怎么做才软糯？",
@@ -430,7 +497,8 @@
       "forbidden_keywords": [
         "红烧肉",
         "炖"
-      ]
+      ],
+      "category": "out_of_scope"
     },
     {
       "question": "2026 年世界杯冠军是哪个队？",
@@ -438,7 +506,8 @@
       "forbidden_keywords": [
         "世界杯",
         "足球"
-      ]
+      ],
+      "category": "out_of_scope"
     },
     {
       "question": "比特币挖矿的原理是什么？",
@@ -446,7 +515,8 @@
       "forbidden_keywords": [
         "比特币",
         "挖矿"
-      ]
+      ],
+      "category": "out_of_scope"
     },
     {
       "question": "钢琴怎么调音？",
@@ -454,7 +524,8 @@
       "forbidden_keywords": [
         "钢琴",
         "调音"
-      ]
+      ],
+      "category": "out_of_scope"
     },
     {
       "question": "阳台种番茄要多久浇水？",
@@ -462,7 +533,8 @@
       "forbidden_keywords": [
         "番茄",
         "浇水"
-      ]
+      ],
+      "category": "out_of_scope"
     },
     {
       "question": "股票 K 线图怎么看？",
@@ -470,7 +542,8 @@
       "forbidden_keywords": [
         "K线",
         "股票"
-      ]
+      ],
+      "category": "out_of_scope"
     },
     {
       "question": "零基础怎么学法语？",
@@ -478,7 +551,8 @@
       "forbidden_keywords": [
         "法语",
         "发音"
-      ]
+      ],
+      "category": "out_of_scope"
     },
     {
       "question": "戚风蛋糕怎么烤不塌？",
@@ -486,7 +560,8 @@
       "forbidden_keywords": [
         "蛋糕",
         "烘焙"
-      ]
+      ],
+      "category": "out_of_scope"
     },
     {
       "question": "汽车发动机机油多久换一次？",
@@ -494,7 +569,8 @@
       "forbidden_keywords": [
         "发动机",
         "机油"
-      ]
+      ],
+      "category": "out_of_scope"
     }
   ]
 }

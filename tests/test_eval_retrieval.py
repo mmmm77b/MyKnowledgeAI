@@ -1,6 +1,7 @@
 """评估集打分逻辑的测试（不联网）。"""
 
 import importlib.util
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -53,11 +54,33 @@ def test_summarize_metrics(ev):
     assert abs(s["mrr"] - 0.375) < 1e-6
 
 
+def test_summarize_by_category_separates_positive_and_negative_metrics(ev):
+    details = [
+        {"category": "article_facts", "negative": False, "hit": True, "rank": 1},
+        {"category": "technical_reference", "negative": False, "hit": False, "rank": None},
+        {"category": "out_of_scope", "negative": True, "leaked": True, "leak_rank": 2},
+        {"category": "out_of_scope", "negative": True, "leaked": False, "leak_rank": None},
+    ]
+
+    result = ev.summarize_by_category(details, k=3)
+
+    assert result["article_facts"]["hit_at_k"] == 1.0
+    assert result["technical_reference"]["hit_at_k"] == 0.0
+    assert result["out_of_scope"]["negative_leaked"] == 1
+    assert result["out_of_scope"]["negative_leak_rate"] == 0.5
+
+
 def test_eval_set_file_is_valid(ev):
     data = ev.load_eval_set(ROOT / "data" / "eval_set.json")
     assert len(data["items"]) >= 5
+    assert Counter(item.get("category") for item in data["items"]) == {
+        "article_facts": 30,
+        "technical_reference": 36,
+        "out_of_scope": 10,
+    }
     for it in data["items"]:
         assert it.get("question")
+        assert it.get("category") in {"article_facts", "technical_reference", "out_of_scope"}
         # 正例要有 expect_keywords；负例（negative=true）要有 forbidden_keywords
         if it.get("negative"):
             assert it.get("forbidden_keywords")

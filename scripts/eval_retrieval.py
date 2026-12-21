@@ -1,4 +1,4 @@
-"""检索评估：跑 data/eval_set.json 的题，统计 hit@k / MRR。
+"""检索评估：跑 data/eval_set.json，统计总指标和分主题指标。
 
 用法：
     .venv\\Scripts\\python.exe scripts\\eval_retrieval.py
@@ -7,7 +7,7 @@
     .venv\\Scripts\\python.exe scripts\\eval_retrieval.py --json
 
 评分口径：一道题在返回的 top-k 片段里，只要有任意一条包含任一 expect_keyword
-就算「命中」；第一个命中所在的排名 r 贡献 1/r 给 MRR。
+就算「命中」；第一个命中所在的排名 r 贡献 1/r 给 MRR。JSON 输出包括 summary、by_category、details。
 注意：需要 Ollama 在跑（hybrid_search 要算向量；开重排还要调 qwen3）。
 """
 
@@ -20,6 +20,12 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 EVAL_SET = ROOT / "data" / "eval_set.json"
+CATEGORY_LABELS = {
+    "article_facts": "采集文章事实",
+    "technical_reference": "技术原理/实操",
+    "out_of_scope": "越界负例",
+    "uncategorized": "未分类",
+}
 
 
 def load_eval_set(path=EVAL_SET):
@@ -46,12 +52,14 @@ def evaluate(items, top_k=3, use_rerank=True):
     for it in items:
         question = it["question"]
         negative = bool(it.get("negative"))
+        category = it.get("category") or "uncategorized"
         keywords = it.get("forbidden_keywords") if negative else (it.get("expect_keywords") or [])
         try:
             results = hybrid_search(question, top_k=top_k, use_rerank=use_rerank)
         except Exception as exc:
             details.append({
                 "question": question,
+                "category": category,
                 "negative": negative,
                 "hit": None,
                 "rank": None,
@@ -62,6 +70,7 @@ def evaluate(items, top_k=3, use_rerank=True):
         if negative:
             details.append({
                 "question": question,
+                "category": category,
                 "negative": True,
                 "leaked": rank is not None,
                 "leak_rank": rank,
@@ -70,6 +79,7 @@ def evaluate(items, top_k=3, use_rerank=True):
         else:
             details.append({
                 "question": question,
+                "category": category,
                 "negative": False,
                 "hit": rank is not None,
                 "rank": rank,
@@ -85,7 +95,13 @@ def summarize(details, k):
 
     n = len(positives)
     if not n:
-        return {"n": 0, "negative_total": len(negatives)}
+        leaked = [d for d in negatives if d.get("leaked")]
+        return {
+            "n": 0,
+            "negative_total": len(negatives),
+            "negative_leaked": len(leaked),
+            "negative_leak_rate": round(len(leaked) / len(negatives), 4) if negatives else 0.0,
+        }
 
     hits = [d for d in positives if d.get("hit")]
     hit_at_k = len(hits) / n
@@ -106,6 +122,17 @@ def summarize(details, k):
     return out
 
 
+def summarize_by_category(details, k):
+    """按评估集标注的主题分别统计，便于发现总体指标掩盖的弱项。"""
+    categories = sorted({d.get("category") or "uncategorized" for d in details})
+    return {
+        category: summarize(
+            [d for d in details if (d.get("category") or "uncategorized") == category], k
+        )
+        for category in categories
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description="检索评估")
     parser.add_argument("--k", type=int, default=3, help="top_k (默认 3)")
@@ -120,9 +147,10 @@ def main():
 
     details = evaluate(items, top_k=args.k, use_rerank=use_rerank)
     summary = summarize(details, args.k)
+    by_category = summarize_by_category(details, args.k)
 
     if args.json:
-        print(json.dumps({"summary": summary, "details": details},
+        print(json.dumps({"summary": summary, "by_category": by_category, "details": details},
                          ensure_ascii=False, indent=2))
         return 1 if summary.get("hit_at_k", 0) < 1.0 else 0
 
@@ -147,6 +175,15 @@ def main():
     if summary.get("negative_total"):
         print(f"负例泄漏率 = {summary.get('negative_leak_rate', 0):.1%} "
               f"（{summary.get('negative_leaked', 0)}/{summary.get('negative_total', 0)}）")
+    print("主题分组：")
+    for category, stats in by_category.items():
+        label = CATEGORY_LABELS.get(category, category)
+        if stats.get("n"):
+            print(f"  {label}: hit@{args.k}={stats['hit_at_k']:.1%} · "
+                  f"hit@1={stats['hit_at_1']:.1%} · MRR={stats['mrr']:.3f} · n={stats['n']}")
+        else:
+            print(f"  {label}: 负例泄漏率={stats.get('negative_leak_rate', 0):.1%} · "
+                  f"n={stats.get('negative_total', 0)}")
     return 0
 
 
