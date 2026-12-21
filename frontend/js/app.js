@@ -20,6 +20,22 @@ function setStoredSessionId(id) {
     } catch (e) { /* 隐私模式等场景忽略 */ }
 }
 
+// 资讯范围也持久化：刷新后保持用户上次选择的「全部 / 近 24h / 近 7d」。
+const PUBLISHED_WINDOWS = ["0", "24", "168"];
+function getStoredPublishedWindow() {
+    try {
+        const v = localStorage.getItem("mkai_published_window");
+        return PUBLISHED_WINDOWS.includes(v) ? v : "0";
+    } catch (e) { return "0"; }
+}
+function setStoredPublishedWindow(value) {
+    try {
+        if (PUBLISHED_WINDOWS.includes(String(value))) {
+            localStorage.setItem("mkai_published_window", String(value));
+        }
+    } catch (e) { /* 隐私模式等场景忽略 */ }
+}
+
 // 当前会话 id（从 localStorage 恢复；null = 还没开始）
 let currentSessionId = getStoredSessionId();
 
@@ -33,6 +49,12 @@ const chatMessages = document.getElementById("chat-messages");
 const welcomeMessage = document.querySelector(".welcome-message");
 const newChatBtn = document.getElementById("new-chat-btn");
 const publishedWindow = document.getElementById("published-window");
+if (publishedWindow) {
+    publishedWindow.value = getStoredPublishedWindow();
+    publishedWindow.addEventListener("change", function () {
+        setStoredPublishedWindow(publishedWindow.value);
+    });
+}
 
 // 添加聊天消息（scroll=false 时批量渲染历史不逐条滚动）
 function addMessage(role, content, scroll = true) {
@@ -135,8 +157,9 @@ function renderSources(container, sources) {
         if (text.length > MAX_PREVIEW) text = text.slice(0, MAX_PREVIEW) + "…";
         const num = source.n || (index + 1);
         const title = (source.title || "").trim();
+        // score 是 RRF 融合分，不是余弦相似度，不展示原始数值避免误读。
         sourceItem.appendChild(document.createTextNode(
-            `[${num}]${title ? " " + title : ""}（相似度：${Number(source.score).toFixed(4)}）：${text}`
+            `[${num}]${title ? " " + title : ""}：${text}`
         ));
         const links = window.MKAISourceLinks;
         const docUrl = links ? links.documentUrl(source.document_id) : null;
