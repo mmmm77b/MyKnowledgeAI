@@ -32,6 +32,7 @@ const sendBtn = document.getElementById("send-btn");
 const chatMessages = document.getElementById("chat-messages");
 const welcomeMessage = document.querySelector(".welcome-message");
 const newChatBtn = document.getElementById("new-chat-btn");
+const publishedWindow = document.getElementById("published-window");
 
 // 添加聊天消息（scroll=false 时批量渲染历史不逐条滚动）
 function addMessage(role, content, scroll = true) {
@@ -216,6 +217,7 @@ async function sendMessage() {
                 question: question,
                 top_k: 3,
                 session_id: currentSessionId,   // 多轮：带上会话 id
+                published_within_hours: Number(publishedWindow.value) || 0,
             }),
             signal: controller.signal,   // 允许中断
         });

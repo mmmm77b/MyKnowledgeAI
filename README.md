@@ -46,7 +46,7 @@
 | 结构化笔记 | ✅ | 摘要 / 解决什么问题 / 知识点 / 老师式讲解 / 标签 |
 | 正文抽取降级 | ✅ | 本地抓取 → Jina 渲染（可选）→ 手动粘贴兜底 |
 | 知识入库 | ✅ | 切片 → 向量 → 存 SQLite |
-| RAG 问答 | ✅ | 基于本地知识库回答 + 引用片段 |
+| RAG 问答 | ✅ | 基于本地知识库回答 + 引用片段；可按资讯发布时间筛选近 24 小时 / 7 天 |
 | **知识库浏览 / 删除** | ✅ | 列表带笔记摘要和标签，点开看笔记，原文折叠，硬删级联清片段 |
 | 流式输出 | ✅ | 边生成边显示，首字约 4 秒 |
 | 上传 .txt / .md / .pdf / .docx / .srt / .vtt | ✅ | 都能解析入库（PDF 用 pypdf，docx 用 python-docx，字幕转带时间戳文本） |
@@ -378,7 +378,7 @@ curl -X PUT http://127.0.0.1:8000/scheduler \
 | ✅ | PDF / docx 解析 | 已上线：`doc_parse.py`（pypdf / python-docx） | 上传即解析入库 |
 | ✅ | Docker 部署 | 已上线：`Dockerfile` + `docker-compose.yml` | 一条命令起全栈 |
 | ✅ | 前端 UI 补齐 | 已上线：agent 页 + 上传/语义搜索/视频/导出入口 + shell.js 统一导航 | — |
-| ✅ | 补测试：scheduler / summarize / HTTP 层 | 已上线：TestClient + 三个层面的测试 | 346 个用例 |
+| ✅ | 补测试：scheduler / summarize / HTTP 层 | 已上线：TestClient + 三个层面的测试 | 349 个用例 |
 | ✅ | 评估集 | 已上线：`data/eval_set.json` + `scripts/eval_retrieval.py` | 分组 hit@k / MRR、top1/topK 负例泄漏率、近 24h 入库覆盖率；JSON 不含片段正文 |
 | ✅ | schema 版本化 | 已上线：`schema_migrations` + `MIGRATIONS` | `get_schema_version()` |
 | ✅ | 分页 + 限流 | 已上线：`/documents?limit=&offset=` + `ratelimit`（429） | — |

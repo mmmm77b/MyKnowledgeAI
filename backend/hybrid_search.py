@@ -260,6 +260,7 @@ def _allowed_document_ids(user_id=None, filters=None):
       date_from  —— 文档 created_at >= 该日期（'2026-12-01'）
       date_to    —— 文档 created_at <= 该日期（含当天）
       source     —— source_url 的 host 包含它（如 'qbitai.com'）
+      published_from / published_to —— 关联资讯的 published_at 时间范围
 
     返回 set[int] 或 None。
     """
@@ -269,7 +270,9 @@ def _allowed_document_ids(user_id=None, filters=None):
     date_from = (filters.get("date_from") or "").strip()
     date_to = (filters.get("date_to") or "").strip()
     source = (filters.get("source") or "").strip().lower()
-    if not (tag or date_from or date_to or source):
+    published_from = (filters.get("published_from") or "").strip()
+    published_to = (filters.get("published_to") or "").strip()
+    if not (tag or date_from or date_to or source or published_from or published_to):
         return None
 
     conn = get_connection()
@@ -300,6 +303,23 @@ def _allowed_document_ids(user_id=None, filters=None):
         if source and source not in str(row["source_url"] or "").lower():
             continue
         allowed.add(row["id"])
+
+    if published_from or published_to:
+        sql = "SELECT DISTINCT document_id FROM items WHERE document_id IS NOT NULL"
+        args = []
+        if published_from:
+            sql += " AND published_at >= ?"
+            args.append(published_from)
+        if published_to:
+            sql += " AND published_at <= ?"
+            args.append(published_to)
+        conn = get_connection()
+        try:
+            rows = conn.execute(sql, args).fetchall()
+        finally:
+            conn.close()
+        published_ids = {row["document_id"] for row in rows}
+        allowed.intersection_update(published_ids)
     return allowed
 
 

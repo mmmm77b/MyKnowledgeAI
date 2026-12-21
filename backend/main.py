@@ -3,6 +3,7 @@ import json
 import queue
 import threading
 import uuid
+from datetime import datetime, timedelta, timezone
 
 from fastapi import FastAPI, UploadFile, File, HTTPException, BackgroundTasks, Request
 from fastapi.responses import StreamingResponse, JSONResponse
@@ -1072,6 +1073,17 @@ class ChatRequest(BaseModel):
     top_k: int = 3  # 可选，默认值 3，返回几条检索片段
     think: bool = False  # 是否让 qwen3 先思考；开了首字要等 8 秒
     session_id: int = None  # 可选：多轮对话的会话 id，不传则单轮
+    published_within_hours: int = 0  # 0 = 全部知识；否则只检索近期发布资讯
+
+
+def _chat_filters(payload):
+    hours = payload.published_within_hours
+    if hours < 0 or hours > 720:
+        raise HTTPException(status_code=400, detail="published_within_hours 必须在 0 到 720 之间")
+    if not hours:
+        return None
+    published_from = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+    return {"published_from": published_from}
 
 # 注册 POST 接口，地址 /chat
 @app.post("/chat")
@@ -1091,12 +1103,15 @@ def chat(payload: ChatRequest, request: Request):
             detail="top_k 必须在 1 到 20 之间"
         )
 
+    filters = _chat_filters(payload)
+
     # 调用我们写好的 RAG 问答函数（user_id：只检索当前用户的文档）
     result = answer_question(
         question=payload.question,
         top_k=payload.top_k,
         think=payload.think,
         user_id=_uid(request),
+        filters=filters,
     )
 
     # 直接返回结果，FastAPI 自动转为 JSON
@@ -1139,6 +1154,7 @@ def chat_stream(payload: ChatRequest, request: Request):
         raise HTTPException(status_code=400, detail="问题不能为空")
     if payload.top_k < 1 or payload.top_k > 20:
         raise HTTPException(status_code=400, detail="top_k 必须在 1 到 20 之间")
+    filters = _chat_filters(payload)
 
     uid = _uid(request)
     session_id = payload.session_id
@@ -1166,6 +1182,7 @@ def chat_stream(payload: ChatRequest, request: Request):
                 think=payload.think,
                 history=history,
                 user_id=uid,
+                filters=filters,
             ):
                 if event.get("type") == "token":
                     full_answer.append(event.get("text", ""))

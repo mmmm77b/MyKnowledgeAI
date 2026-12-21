@@ -31,6 +31,18 @@ def _add_doc(title, summary=None, created_at=None, source_url=None, user_id=0):
         conn.close()
 
 
+def _add_news_item(document_id, external_id, published_at):
+    with get_connection() as conn:
+        conn.execute(
+            """INSERT INTO items
+               (source_id, external_id, title, url, url_hash, published_at, document_id)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            ("test", external_id, external_id, f"https://example.test/{external_id}",
+             external_id, published_at, document_id),
+        )
+        conn.commit()
+
+
 def test_allowed_by_tag(test_db):
     a = _add_doc("A", summary={"tags": ["RAG", "检索"]})
     _add_doc("B", summary={"tags": ["其他"]})
@@ -49,6 +61,18 @@ def test_allowed_by_source(test_db):
     a = _add_doc("A", source_url="https://www.qbitai.com/post/1")
     _add_doc("B", source_url="https://example.com/x")
     assert hybrid_search._allowed_document_ids(filters={"source": "qbitai.com"}) == {a}
+
+
+def test_allowed_by_published_time(test_db):
+    recent = _add_doc("recent")
+    old = _add_doc("old")
+    _add_news_item(recent, "recent", "2026-12-20T10:00:00+00:00")
+    _add_news_item(old, "old", "2026-12-01T10:00:00+00:00")
+
+    allowed = hybrid_search._allowed_document_ids(
+        filters={"published_from": "2026-12-15T00:00:00+00:00"}
+    )
+    assert allowed == {recent}
 
 
 def test_empty_filters_returns_none(test_db):
@@ -88,3 +112,36 @@ def test_search_endpoint_accepts_filters(client, monkeypatch):
     r = client.get("/search", params={"query": "x", "tag": "rag", "source": "qbitai.com"})
     assert r.status_code == 200
     assert captured["filters"] == {"tag": "rag", "source": "qbitai.com"}
+
+
+def test_chat_routes_forward_publication_window(client, monkeypatch):
+    from backend import main
+
+    captured = {}
+
+    def fake_answer(question, top_k=3, think=False, history=None, user_id=None, filters=None):
+        captured["chat"] = filters
+        return {"question": question, "answer": "ok", "sources": [], "citations": []}
+
+    def fake_stream(**kwargs):
+        captured["stream"] = kwargs["filters"]
+        yield {"type": "sources", "sources": []}
+        yield {"type": "token", "text": "ok"}
+        yield {"type": "done"}
+
+    monkeypatch.setattr(main, "answer_question", fake_answer)
+    monkeypatch.setattr(main, "answer_question_stream", fake_stream)
+
+    chat = client.post("/chat", json={"question": "new news", "published_within_hours": 24})
+    stream = client.post("/chat/stream", json={"question": "new news", "published_within_hours": 168})
+    assert chat.status_code == 200
+    assert stream.status_code == 200
+    assert captured["chat"]["published_from"]
+    assert captured["stream"]["published_from"]
+
+
+def test_chat_rejects_invalid_publication_window(client):
+    response = client.post(
+        "/chat", json={"question": "new news", "published_within_hours": 721}
+    )
+    assert response.status_code == 400
