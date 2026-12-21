@@ -65,12 +65,12 @@ async function renderSettings(s) {
     mc.appendChild(row("provider", model.provider));
     mc.appendChild(row("model", model.model));
     mc.appendChild(row("base_url", model.base_url));
-    mc.appendChild(row("图片理解 (vision)", model.vision ? "✅ 支持" : "❌ 不支持（配视觉模型后自动开）"));
-    mc.appendChild(row("工具调用 (function calling)", model.tools ? "✅ 支持" : "❌ 不支持"));
+    mc.appendChild(row("图片理解 (vision)", model.vision ? "支持" : "不支持（配视觉模型后自动开）"));
+    mc.appendChild(row("工具调用 (function calling)", model.tools ? "支持" : "不支持"));
     m.appendChild(mc);
 
     // 外部大模型配置（base_url / api_key / model 可改，存 data/llm_config.json）
-    const ext = card("🔌 外部大模型接口", "填 base_url（OpenAI 兼容 /chat/completions）+ key + 模型名；留空 base_url 就用本地 Ollama");
+    const ext = card("外部大模型接口", "填 base_url（OpenAI 兼容 /chat/completions）+ key + 模型名；留空 base_url 就用本地 Ollama");
     function field(label, ph) {
         const lab = document.createElement("div");
         lab.textContent = label;
@@ -125,7 +125,7 @@ async function renderSettings(s) {
             });
             if (!resp.ok) throw new Error("HTTP " + resp.status);
             const info = await resp.json();
-            extMsg.textContent = "✅ 已保存，当前 provider: " + info.provider;
+            extMsg.textContent = "已保存，当前 provider: " + info.provider;
         } catch (e) {
             extMsg.textContent = "保存失败：" + e.message;
         }
@@ -138,7 +138,7 @@ async function renderSettings(s) {
             const resp = await fetch(API + "/llm/test", { method: "POST" });
             const data = await resp.json();
             if (!resp.ok) throw new Error(data.detail || "HTTP " + resp.status);
-            extMsg.textContent = "✅ 连接正常，回复：" + data.reply;
+            extMsg.textContent = "连接正常，回复：" + data.reply;
         } catch (e) {
             extMsg.textContent = "连接失败：" + e.message;
         }
@@ -184,7 +184,7 @@ async function renderSettings(s) {
                 body: JSON.stringify({ rerank: retrieval.rerank, semantic_chunk: retrieval.semantic_chunk }),
             });
             if (!resp.ok) throw new Error("HTTP " + resp.status);
-            rMsg.textContent = "✅ 已保存";
+            rMsg.textContent = "已保存";
         } catch (e) { rMsg.textContent = "保存失败：" + e.message; }
     });
 
@@ -214,7 +214,7 @@ async function renderSettings(s) {
     sc.appendChild(row("MCP 外部工具 server", system.mcp_servers != null ? system.mcp_servers : 0));
 
     // MCP Server 侧（对外暴露知识库给外部 AI 客户端）
-    const mcpCard = card("🔌 MCP Server（对外提供知识库）",
+    const mcpCard = card("MCP Server（对外提供知识库）",
         "外部 AI 客户端（Claude 桌面版 / IDE）可以通过 MCP 调用你的知识库：search_kb / ask_kb / kb_stats");
     const code = document.createElement("pre");
     code.style.cssText = "background:#f6f8fa;padding:10px 12px;border-radius:8px;font-size:12px;" +
@@ -274,7 +274,7 @@ async function renderSettings(s) {
             });
             const del = document.createElement("button");
             del.className = "btn";
-            del.textContent = "🗑";
+            del.textContent = "删除";
             del.title = "删除";
             del.style.cssText = toggle.style.cssText;
             del.addEventListener("click", async function () {
@@ -336,7 +336,7 @@ async function renderSettings(s) {
             const data = await resp.json();
             if (!resp.ok) throw new Error(data.detail || "HTTP " + resp.status);
             nameIn.value = ""; cmdIn.value = ""; argsIn.value = "";
-            clientMsg.textContent = "✅ 已添加，Agent 下次运行会用它";
+            clientMsg.textContent = "已添加，Agent 下次运行会用它";
             renderServers(data.servers || []);
         } catch (e) { clientMsg.textContent = "添加失败：" + e.message; }
     });
@@ -359,12 +359,12 @@ async function renderSettings(s) {
                 body: JSON.stringify({ rate_limit: Number(rl.inp.value), rate_window: Number(rw.inp.value) }),
             });
             if (!resp.ok) throw new Error("HTTP " + resp.status);
-            sMsg.textContent = "✅ 已保存";
+            sMsg.textContent = "已保存";
         } catch (e) { sMsg.textContent = "保存失败：" + e.message; }
     });
 
     // 数据库维护：状态 + 备份 + 恢复 + VACUUM
-    const dbCard = card("🗄️ 数据库维护",
+    const dbCard = card("数据库维护",
         "备份 = 在线一致性快照；恢复会覆盖当前库（恢复前自动先备份一份）；VACUUM 压缩碎片");
     const dbInfo = document.createElement("div");
     dbInfo.className = "msg";
@@ -428,7 +428,7 @@ async function renderSettings(s) {
                         });
                         const data = await resp.json();
                         if (!resp.ok) throw new Error(data.detail || "HTTP " + resp.status);
-                        dbMsg.textContent = "✅ 已恢复：" + b.name;
+                        dbMsg.textContent = "已恢复：" + b.name;
                         loadDbStatus();
                         loadDbBackups();
                     } catch (e) { dbMsg.textContent = "恢复失败：" + e.message; }
@@ -450,7 +450,7 @@ async function renderSettings(s) {
             const resp = await fetch(API + "/db/backup", { method: "POST" });
             const data = await resp.json();
             if (!resp.ok) throw new Error(data.detail || "HTTP " + resp.status);
-            dbMsg.textContent = "✅ 已备份：" + (data.name || "");
+            dbMsg.textContent = "已备份：" + (data.name || "");
             loadDbStatus();
             loadDbBackups();
         } catch (e) { dbMsg.textContent = "备份失败：" + e.message; }
@@ -461,7 +461,7 @@ async function renderSettings(s) {
             const resp = await fetch(API + "/db/vacuum", { method: "POST" });
             const data = await resp.json();
             if (!resp.ok) throw new Error(data.detail || "HTTP " + resp.status);
-            dbMsg.textContent = "✅ 压缩完成：" +
+            dbMsg.textContent = "压缩完成：" +
                 (data.before / 1024 / 1024).toFixed(2) + " MB → " +
                 (data.after / 1024 / 1024).toFixed(2) + " MB";
             loadDbStatus();
@@ -518,7 +518,7 @@ async function renderSettings(s) {
                 body: JSON.stringify({ mainline: ta.value }),
             });
             if (!resp.ok) throw new Error("HTTP " + resp.status);
-            mMsg.textContent = "✅ 已保存主线";
+            mMsg.textContent = "已保存主线";
         } catch (e) {
             mMsg.textContent = "保存失败：" + e.message;
         }
@@ -556,7 +556,7 @@ async function renderSettings(s) {
             });
             const data = await resp.json();
             if (!resp.ok) throw new Error(data.detail || "HTTP " + resp.status);
-            pMsg.textContent = "✅ 密码已改";
+            pMsg.textContent = "密码已改";
             oldP.value = "";
             newP.value = "";
         } catch (e) { pMsg.textContent = "改密码失败：" + e.message; }

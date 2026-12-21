@@ -135,9 +135,9 @@ function renderCard(doc) {
         meta.appendChild(chip);
     });
 
-    const statusLabel = { active: "", pending: "⏳ 待分类", skipped: "🚫 已跳过" }[doc.status] || "";
-    const enrichLabel = { pending: "🔄 分析中…", running: "🔄 分析中…",
-                          error: "⚠️ 分析失败" }[doc.enrich] || "";
+    const statusLabel = { active: "", pending: "待分类", skipped: "已跳过" }[doc.status] || "";
+    const enrichLabel = { pending: "分析中…", running: "分析中…",
+                          error: "分析失败" }[doc.enrich] || "";
     [
         enrichLabel,
         statusLabel,
@@ -162,7 +162,7 @@ function renderCard(doc) {
         const bar = document.createElement("div");
         bar.className = "feedback-bar";
         const accept = document.createElement("button");
-        accept.textContent = "✅ 收录";
+        accept.textContent = "收录";
         accept.addEventListener("click", async function (e) {
             e.stopPropagation();
             await fetch(API + "/documents/" + doc.id + "/status", {
@@ -173,7 +173,7 @@ function renderCard(doc) {
             load();
         });
         const skip = document.createElement("button");
-        skip.textContent = "🗑 跳过";
+        skip.textContent = "跳过";
         skip.addEventListener("click", async function (e) {
             e.stopPropagation();
             await fetch(API + "/documents/" + doc.id + "/status", {
@@ -240,7 +240,7 @@ function renderNote(container, data) {
 
         const addBtn = document.createElement("button");
         addBtn.className = "note-edit-btn";
-        addBtn.textContent = "✏️ 添加笔记";
+        addBtn.textContent = "添加笔记";
         addBtn.addEventListener("click", function () { showNoteEditor(container, data); });
         container.appendChild(addBtn);
         return;
@@ -285,7 +285,7 @@ function renderNote(container, data) {
 
     const editBtn = document.createElement("button");
     editBtn.className = "note-edit-btn";
-    editBtn.textContent = "✏️ 编辑笔记";
+    editBtn.textContent = "编辑笔记";
     editBtn.addEventListener("click", function () { showNoteEditor(container, data); });
     container.appendChild(editBtn);
 }
@@ -361,7 +361,7 @@ function showNoteEditor(container, data) {
             data.has_note = true;
             data.tldr = res.note && res.note.tldr;
             data.tags = (res.note && res.note.tags) || [];
-            msg.textContent = "✅ 已保存";
+            msg.textContent = "已保存";
             msg.style.color = "#15803d";
             container.innerHTML = "";
             renderNote(container, data);
@@ -498,9 +498,9 @@ async function uploadFile(file) {
         if (!response.ok) throw new Error(data.detail || "HTTP " + response.status);
 
         if (data.duplicate) {
-            actionMsg.textContent = "♻️ 重复内容，已跳过（" + (data.title || "") + "）";
+            actionMsg.textContent = "重复内容，已跳过（" + (data.title || "") + "）";
         } else if (data.skipped) {
-            actionMsg.textContent = "🚫 " + data.message;
+            actionMsg.textContent = data.message;
         } else {
             // 笔记 + 主线判定在后台生成 → 轮询直到完成
             actionMsg.textContent =
@@ -537,8 +537,8 @@ async function pollEnrich(documentId, label) {
                 doc = (list.documents || []).find(d => d.id === documentId) || null;
             } catch (e) {}
             if (doc) {
-                const verdictLabel = doc.status === "active" ? "✅ 匹配主线"
-                    : (doc.status === "skipped" ? "🚫 已跳过" : "⏳ 待分类");
+                const verdictLabel = doc.status === "active" ? "匹配主线"
+                    : (doc.status === "skipped" ? "已跳过" : "待分类");
                 actionMsg.textContent = "已上传：" + (label || doc.title) +
                     " → " + doc.chunk_count + " 个片段 · " + verdictLabel;
                 if (doc.recommend) actionMsg.textContent += " · " + doc.recommend;

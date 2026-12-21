@@ -80,7 +80,7 @@ function addFeedback(messageDiv, question, answer) {
     // 已经点过的 → 直接显示结果，不再给两个按钮
     const done = FEEDBACK_MAP.get(question);
     if (done === 1 || done === -1) {
-        bar.textContent = done === 1 ? "👍 已反馈" : "👎 已反馈";
+        bar.textContent = done === 1 ? "已反馈：有帮助" : "已反馈：没帮助";
         messageDiv.appendChild(bar);
         return;
     }
@@ -88,6 +88,7 @@ function addFeedback(messageDiv, question, answer) {
     function makeBtn(label, rating) {
         const b = document.createElement("button");
         b.textContent = label;
+        b.setAttribute("aria-label", rating === 1 ? "有帮助" : "没帮助");
         b.addEventListener("click", async function () {
             bar.querySelectorAll("button").forEach(function (x) { x.disabled = true; });
             try {
@@ -98,7 +99,7 @@ function addFeedback(messageDiv, question, answer) {
                 });
                 if (!resp.ok) throw new Error("HTTP " + resp.status);
                 FEEDBACK_MAP.set(question, rating);
-                bar.textContent = rating === 1 ? "👍 已反馈" : "👎 已反馈";
+                bar.textContent = rating === 1 ? "已反馈：有帮助" : "已反馈：没帮助";
             } catch (e) {
                 bar.textContent = "反馈失败：" + e.message;
             }
@@ -106,8 +107,8 @@ function addFeedback(messageDiv, question, answer) {
         return b;
     }
 
-    bar.appendChild(makeBtn("👍", 1));
-    bar.appendChild(makeBtn("👎", -1));
+    bar.appendChild(makeBtn("有帮助", 1));
+    bar.appendChild(makeBtn("没帮助", -1));
     messageDiv.appendChild(bar);
 }
 
@@ -119,7 +120,7 @@ function renderSources(container, sources) {
     const sourcesDiv = document.createElement("div");
     sourcesDiv.className = "sources";
     const sourceTitle = document.createElement("strong");
-    sourceTitle.textContent = "📚 参考知识片段";
+    sourceTitle.textContent = "参考知识片段";
     sourcesDiv.appendChild(sourceTitle);
 
     const MAX_PREVIEW = 160;   // 每条片段最多显示的字数
@@ -462,7 +463,7 @@ async function loadNotifications() {
     try {
         const data = await (await fetch(API_BASE + "/notifications")).json();
         if (!data.unread) return;
-        bar.textContent = "🔔 有 " + data.unread + " 条新通知（定时研究结果）· 点击标为已读";
+        bar.textContent = "有 " + data.unread + " 条新通知（定时研究结果）· 点击标为已读";
         bar.style.display = "";
         bar.addEventListener("click", async function () {
             try {

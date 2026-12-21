@@ -1,4 +1,4 @@
-﻿// 用户管理页（管理员）：GET /auth/users + PATCH /auth/users/{id} + DELETE
+// 用户管理页（管理员）：GET /auth/users + PATCH /auth/users/{id} + DELETE
 const API = window.MKAI_API_BASE || "http://127.0.0.1:8000";
 
 const msg = document.getElementById("admin-msg");
@@ -72,7 +72,7 @@ function buildCreateForm() {
 
     const btn = document.createElement("button");
     btn.className = "btn";
-    btn.textContent = "＋ 新建用户";
+    btn.textContent = "新建用户";
     btn.addEventListener("click", async function () {
         const username = u.value.trim();
         const password = p.value;
@@ -174,7 +174,7 @@ async function loadFeedbackStats() {
     if (!el) return;
     try {
         const s = await api("/feedback/stats");
-        el.textContent = "👍 " + (s.likes || 0) + "   👎 " + (s.dislikes || 0) +
+        el.textContent = "有帮助 " + (s.likes || 0) + " · 没帮助 " + (s.dislikes || 0) +
             "   （共 " + (s.total || 0) + " 条）";
     } catch (e) { el.textContent = "反馈统计不可用：" + e.message; }
 }

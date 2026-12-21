@@ -1,4 +1,4 @@
-﻿// 抓取设置页：增删改采集源（启用 / 权重 / 关键词 / 后端地址）
+// 抓取设置页：增删改采集源（启用 / 权重 / 关键词 / 后端地址）
 const API = window.MKAI_API_BASE || "http://127.0.0.1:8000";
 
 const listEl = document.getElementById("list");
@@ -380,7 +380,7 @@ async function loadScheduler() {
 
         if (state.running) parts.push("正在抓取…");
         if (state.last_error) parts.push("上次错误：" + state.last_error);
-        if (state.loop_active === false) parts.push("⚠ 调度循环未运行");
+        if (state.loop_active === false) parts.push("调度循环未运行");
 
         schedInfo.textContent = parts.join(" · ");
     } catch (error) {

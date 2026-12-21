@@ -73,16 +73,42 @@
     }
 
     // 菜单定义：id 判当前页用；file 是 "current" 判断依据
+    // Lucide 风格线性图标路径（统一 24 网格、currentColor、装饰性）
+    const ICONS = {
+        chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/>',
+        library: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
+        hotspots: '<path d="M12 22a7 7 0 0 0 7-7c0-4-2.5-7-5-9 0 3-1.5 5-3.5 6.5C9.5 9.5 9 6 7 4 6.5 8 5 10 5 15a7 7 0 0 0 7 7z"/><path d="M12 18c1.7 0 3-1.3 3-3 0-1.2-.6-2.2-1.5-3-.3 1.3-1 2-2 2.7-.9.6-1.5 1.4-1.5 2.3 0 1 .7 1 2 1z"/>',
+        sources: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+        agent: '<rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 8V4M8 4h8M9 13h.01M15 13h.01M9 17h6"/>',
+        automations: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+        settings: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
+        admin: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+        plus: '<path d="M12 5v14M5 12h14"/>',
+        user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+    };
+
     const PAGES = [
-        { file: "index.html", href: "index.html", icon: "💬", label: "AI 知识问答" },
-        { file: "library.html", href: "library.html", icon: "📚", label: "我的知识库" },
-        { file: "hotspots.html", href: "hotspots.html", icon: "🔥", label: "AI 热点" },
-        { file: "sources.html", href: "sources.html", icon: "🔧", label: "抓取设置" },
-        { file: "agent.html", href: "agent.html", icon: "🤖", label: "ReAct Agent" },
-        { file: "automations.html", href: "automations.html", icon: "⏰", label: "定时研究" },
-        { file: "settings.html", href: "settings.html", icon: "⚙️", label: "设置" },
-        { file: "admin.html", href: "admin.html", icon: "👥", label: "用户管理" },
+        { file: "index.html", href: "index.html", icon: "chat", label: "AI 知识问答" },
+        { file: "library.html", href: "library.html", icon: "library", label: "我的知识库" },
+        { file: "hotspots.html", href: "hotspots.html", icon: "hotspots", label: "AI 热点" },
+        { file: "sources.html", href: "sources.html", icon: "sources", label: "抓取设置" },
+        { file: "agent.html", href: "agent.html", icon: "agent", label: "ReAct Agent" },
+        { file: "automations.html", href: "automations.html", icon: "automations", label: "定时研究" },
+        { file: "settings.html", href: "settings.html", icon: "settings", label: "设置" },
+        { file: "admin.html", href: "admin.html", icon: "admin", label: "用户管理" },
     ];
+
+    function icon(name, className) {
+        const span = document.createElement("span");
+        span.className = className || "menu-icon";
+        span.setAttribute("aria-hidden", "true");
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.setAttribute("viewBox", "0 0 24 24");
+        svg.setAttribute("focusable", "false");
+        svg.innerHTML = ICONS[name] || "";
+        span.appendChild(svg);
+        return span;
+    }
 
     function currentFile() {
         const path = window.location.pathname.split("/").pop();
@@ -96,8 +122,22 @@
         // logo
         const logo = document.createElement("div");
         logo.className = "logo";
-        logo.innerHTML =
-            '<h2>MyKnowledgeAI</h2><p>个人 AI 知识中枢</p>';
+        const lockup = document.createElement("div");
+        lockup.className = "brand-lockup";
+        const mark = document.createElement("span");
+        mark.className = "brand-mark";
+        mark.setAttribute("aria-hidden", "true");
+        mark.textContent = "MK";
+        const wordmark = document.createElement("div");
+        const brand = document.createElement("h2");
+        brand.textContent = "MyKnowledgeAI";
+        const tagline = document.createElement("p");
+        tagline.textContent = "个人 AI 知识中枢";
+        wordmark.appendChild(brand);
+        wordmark.appendChild(tagline);
+        lockup.appendChild(mark);
+        lockup.appendChild(wordmark);
+        logo.appendChild(lockup);
         aside.appendChild(logo);
 
         // 只有问答页要「新建对话 + 会话列表」
@@ -106,7 +146,12 @@
             const btn = document.createElement("button");
             btn.className = "new-chat-btn";
             btn.id = "new-chat-btn";
-            btn.textContent = "+ 新建对话";
+            btn.title = "新建对话";
+            btn.appendChild(icon("plus", "button-icon"));
+            const newChatLabel = document.createElement("span");
+            newChatLabel.className = "new-chat-label";
+            newChatLabel.textContent = "新建对话";
+            btn.appendChild(newChatLabel);
             aside.appendChild(btn);
 
             const list = document.createElement("div");
@@ -123,9 +168,14 @@
             const a = document.createElement("a");
             a.className = "menu-item" + (p.file === cf ? " active" : "");
             a.href = p.href;
-            a.style.display = "block";
-            a.style.textDecoration = "none";
-            a.textContent = p.icon + " " + p.label;
+            a.title = p.label;
+            a.setAttribute("aria-label", p.label);
+            if (p.file === cf) a.setAttribute("aria-current", "page");
+            a.appendChild(icon(p.icon));
+            const label = document.createElement("span");
+            label.className = "menu-label";
+            label.textContent = p.label;
+            a.appendChild(label);
             menu.appendChild(a);
         });
         aside.appendChild(menu);
@@ -140,13 +190,16 @@
         const uname = window.MKAI.username();
         if (window.MKAI.getToken() && uname) {
             const box = document.createElement("div");
-            box.style.cssText = "margin-top:8px;font-size:12px;color:#656d76;display:flex;justify-content:space-between;align-items:center;";
+            box.className = "sidebar-account";
             const name = document.createElement("span");
-            name.textContent = "👤 " + uname;
+            name.className = "sidebar-username";
+            name.appendChild(icon("user"));
+            const nameText = document.createElement("span");
+            nameText.textContent = uname;
+            name.appendChild(nameText);
             const out = document.createElement("a");
             out.href = "#";
             out.textContent = "退出";
-            out.style.color = "#1f2328";
             out.addEventListener("click", async function (e) {
                 e.preventDefault();
                 // 先通知后端吊销 token（失败也继续本地退出，不能让用户卡住）
