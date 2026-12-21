@@ -103,6 +103,7 @@ function renderList() {
 function renderCard(doc) {
     const card = document.createElement("div");
     card.className = "card";
+    card.dataset.documentId = String(doc.id);
     if (doc.status === "skipped") card.style.opacity = "0.55";
 
     const title = document.createElement("h2");
@@ -612,9 +613,30 @@ async function semanticSearch() {
         (data.results || []).forEach(function (item, index) {
             const div = document.createElement("div");
             div.className = "search-result-item";
+            const doc = DOCS.find(function (candidate) {
+                return Number(candidate.id) === Number(item.document_id);
+            });
+            const head = document.createElement("div");
+            head.className = "search-result-head";
+            const docTitle = document.createElement("strong");
+            docTitle.textContent = doc ? (doc.title || doc.filename || "（无标题）")
+                : ("文档 #" + (item.document_id || "未知"));
+            head.appendChild(docTitle);
+            if (doc) {
+                const openBtn = document.createElement("button");
+                openBtn.type = "button";
+                openBtn.className = "open-document-btn";
+                openBtn.textContent = "查看文档";
+                openBtn.addEventListener("click", function () {
+                    openDocumentFromSearch(doc.id);
+                });
+                head.appendChild(openBtn);
+            }
+            div.appendChild(head);
+
             const score = document.createElement("div");
             score.className = "score";
-            score.textContent = "片段 " + (index + 1) + " · score " + Number(item.score).toFixed(4);
+            score.textContent = "第 " + (index + 1) + " 条匹配片段";
             div.appendChild(score);
             const text = document.createElement("div");
             text.textContent = item.content;
@@ -627,6 +649,22 @@ async function semanticSearch() {
     } catch (error) {
         box.innerHTML = '<div class="msg">搜索失败：' + error.message + "</div>";
     }
+}
+
+
+function openDocumentFromSearch(documentId) {
+    // 清除本地筛选，避免搜索结果对应的文档卡片被隐藏。
+    qEl.value = "";
+    renderList();
+    const card = Array.from(listEl.querySelectorAll(".card")).find(function (item) {
+        return Number(item.dataset.documentId) === Number(documentId);
+    });
+    if (!card) return;
+    if (!card.querySelector(".detail")) {
+        const doc = DOCS.find(function (item) { return Number(item.id) === Number(documentId); });
+        if (doc) toggleDetail(doc, card);
+    }
+    card.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 

@@ -1,9 +1,13 @@
-﻿# Changelog
+# Changelog
 
 本项目的所有重要变更都记在这里。
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)；版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
 ## [Unreleased]
+
+### Improved
+
+- **知识库语义搜索**：结果显示所属文档标题；「查看文档」会清除列表筛选、定位并展开对应文档；不再展示难解释的原始分数
 
 ### Added
 

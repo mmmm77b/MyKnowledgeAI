@@ -1,11 +1,11 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="zh-CN">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>知识库 - MyKnowledgeAI</title>
-    <link rel="stylesheet" href="css/style.css?v=32">
+    <link rel="stylesheet" href="css/style.css?v=33">
     <style>
         .lib-page {
             max-width: 920px;
@@ -310,6 +310,33 @@
             line-height: 1.7;
         }
 
+        .search-result-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 4px;
+        }
+
+        .search-result-head strong {
+            min-width: 0;
+            color: #1f2328;
+        }
+
+        .open-document-btn {
+            flex: 0 0 auto;
+            padding: 5px 10px;
+            border: 1px solid #d0d7de;
+            border-radius: 7px;
+            background: #fff;
+            color: #1f2328;
+            cursor: pointer;
+        }
+
+        .open-document-btn:hover {
+            background: #f3f4f6;
+        }
+
         .search-result-item .score {
             color: #656d76;
             font-size: 12px;
@@ -383,7 +410,7 @@
     <div class="stats" id="stats"></div>
 
     <div class="toolbar">
-        <input id="q" type="text" placeholder="搜索标题 / 标签 / 摘要">
+        <input id="q" type="text" placeholder="筛选标题 / 标签 / 摘要">
         <button id="reload">刷新</button>
         <a href="hotspots.html">去热点榜 →</a>
     </div>
@@ -402,7 +429,7 @@
     <div class="msg" id="action-msg"></div>
 
     <!-- 语义搜索（hybrid + 重排） -->
-    <div class="search-bar">
+    <div class="search-bar" aria-label="在知识片段中搜索">
         <input id="semantic-q" type="text" placeholder="语义搜索（混合检索 + 重排）…">
         <button id="semantic-btn">语义搜索</button>
     </div>
@@ -415,8 +442,8 @@
   </main>
 </div>
 
-<script src="js/shell.js?v=32"></script>
-<script src="js/library.js?v=32"></script>
+<script src="js/shell.js?v=33"></script>
+<script src="js/library.js?v=33"></script>
 
 </body>
 
