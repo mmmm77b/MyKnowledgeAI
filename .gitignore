@@ -1,4 +1,4 @@
-﻿# Python缓存
+# Python缓存
 __pycache__/
 *.py[cod]
 *.pyc
@@ -42,6 +42,7 @@ data/backups/
 # Electron 桌面端
 desktop/node_modules/
 desktop/dist/
+desktop/dist-ux-preview/
 desktop/backend-dist/
 desktop/build/
 desktop/assets/*.ico.bak
