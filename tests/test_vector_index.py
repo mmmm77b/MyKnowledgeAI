@@ -214,3 +214,25 @@ def test_chunk_service_sets_chunk_vec_user_id(test_db, monkeypatch):
     finally:
         conn.close()
     assert uids and all(u == 7 for u in uids)
+
+
+def test_scan_search_size_guard(test_db, monkeypatch):
+    """全表扫描回退：chunk 数超过 MKAI_SCAN_MAX_CHUNKS 时返回 []（规模保护）。"""
+    import json
+    conn = database.get_connection()
+    try:
+        conn.execute("INSERT INTO documents (id, filename, content) VALUES (1, 'd.txt', 'b')")
+        for i in range(2):
+            conn.execute(
+                "INSERT INTO chunks (document_id, chunk_index, content, embedding) "
+                "VALUES (1, ?, ?, ?)",
+                (i, f"c{i}", json.dumps(_mk_vec(1.0, 0.0, 0.0))),
+            )
+        conn.commit()
+        q = _mk_vec(1.0, 0.0, 0.0)
+        monkeypatch.setenv("MKAI_SCAN_MAX_CHUNKS", "1")   # 2 > 1 → 返回 []
+        assert retryeval._scan_search(conn, q, 3) == []
+        monkeypatch.setenv("MKAI_SCAN_MAX_CHUNKS", "0")   # 0 = 不限制
+        assert len(retryeval._scan_search(conn, q, 3)) == 2
+    finally:
+        conn.close()

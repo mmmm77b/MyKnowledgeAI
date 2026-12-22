@@ -118,12 +118,39 @@ def _build_prompt(question, results, history=None):
     )
 
 
+_SHORT_FOLLOWUP_LIMIT = 12
+_FOLLOWUP_HINTS = ("它", "这个", "那个", "那", "上面", "还有", "呢", "继续", "进一步")
+
+
+def build_search_query(question, history=None):
+    """多轮追问的检索 query 改写（轻量规则，不调模型）。
+
+    有历史 + 当前问题很短/带指代词 → 拼上上一条用户问题一起检索
+    （否则「那第二种呢」这类追问检索不到东西）。
+    只改检索用的 query，拼 prompt 仍用原 question。
+    """
+    q = (question or "").strip()
+    if not history:
+        return q
+    last_user = ""
+    for m in reversed(history):
+        if (m or {}).get("role") == "user":
+            last_user = str(m.get("content") or "").strip()
+            break
+    if not last_user or last_user == q:
+        return q
+    if len(q) <= _SHORT_FOLLOWUP_LIMIT or any(h in q for h in _FOLLOWUP_HINTS):
+        return (last_user[:80] + " " + q)[:200]
+    return q
+
+
 def answer_question(question: str, top_k: int = 3, think: bool = False,
                     history=None, user_id=None, filters=None):
     """RAG 问答（一次性返回）。history 可选，多轮时传最近几轮。
     filters 可选：{"tag","date_from","date_to","source"} 元数据过滤（见 hybrid_search）。
     """
-    results = hybrid_search(query=question, top_k=top_k, use_rerank=_use_rerank(),
+    results = hybrid_search(query=build_search_query(question, history), top_k=top_k,
+                            use_rerank=_use_rerank(),
                             user_id=user_id, filters=filters)
 
     if not results:
@@ -158,7 +185,8 @@ def answer_question_stream(question: str, top_k: int = 3, think: bool = False,
     {"type": "citations", "citations": [...]} 回答里用到 [n] → 对应的来源
     {"type": "done"}                        结束
     """
-    results = hybrid_search(query=question, top_k=top_k, use_rerank=_use_rerank(),
+    results = hybrid_search(query=build_search_query(question, history), top_k=top_k,
+                            use_rerank=_use_rerank(),
                             user_id=user_id, filters=filters)
 
     # 先把来源推给前端，用户能立刻看到"引用了哪几条"；每项带编号 n 方便 [n] 对得上

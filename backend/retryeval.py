@@ -1,5 +1,7 @@
 """向量检索（sqlite-vec 的 vec0 虚表 KNN；没装扩展时回退全表扫描）。"""
 
+import os
+
 from backend.database import get_connection, vec_available
 from backend.embedding import get_embedding
 from backend.similarity import cosine_similarity
@@ -59,8 +61,22 @@ def _knn_search(conn, query_vector, top_k, user_id=None):
 
 
 def _scan_search(conn, query_vector, top_k, user_id=None):
-    """老的全表扫描（sqlite-vec 不可用 / 没有 chunk_vec 时的兜底）。"""
+    """老的全表扫描（sqlite-vec 不可用 / 没有 chunk_vec 时的兜底）。
+
+    规模保护：候选 chunk 超过 MKAI_SCAN_MAX_CHUNKS（默认 5000）时直接返回 []，
+    避免几万 chunk 时把全部 embedding 读进内存算余弦（慢/占内存）。
+    """
     import json
+
+    try:
+        max_chunks = int(os.environ.get("MKAI_SCAN_MAX_CHUNKS", "5000") or "5000")
+    except ValueError:
+        max_chunks = 5000
+    n = conn.execute(
+        "SELECT COUNT(*) FROM chunks WHERE embedding IS NOT NULL AND embedding != ''"
+    ).fetchone()[0]
+    if max_chunks > 0 and n > max_chunks:
+        return []
 
     rows = conn.execute("""
         SELECT id, document_id, chunk_index, content, embedding
