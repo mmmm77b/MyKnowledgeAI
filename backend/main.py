@@ -2538,6 +2538,13 @@ def feedback_list(request: Request):
 
 # ==================== 站内通知 ====================
 
+@app.get("/notifications/unread-count")
+def api_unread_notification_count(request: Request):
+    """当前用户未读通知数（轻量接口，供侧边栏徽标轮询）。"""
+    from backend import notifications
+    return {"unread": notifications.unread_count(user_id=_uid(request))}
+
+
 @app.get("/notifications")
 def api_list_notifications(request: Request, unread_only: bool = False):
     """当前用户的通知列表（最多 100 条）；unread_only=true 只看未读。"""

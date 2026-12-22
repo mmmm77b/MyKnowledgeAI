@@ -117,6 +117,31 @@
         return path || "index.html";
     }
 
+    let notificationLink = null;
+
+    async function refreshNotificationBadge() {
+        if (!notificationLink) return;
+        try {
+            const response = await window.fetch(
+                window.MKAI_API_BASE + "/notifications/unread-count");
+            if (!response.ok) return;
+            const data = await response.json();
+            const count = Number(data.unread || 0);
+            const badge = notificationLink.querySelector(".menu-badge");
+            if (!badge) return;
+            if (count > 0) {
+                badge.textContent = count > 99 ? "99+" : String(count);
+                badge.style.display = "inline-block";
+                notificationLink.setAttribute("aria-label", "通知中心（" + count + " 条未读）");
+            } else {
+                badge.textContent = "";
+                badge.style.display = "none";
+                notificationLink.setAttribute("aria-label", "通知中心");
+            }
+        } catch (error) { /* 未读徽标失败不影响页面 */ }
+    }
+    window.MKAI.refreshNotificationBadge = refreshNotificationBadge;
+
     function buildSidebar() {
         const aside = document.createElement("aside");
         aside.className = "sidebar";
@@ -178,6 +203,16 @@
             label.className = "menu-label";
             label.textContent = p.label;
             a.appendChild(label);
+            if (p.file === "notifications.html") {
+                notificationLink = a;
+                const badge = document.createElement("span");
+                badge.className = "menu-badge";
+                badge.setAttribute("aria-label", "未读通知");
+                badge.style.cssText = "display:none;margin-left:auto;min-width:18px;"
+                    + "padding:1px 5px;border-radius:999px;background:#2563eb;color:#fff;"
+                    + "font-size:11px;line-height:16px;text-align:center;";
+                a.appendChild(badge);
+            }
             menu.appendChild(a);
         });
         aside.appendChild(menu);
@@ -229,6 +264,10 @@
         const slot = document.getElementById("app-sidebar");
         if (slot) {
             slot.replaceWith(buildSidebar());
+            refreshNotificationBadge();
+            window.addEventListener("focus", refreshNotificationBadge);
+            window.addEventListener("mkai-notifications-changed", refreshNotificationBadge);
+            setInterval(refreshNotificationBadge, 60000);
         }
     }
 

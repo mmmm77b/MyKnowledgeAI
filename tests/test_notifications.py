@@ -43,6 +43,17 @@ def test_api_flow(client):
     assert client.get("/notifications").json()["unread"] == 0
 
 
+def test_unread_count_endpoint(client):
+    assert client.get("/notifications/unread-count").json() == {"unread": 0}
+    a = notifications.add(0, "未读一")
+    notifications.add(0, "未读二")
+    other = notifications.add(5, "他人未读")
+    notifications.mark_read(other, user_id=5)
+    assert client.get("/notifications/unread-count").json() == {"unread": 2}
+    notifications.mark_read(a, user_id=0)
+    assert client.get("/notifications/unread-count").json() == {"unread": 1}
+
+
 def test_api_unread_only_filter_and_delete(client):
     n1 = notifications.add(0, "未读一")
     n2 = notifications.add(0, "已读二")

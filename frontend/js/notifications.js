@@ -6,6 +6,10 @@ const notifUnreadOnly = document.getElementById("notif-unread-only");
 const notifReadAll = document.getElementById("notif-read-all");
 const notifClearRead = document.getElementById("notif-clear-read");
 
+function notifyUnreadChanged() {
+    window.dispatchEvent(new CustomEvent("mkai-notifications-changed"));
+}
+
 function setNotifMsg(text, kind) {
     if (!notifMsg) return;
     notifMsg.textContent = text || "";
@@ -95,6 +99,7 @@ async function markOneRead(nid) {
         await apiPost("/notifications/" + nid + "/read", {});
         setNotifMsg("已标为已读");
         await loadNotifications();
+        notifyUnreadChanged();
     } catch (error) {
         setNotifMsg("标记已读失败：" + error.message, "err");
     }
@@ -105,6 +110,7 @@ async function deleteOne(nid) {
         await apiDelete("/notifications/" + nid);
         setNotifMsg("已删除通知");
         await loadNotifications();
+        notifyUnreadChanged();
     } catch (error) {
         setNotifMsg("删除通知失败：" + error.message, "err");
     }
@@ -115,6 +121,7 @@ async function markAllRead() {
         await apiPost("/notifications/read-all", {});
         setNotifMsg("已全部标为已读");
         await loadNotifications();
+        notifyUnreadChanged();
     } catch (error) {
         setNotifMsg("全部标为已读失败：" + error.message, "err");
     }
@@ -125,6 +132,7 @@ async function clearRead() {
         const data = await apiDelete("/notifications/read");
         setNotifMsg("已清空 " + (data.deleted || 0) + " 条已读通知");
         await loadNotifications();
+        notifyUnreadChanged();
     } catch (error) {
         setNotifMsg("清空已读失败：" + error.message, "err");
     }

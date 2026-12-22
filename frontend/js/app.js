@@ -491,20 +491,18 @@ questionInput.addEventListener("keydown", function (event) {
     }
 });
 
-// 加载未读通知：有 → 顶部通知条，点击标为全部已读
+// 加载未读通知：有 → 顶部通知条，点击跳转通知中心
 async function loadNotifications() {
     const bar = document.getElementById("notification-bar");
     if (!bar) return;
     try {
         const data = await (await fetch(API_BASE + "/notifications")).json();
         if (!data.unread) return;
-        bar.textContent = "有 " + data.unread + " 条新通知（定时研究结果）· 点击标为已读";
+        bar.textContent = "有 " + data.unread + " 条新通知（定时研究 / 行业简报 / Agent 写操作）· 点击查看通知中心 →";
         bar.style.display = "";
-        bar.addEventListener("click", async function () {
-            try {
-                await fetch(API_BASE + "/notifications/read-all", { method: "POST" });
-            } catch (e) {}
-            bar.style.display = "none";
+        bar.style.cursor = "pointer";
+        bar.addEventListener("click", function () {
+            window.location.href = "notifications.html";
         });
     } catch (e) { /* 通知失败不影响主流程 */ }
 }
