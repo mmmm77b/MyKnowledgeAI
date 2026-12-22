@@ -727,6 +727,90 @@ async def upload_document(request: Request, file: UploadFile = File(...)):
         "enrich": "pending",
     }
 
+class UrlIngestRequest(BaseModel):
+    url: str
+    title: str = ""
+    text: str = ""   # 手动粘贴正文（自动抓取失败时兜底）
+
+
+def _guess_url_title(url, text):
+    """从正文首行或 URL 末段猜一个可读标题。"""
+    from urllib.parse import urlparse
+
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if 4 <= len(line) <= 80:
+            return line
+    parsed = urlparse(url)
+    seg = parsed.path.rstrip("/").rsplit("/", 1)[-1]
+    return (seg or parsed.netloc or url)[:80]
+
+
+@app.post("/documents/from-url")
+def ingest_from_url(payload: UrlIngestRequest, request: Request):
+    """网页一键收录：抓正文 → 去重 → 切片向量 → 后台生成笔记。"""
+    import hashlib
+
+    from backend import extract as extract_mod
+
+    url = (payload.url or "").strip()
+    if not url:
+        raise HTTPException(status_code=400, detail="URL 不能为空")
+
+    manual = (payload.text or "").strip()
+    if manual:
+        ok, reason = extract_mod.validate_url(url)
+        if not ok:
+            raise HTTPException(status_code=400, detail=reason)
+        text, backend = manual, "manual"
+    else:
+        try:
+            text, backend = extract_mod.extract_article(url)
+        except extract_mod.ExtractFailed as exc:
+            raise HTTPException(status_code=400, detail=f"正文抓取失败：{exc.reason}")
+
+    text = (text or "").strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="没有抓到正文内容")
+
+    md5 = hashlib.md5(text.encode("utf-8")).hexdigest()
+    uid = _uid(request)
+    with get_connection() as conn:
+        dup = conn.execute(
+            "SELECT id, title FROM documents WHERE user_id = ? AND (md5 = ? OR source_url = ?)",
+            (uid, md5, url),
+        ).fetchone()
+    if dup:
+        return {"message": "重复内容，已跳过", "duplicate": True,
+                "document_id": dup["id"], "title": dup["title"]}
+
+    title = (payload.title or "").strip() or _guess_url_title(url, text)
+    with get_connection() as conn:
+        cursor = conn.execute(
+            """
+            INSERT INTO documents (filename, content, source_url, user_id, title, status, md5, enrich)
+            VALUES (?, ?, ?, ?, ?, 'pending', ?, 'pending')
+            """,
+            (title[:100], text, url, uid, title, md5),
+        )
+        document_id = cursor.lastrowid
+
+    total_chunks = save_document_chunks(document_id, text)
+
+    from backend import ingest_pipeline
+    ingest_pipeline.start_analyze(document_id, title, text, uid)
+
+    return {
+        "message": "网页已收录，切片完成（笔记与主线判定在后台生成）",
+        "document_id": document_id,
+        "title": title,
+        "source_url": url,
+        "extract_backend": backend,
+        "total_chunks": total_chunks,
+        "enrich": "pending",
+    }
+
+
 def _parse_note(summary):
     """documents.summary 存的是笔记 JSON 字符串，这里转成 dict。"""
     if not summary:

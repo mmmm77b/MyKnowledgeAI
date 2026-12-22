@@ -564,6 +564,47 @@ document.getElementById("upload-file").addEventListener("change", function (even
 });
 
 
+async function addWebPage() {
+    const input = document.getElementById("page-url");
+    const url = input.value.trim();
+    if (!url) { alert("请输入网页 URL"); return; }
+
+    const btn = document.getElementById("page-btn");
+    btn.disabled = true;
+    actionMsg.textContent = "抓取网页正文中（可能需要几秒）…";
+    actionMsg.className = "msg";
+
+    try {
+        const response = await fetch(API + "/documents/from-url", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ url: url })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "HTTP " + response.status);
+
+        if (data.duplicate) {
+            actionMsg.textContent = "重复内容，已跳过（" + (data.title || "") + "）";
+            load();
+            loadStats();
+            return;
+        }
+        actionMsg.textContent = "已收录网页：" + data.title + "（" + data.total_chunks + " 个片段）· 分析中…";
+        input.value = "";
+        load();
+        loadStats();
+        pollEnrich(data.document_id, data.title);
+    } catch (error) {
+        actionMsg.textContent = "收录失败：" + error.message;
+    } finally {
+        btn.disabled = false;
+    }
+}
+
+
+document.getElementById("page-btn").addEventListener("click", addWebPage);
+
+
 async function addVideo() {
     const input = document.getElementById("video-url");
     const url = input.value.trim();

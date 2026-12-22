@@ -7,6 +7,7 @@
 
 ### Improved
 
+- **网页一键收录**：新增 `POST /documents/from-url`（自动抽取正文 local→jina，支持 `title` 覆盖与 `text` 手动粘贴兜底；按当前用户 md5 / source_url 去重；切片向量后走异步笔记管线）；知识库页新增网页 URL 输入框与“＋ 收录网页”按钮（library.js v43）
 - **Agent 继续执行**：新增 `POST /agent/runs/{run_id}/continue`，把上一条运行的任务、计划、工具步骤（输入/观察截断）与结论整理为上下文（`agent.build_resume_history`）继续执行，并记录为新的运行（返回 `resumed_from`）；默认追问“请基于以上进展继续完成原任务，并给出最终答案。”，可传自定义 `question` / `max_steps` / `with_plan`；Agent 页历史列表新增“继续执行”按钮（agent.js v39）
 - **Agent 规划评估**：`data/agent_eval_set.json` 升到 v2，新增规划题 `plan_rag_vs_finetune`（`with_plan: true`、`min_plan_steps: 2`）；`scripts/eval_agent.py` 按题透传 `with_plan`，评分新增 `plan_hit` / `plan_steps`（要求计划步数达标且写入 steps 轨迹）；真实 Ollama 评测 7/7（100%）、平均 2.29 步、平均 24.6 秒，规划题生成 3 步计划、共 4 步完成
 - **Agent 多轮会话记忆**：`POST /agent` 带 `session_id` 时把用户问题与成功回答写入会话（复用 `sessions/messages`，与问答页共享同一套会话）；下一轮自动携带最近历史，首轮后台生成会话标题；`status != ok` 的兜底答案不写回；不带 `session_id` 保持无状态。Agent 页新增“多轮对话（记住上下文）”复选框、“新对话”按钮与会话提示（agent.js v38）
