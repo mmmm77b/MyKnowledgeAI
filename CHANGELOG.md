@@ -7,6 +7,7 @@
 
 ### Improved
 
+- **多轮追问检索 query 改写 + 全表扫描回退规模保护（round 63）**：`rag_sevice.build_search_query(question, history)`（轻量规则）：有历史且当前问题 ≤12 字或带指代词（它/这个/那/呢…）→ 拼上上一条用户问题一起检索（answer_question / answer_question_stream 都生效；拼 prompt 仍用原 question）；`retryeval._scan_search` 加 `MKAI_SCAN_MAX_CHUNKS`（默认 5000）规模保护——候选 chunk 超限直接返回 []（0=不限制）；新增 5 项测试
 - **enrich 分析线程池化 + 启动恢复（round 62）**：`backend/ingest_pipeline.py` 用 `ThreadPoolExecutor(max_workers=ENRICH_MAX_WORKERS=2)` 替代每篇一个裸线程（批量导入不再同时打爆 Ollama）；新增 `recover_enrich_tasks()`——启动时把 `enrich IN ('running','pending')` 的文档重置 pending 并重新提交（进程重启后不再永久卡 running）；`main.startup` 调用它；新增 `tests/test_enrich_recovery.py` 3 项
 - **健壮性小修（round 61）**：`doc_parse._extract_txt` utf-8 失败后再试 gb18030（中文 txt 常见编码）；`_client_ip` 限流 client 只在「本机回环或 `MKAI_TRUSTED_PROXIES` 白名单（docker compose 设 `*`）」时才采信 `X-Forwarded-For`（防伪造 XFF 绕过限流）；rerank 缓存键加 `_RERANK_PROMPT_HASH`（改提示词后旧缓存自然失效）；新增 3 项测试
 - **Agent 评估集 v8（round 60）**：`data/agent_eval_set.json` 升 v8（18 → 23 题）——新增 `space_filter_ungrouped`（`space_id: 0` 透传）、`sqlite_fts5`、`sqlite_vec_virtual_table`、`rrf_fusion` 4 道 knowledge/space 题与 1 道负例 `negative_guitar`；`scripts/eval_agent.py` 的 `evaluate` 支持 `item.space_id` 透传给 runner / collab_runner；新增 `test_evaluate_forwards_space_id` 与 space_id 类型校验。**v8 尚未用真实 Ollama 完整回归**（v7 的 18 题基线 18/18 保持）
