@@ -1439,6 +1439,38 @@ def ingest_hotspot_status(item_id: int):
     return hotspot.ingest_status(item_id)
 
 
+@app.get("/briefing/daily")
+def daily_briefing(hours: int = 24, limit: int = 15, use_llm: bool = True):
+    """生成 AI 行业资讯简报：聚合近期热点 + 可选 LLM 摘要 + Markdown。"""
+    from backend import briefing
+    if hours < 1 or hours > 720:
+        raise HTTPException(status_code=400, detail="hours 必须在 1 到 720 之间")
+    if limit < 1 or limit > 50:
+        raise HTTPException(status_code=400, detail="limit 必须在 1 到 50 之间")
+    return briefing.generate_briefing(hours=hours, limit=limit, use_llm=use_llm)
+
+
+class BriefingSaveIn(BaseModel):
+    hours: int = 24
+    limit: int = 15
+    use_llm: bool = True
+
+
+@app.post("/briefing/save")
+def save_daily_briefing(request: Request, payload: BriefingSaveIn = None):
+    """生成并保存简报为知识库文档（同用户同名/同内容去重）。"""
+    from backend import briefing
+    payload = payload or BriefingSaveIn()
+    if payload.hours < 1 or payload.hours > 720:
+        raise HTTPException(status_code=400, detail="hours 必须在 1 到 720 之间")
+    if payload.limit < 1 or payload.limit > 50:
+        raise HTTPException(status_code=400, detail="limit 必须在 1 到 50 之间")
+    return briefing.save_briefing(
+        user_id=_uid(request), hours=payload.hours,
+        limit=payload.limit, use_llm=payload.use_llm,
+    )
+
+
 # ==================== 采集源配置（前端可改"抓什么"） ====================
 
 @app.get("/sources/config")

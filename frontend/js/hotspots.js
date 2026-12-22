@@ -233,6 +233,110 @@ async function refreshCoverage() {
 }
 
 
+// ---------------------------------------------------------------- 今日简报
+const briefingBtn = document.getElementById("briefing-btn");
+const briefingBox = document.getElementById("briefing-box");
+
+
+function renderBriefing(data) {
+    briefingBox.innerHTML = "";
+    briefingBox.style.display = "";
+
+    const box = document.createElement("div");
+    box.className = "briefing";
+
+    const title = document.createElement("h2");
+    title.textContent = data.headline || "AI 行业简报";
+    box.appendChild(title);
+
+    const meta = document.createElement("div");
+    meta.className = "brief-meta";
+    meta.textContent = data.date + " · 过去 " + data.hours + " 小时 · 资讯 " +
+        data.item_count + " 条 · 热点 " + data.cluster_count + " 个" +
+        (data.llm ? " · LLM 摘要" : " · 规则摘要");
+    box.appendChild(meta);
+
+    if (data.overview) {
+        const overview = document.createElement("p");
+        overview.textContent = data.overview;
+        box.appendChild(overview);
+    }
+    if ((data.key_points || []).length) {
+        const ul = document.createElement("ul");
+        data.key_points.forEach(function (point) {
+            const li = document.createElement("li");
+            li.textContent = point;
+            ul.appendChild(li);
+        });
+        box.appendChild(ul);
+    }
+
+    const actions = document.createElement("div");
+    actions.className = "brief-actions";
+    const saveBtn = document.createElement("button");
+    saveBtn.type = "button";
+    saveBtn.className = "primary";
+    saveBtn.textContent = "保存到知识库";
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.textContent = "收起";
+    const msg = document.createElement("span");
+    msg.className = "status";
+    actions.appendChild(saveBtn);
+    actions.appendChild(closeBtn);
+    actions.appendChild(msg);
+    box.appendChild(actions);
+    briefingBox.appendChild(box);
+
+    closeBtn.addEventListener("click", function () {
+        briefingBox.style.display = "none";
+    });
+    saveBtn.addEventListener("click", async function () {
+        saveBtn.disabled = true;
+        msg.textContent = "保存中（会重新生成并切片向量）…";
+        try {
+            const resp = await fetch(API + "/briefing/save", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ hours: data.hours || 24, limit: 15, use_llm: true }),
+            });
+            const res = await resp.json();
+            if (!resp.ok) throw new Error(res.detail || ("HTTP " + resp.status));
+            msg.textContent = res.duplicate
+                ? "知识库已有同名简报，已跳过"
+                : "已保存到知识库（" + res.total_chunks + " 个片段）";
+        } catch (error) {
+            msg.textContent = "保存失败：" + error.message;
+        }
+        saveBtn.disabled = false;
+    });
+}
+
+
+async function generateBriefing() {
+    briefingBtn.disabled = true;
+    briefingBtn.textContent = "生成中…";
+    statusEl.textContent = "正在聚合热点并生成简报…";
+    try {
+        const resp = await fetch(API + "/briefing/daily?hours=" + windowEl.value + "&limit=15");
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.detail || ("HTTP " + resp.status));
+        renderBriefing(data);
+        statusEl.textContent = "简报已生成";
+    } catch (error) {
+        statusEl.textContent = "生成简报失败：" + error.message;
+    }
+    briefingBtn.disabled = false;
+    briefingBtn.textContent = "生成今日简报";
+}
+
+
+briefingBtn.addEventListener("click", generateBriefing);
+windowEl.addEventListener("change", function () {
+    briefingBox.style.display = "none";
+});
+
+
 async function load() {
     if (!batchRunning) {
         selectedItems.clear();
