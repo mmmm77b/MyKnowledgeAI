@@ -239,7 +239,8 @@ def _parse_rerank_selection(raw, n):
 
 
 # rerank 缓存：LLM listwise 每次 +2~3 秒（风险点），同一 (query, 候选 chunk 序列) 命中就复用
-_RERANK_CACHE = {}     # (query, ids, prompt_hash) -> (expire_at, order_list)
+from collections import OrderedDict as _OrderedDict
+_RERANK_CACHE = _OrderedDict()     # (query, ids, prompt_hash) -> (expire_at, order_list)（LRU）
 _RERANK_CACHE_TTL = 600   # 秒
 _RERANK_CACHE_MAX = 256
 # 缓存键带 prompt 版本哈希：改了提示词后旧缓存自然失效（不会命中旧结果）
@@ -269,6 +270,7 @@ def rerank(results, query):
     cache_key = (query, ids, _RERANK_PROMPT_HASH)
     hit = _RERANK_CACHE.get(cache_key)
     if hit and hit[0] > _time.time():
+        _RERANK_CACHE.move_to_end(cache_key)   # LRU：命中移到最新
         return _apply_rerank_selection(results, list(hit[1]))
 
     n = len(results)
@@ -288,7 +290,7 @@ def rerank(results, query):
         return results
 
     if len(_RERANK_CACHE) >= _RERANK_CACHE_MAX:
-        _RERANK_CACHE.clear()
+        _RERANK_CACHE.popitem(last=False)   # LRU：淘汰最久未用的那条，不再全清
     _RERANK_CACHE[cache_key] = (_time.time() + _RERANK_CACHE_TTL, list(selected))
     return _apply_rerank_selection(results, selected)
 

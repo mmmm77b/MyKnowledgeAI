@@ -215,6 +215,25 @@ def test_rerank_cache_avoids_second_llm_call(monkeypatch):
     hs.reset_rerank_cache()
 
 
+def test_rerank_cache_lru_evicts_oldest_not_all(monkeypatch):
+    from backend import hybrid_search as hs
+
+    hs.reset_rerank_cache()
+    monkeypatch.setattr(hs, "_RERANK_CACHE_MAX", 2)
+    monkeypatch.setattr(hs, "chat_with_llm", lambda prompt, think=None: "1")
+    data = [{"chunk_id": 1, "content": "x"}, {"chunk_id": 2, "content": "y"}]
+    hs.rerank(data, "q1")
+    hs.rerank(data, "q2")
+    assert len(hs._RERANK_CACHE) == 2
+
+    hs.rerank(data, "q1")          # 命中 → q1 移到最新（LRU 顺序变）
+    hs.rerank(data, "q3")          # 满 → 淘汰最久未用的 q2（不是全清）
+    assert len(hs._RERANK_CACHE) == 2
+    queries = [k[0] for k in hs._RERANK_CACHE.keys()]
+    assert "q3" in queries and "q1" in queries and "q2" not in queries
+    hs.reset_rerank_cache()
+
+
 def test_fts5_keyword_search(test_db):
     """FTS5 索引路径：建迁移 → 直插 chunks（触发自愈重建）→ 检索命中。"""
     from backend.database import get_connection
