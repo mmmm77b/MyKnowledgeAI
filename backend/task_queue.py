@@ -15,6 +15,9 @@ import json
 import os
 
 QUEUE_KEY = "mkai:tasks"
+PROCESSING_KEY = "mkai:tasks:processing"   # 已取出、未确认的任务（崩溃可回收）
+DEAD_KEY = "mkai:tasks:dead"               # 重试用尽仍失败的任务
+MAX_ATTEMPTS = 3
 
 
 def redis_url():
@@ -47,6 +50,68 @@ def dequeue(timeout=5):
     return json.loads(item[1])
 
 
+def claim(timeout=5):
+    """BRPOP 取一个任务，同时放进 processing 列表（未确认）→ (job, raw)。
+
+    与 dequeue 的区别：取出不会丢（worker 崩溃后可由 requeue_processing 回收）。
+    超时返回 (None, None)。
+    """
+    client = _client()
+    item = client.brpop(QUEUE_KEY, timeout=timeout)
+    if not item:
+        return None, None
+    raw = item[1]
+    try:
+        client.lpush(PROCESSING_KEY, raw)
+    except Exception:
+        pass
+    try:
+        job = json.loads(raw)
+    except Exception:
+        job = None
+    return job, raw
+
+
+def ack(raw):
+    """任务成功 → 从 processing 移除（确认）。"""
+    try:
+        _client().lrem(PROCESSING_KEY, 1, raw)
+    except Exception:
+        pass
+
+
+def fail(job, raw, error=""):
+    """任务失败 → 重试（最多 MAX_ATTEMPTS）或进死信队列。返回 (attempts, dead)。"""
+    attempts = int((job or {}).get("_attempts") or 0) + 1
+    payload = dict(job or {})
+    payload["_attempts"] = attempts
+    payload["_error"] = str(error)[:300]
+    try:
+        client = _client()
+        try:
+            client.lrem(PROCESSING_KEY, 1, raw)
+        except Exception:
+            pass
+        raw2 = json.dumps(payload, ensure_ascii=False)
+        if attempts < MAX_ATTEMPTS:
+            client.lpush(QUEUE_KEY, raw2)
+        else:
+            client.lpush(DEAD_KEY, raw2)
+    except Exception:
+        pass
+    return attempts, attempts >= MAX_ATTEMPTS
+
+
+def requeue_processing():
+    """启动时把上次崩溃残留的 processing 任务搬回 queue。返回条数。"""
+    client = _client()
+    items = client.lrange(PROCESSING_KEY, 0, -1) or []
+    for raw in items:
+        client.lpush(QUEUE_KEY, raw)
+        client.lrem(PROCESSING_KEY, 1, raw)
+    return len(items)
+
+
 def dispatch(job):
     """执行一个任务（worker 调）。"""
     name = (job or {}).get("task")
@@ -63,22 +128,36 @@ def dispatch(job):
 
 
 def run_worker(poll_timeout=5):
-    """worker 主循环：BRPOP → dispatch。"""
+    """worker 主循环：claim → dispatch → ack（成功）/ fail（重试→死信）。"""
     import time
 
     print(f"[worker] 启动，队列 {QUEUE_KEY} → {redis_url() or '(未配置)'}")
+    try:
+        n = requeue_processing()
+        if n:
+            print(f"[worker] 启动时回收 {n} 个上次未确认的任务")
+    except Exception as exc:
+        print("[worker] 回收 processing 失败:", exc)
     while True:
         try:
-            job = dequeue(timeout=poll_timeout)
+            job, raw = claim(timeout=poll_timeout)
         except Exception as exc:          # Redis 暂时不可用 → 等几秒重试
             print("[worker] dequeue 失败:", exc)
             time.sleep(2)
             continue
-        if job is None:
+        if job is None and raw is None:
+            continue
+        if job is None:                   # 坏 JSON → 进死信，别堵队列
+            fail({}, raw, "bad json")
             continue
         try:
             dispatch(job)
+            ack(raw)
         except Exception as exc:
             import traceback
             print("[worker] 任务失败:", job.get("task"), exc)
             traceback.print_exc()
+            try:
+                fail(job, raw, exc)
+            except Exception:
+                pass

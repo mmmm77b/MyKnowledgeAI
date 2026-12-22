@@ -21,6 +21,24 @@ class FakeRedis:
             return None
         return (key, lst.pop())
 
+    def lrem(self, key, count, value):
+        lst = self.lists.get(key) or []
+        n = 0
+        i = 0
+        while i < len(lst) and n < count:
+            if lst[i] == value:
+                lst.pop(i)
+                n += 1
+            else:
+                i += 1
+        return n
+
+    def lrange(self, key, start, end):
+        lst = self.lists.get(key) or []
+        if end == -1:
+            return list(lst[start:])
+        return list(lst[start:end + 1])
+
 
 def test_enabled_follows_env(monkeypatch):
     monkeypatch.delenv("MKAI_REDIS_URL", raising=False)
@@ -97,3 +115,48 @@ def test_start_ingest_uses_thread_when_disabled(monkeypatch, test_db):
     r = hotspot.start_ingest(998, manual_text="", user_id=0)
     assert r["status"] == "started"
     assert called == []
+
+
+def test_claim_ack_moves_processing(monkeypatch):
+    fake = FakeRedis()
+    monkeypatch.setattr(task_queue, "_client", lambda: fake)
+    task_queue.enqueue("ingest", item_id=1)
+    job, raw = task_queue.claim(timeout=1)
+    assert job["task"] == "ingest"
+    assert len(fake.lists.get(task_queue.PROCESSING_KEY) or []) == 1
+    task_queue.ack(raw)
+    assert (fake.lists.get(task_queue.PROCESSING_KEY) or []) == []
+    assert (fake.lists.get(task_queue.QUEUE_KEY) or []) == []
+
+
+def test_fail_retries_then_dead_letter(monkeypatch):
+    fake = FakeRedis()
+    monkeypatch.setattr(task_queue, "_client", lambda: fake)
+    task_queue.enqueue("ingest", item_id=2)
+    job, raw = task_queue.claim(timeout=1)
+    attempts, dead = task_queue.fail(job, raw, "oops")
+    assert attempts == 1 and dead is False
+
+    job2, raw2 = task_queue.claim(timeout=1)
+    assert job2["_attempts"] == 1
+    attempts2, dead2 = task_queue.fail(job2, raw2, "oops2")
+    assert attempts2 == 2 and dead2 is False
+
+    job3, raw3 = task_queue.claim(timeout=1)
+    attempts3, dead3 = task_queue.fail(job3, raw3, "oops3")
+    assert attempts3 == 3 and dead3 is True
+    assert len(fake.lists.get(task_queue.DEAD_KEY) or []) == 1
+    assert (fake.lists.get(task_queue.QUEUE_KEY) or []) == []
+
+
+def test_requeue_processing(monkeypatch):
+    fake = FakeRedis()
+    monkeypatch.setattr(task_queue, "_client", lambda: fake)
+    task_queue.enqueue("ingest", item_id=3)
+    job, raw = task_queue.claim(timeout=1)
+    assert len(fake.lists.get(task_queue.PROCESSING_KEY) or []) == 1
+    n = task_queue.requeue_processing()
+    assert n == 1
+    assert (fake.lists.get(task_queue.PROCESSING_KEY) or []) == []
+    job2, _ = task_queue.claim(timeout=1)
+    assert job2["item_id"] == 3
