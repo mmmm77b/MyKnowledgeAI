@@ -38,11 +38,20 @@ CREATE TABLE IF NOT EXISTS chunks (
     content TEXT NOT NULL,
     embedding TEXT,
     embedding_vec vector(1024),
+    vector_status TEXT DEFAULT 'ok',
+    vector_error TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE INDEX IF NOT EXISTS idx_chunks_embedding_vec ON chunks
     USING hnsw (embedding_vec vector_cosine_ops);
+
+CREATE TABLE IF NOT EXISTS embedding_meta (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    model TEXT,
+    dim INTEGER,
+    updated_at TEXT
+);
 
 CREATE TABLE IF NOT EXISTS sources (
     id SERIAL PRIMARY KEY,
@@ -284,4 +293,5 @@ PG_MIGRATION_ROWS = [
     (22, "agent_approval_preview: agent_approvals.preview（操作预览）"),
     (23, "agent_approval_session: agent_approvals.session_id（审批关联会话）"),
     (24, "spaces: 知识空间（spaces 表 + documents.space_id）"),
+    (25, "embedding_meta: chunks.vector_status/vector_error + embedding_meta 模型版本"),
 ]

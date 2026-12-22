@@ -588,6 +588,34 @@ def _migration_024_spaces(conn):
     _ensure_column(conn, "documents", "space_id", "INTEGER DEFAULT 0")
 
 
+def _migration_025_embedding_meta(conn):
+    """embedding 模型版本化 + 缺向量状态：
+    chunks.vector_status / vector_error + embedding_meta 单行元数据表。
+    """
+    from backend.embedding import MODEL_NAME
+
+    _ensure_column(conn, "chunks", "vector_status", "TEXT DEFAULT 'ok'")
+    _ensure_column(conn, "chunks", "vector_error", "TEXT")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS embedding_meta (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            model TEXT,
+            dim INTEGER,
+            updated_at TEXT
+        )
+    """)
+    conn.execute(
+        "INSERT OR IGNORE INTO embedding_meta (id, model, dim, updated_at) "
+        "VALUES (1, ?, ?, CURRENT_TIMESTAMP)",
+        (MODEL_NAME, VECTOR_DIMENSION),
+    )
+    # 老数据里 embedding 为空的 chunk 标成 missing（其余默认 ok）
+    conn.execute(
+        "UPDATE chunks SET vector_status = 'missing' "
+        "WHERE embedding IS NULL OR embedding = ''"
+    )
+
+
 MIGRATIONS = [
     (1, "baseline: documents/chunks/sources/items/ingest_tasks/sessions/messages/chunk_vec/crawl_lock",
      _migration_001_baseline),
@@ -616,6 +644,8 @@ MIGRATIONS = [
     (23, "agent_approval_session: agent_approvals.session_id（审批关联会话）",
      _migration_023_agent_approval_session),
     (24, "spaces: 知识空间（spaces 表 + documents.space_id）", _migration_024_spaces),
+    (25, "embedding_meta: chunks.vector_status/vector_error + embedding_meta 模型版本",
+     _migration_025_embedding_meta),
 ]
 
 
@@ -700,6 +730,13 @@ def _pg_init():
             conn.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS space_id INTEGER DEFAULT 0")
         except Exception as exc:
             print(f"[pg_init] spaces 列补齐失败：{exc}")
+            conn.rollback()
+        # v25 embedding 模型版本化列（老库补列）
+        try:
+            conn.execute("ALTER TABLE chunks ADD COLUMN IF NOT EXISTS vector_status TEXT DEFAULT 'ok'")
+            conn.execute("ALTER TABLE chunks ADD COLUMN IF NOT EXISTS vector_error TEXT")
+        except Exception as exc:
+            print(f"[pg_init] embedding_meta 列补齐失败：{exc}")
             conn.rollback()
         for version, name in PG_MIGRATION_ROWS:
             conn.execute(

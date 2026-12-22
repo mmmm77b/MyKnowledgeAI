@@ -72,21 +72,25 @@ def save_document_chunks(document_id: int, text: str):
             batch = chunks[start:start + BATCH_SIZE]
             # 离线降级：embedding 模型（Ollama）不可用 → 只存文本 + FTS 关键词索引，
             # 向量留空。文档仍然能入库、能被关键词检索到，等 Ollama 起来后再补向量。
+            embed_err = None
             try:
                 vectors = get_embeddings(batch)
             except Exception as exc:
                 print(f"[chunk_service] 向量化不可用（离线降级，仅存文本）：{exc}")
                 vectors = [None] * len(batch)
+                embed_err = str(exc)[:300]
 
             for offset, (chunk, vector) in enumerate(zip(batch, vectors)):
                 cursor.execute(
                     """
                     INSERT INTO chunks
-                    (document_id, chunk_index, content, embedding)
-                    VALUES (?, ?, ?, ?)
+                    (document_id, chunk_index, content, embedding, vector_status, vector_error)
+                    VALUES (?, ?, ?, ?, ?, ?)
                     """,
                     (document_id, start + offset, chunk,
-                     json.dumps(vector) if vector is not None else None)
+                     json.dumps(vector) if vector is not None else None,
+                     "ok" if vector is not None else "missing",
+                     None if vector is not None else embed_err)
                 )
                 chunk_id = cursor.lastrowid
                 fts_index.index_chunk(conn, chunk_id, chunk)   # FTS5 索引同步写入
@@ -112,6 +116,79 @@ def save_document_chunks(document_id: int, text: str):
 
     finally:
         conn.close()
+
+
+def reindex_missing_vectors(limit=50):
+    """给缺向量的 chunk 补算向量（vector_status != 'ok'）。
+
+    返回 {"reindexed": 成功条数, "failed": 失败条数, "remaining": 仍缺数}。
+    """
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT id, content FROM chunks "
+            "WHERE COALESCE(vector_status, 'ok') != 'ok' ORDER BY id LIMIT ?",
+            (limit,),
+        ).fetchall()
+        remaining = conn.execute(
+            "SELECT COUNT(*) FROM chunks WHERE COALESCE(vector_status, 'ok') != 'ok'"
+        ).fetchone()[0]
+    finally:
+        conn.close()
+
+    if not rows:
+        return {"reindexed": 0, "failed": 0, "remaining": 0}
+
+    try:
+        vectors = get_embeddings([r["content"] for r in rows])
+    except Exception as exc:
+        # 整批失败 → 标记 failed 并记错误原因
+        conn = get_connection()
+        try:
+            conn.execute(
+                "UPDATE chunks SET vector_status = 'failed', vector_error = ? "
+                "WHERE id IN (%s)" % ",".join("?" for _ in rows),
+                [str(exc)[:300]] + [r["id"] for r in rows],
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        return {"reindexed": 0, "failed": len(rows), "remaining": remaining}
+
+    conn = get_connection()
+    cursor = conn.cursor()
+    use_vec = bool(vec_available())
+    use_pgvec = bool(pgvector_available()) if not use_vec else False
+    reindexed = 0
+    try:
+        for row, vector in zip(rows, vectors):
+            if vector is None:
+                continue
+            cursor.execute(
+                "UPDATE chunks SET embedding = ?, vector_status = 'ok', vector_error = NULL "
+                "WHERE id = ?",
+                (json.dumps(vector), row["id"]),
+            )
+            if use_vec:
+                cursor.execute("DELETE FROM chunk_vec WHERE chunk_id = ?", (row["id"],))
+                cursor.execute(
+                    "INSERT INTO chunk_vec (chunk_id, embedding) VALUES (?, ?)",
+                    (row["id"], _serialize_vector(vector)),
+                )
+            elif use_pgvec:
+                cursor.execute(
+                    "UPDATE chunks SET embedding_vec = ?::vector WHERE id = ?",
+                    ("[" + ",".join(str(float(x)) for x in vector) + "]", row["id"]),
+                )
+            reindexed += 1
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+    return {"reindexed": reindexed, "failed": len(rows) - reindexed,
+            "remaining": max(0, remaining - reindexed)}
 
 
 if __name__ == "__main__":

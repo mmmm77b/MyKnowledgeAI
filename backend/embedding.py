@@ -14,6 +14,12 @@ import requests
 _OLLAMA_HOST = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
 OLLAMA_URL = _OLLAMA_HOST + "/api/embed"
 MODEL_NAME = "bge-m3"
+EMBED_DIM = 1024
+
+
+def model_name():
+    """当前 embedding 模型名：env MKAI_EMBED_MODEL 可覆盖（换模型需重建向量）。"""
+    return os.environ.get("MKAI_EMBED_MODEL", "").strip() or MODEL_NAME
 
 # 让模型常驻 24 小时，避免冷启动的 20 秒惩罚
 KEEP_ALIVE = "24h"
@@ -31,7 +37,7 @@ def get_embeddings(texts):
     response = requests.post(
         OLLAMA_URL,
         json={
-            "model": MODEL_NAME,
+            "model": model_name(),
             "input": texts,
             "keep_alive": KEEP_ALIVE,
         },

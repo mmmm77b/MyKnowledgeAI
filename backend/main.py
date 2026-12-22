@@ -351,6 +351,13 @@ UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 @app.on_event("startup")
 async def startup():
     init_db()
+    try:
+        from backend import embedding_meta
+        chk = embedding_meta.check()
+        if chk and not chk.get("match", True):
+            log.warning("embedding 模型不一致：%s（可 POST /db/reindex-vectors 重建）", chk.get("message"))
+    except Exception as exc:
+        log.warning("embedding 模型检查失败（忽略）：%s", exc)
     recovered = hotspot.recover_ingest_tasks()
     if recovered:
         log.info("启动时清理了 %s 个未完成的收录任务", recovered)
@@ -414,13 +421,32 @@ def db_status():
         journal = conn.execute("PRAGMA journal_mode").fetchone()[0]
         fk = conn.execute("PRAGMA foreign_keys").fetchone()[0]
         docs = conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
+        missing_vectors = conn.execute(
+            "SELECT COUNT(*) FROM chunks WHERE COALESCE(vector_status, 'ok') != 'ok'"
+        ).fetchone()[0]
     finally:
         conn.close()
     size = os.path.getsize(database.DB_PATH) if os.path.exists(database.DB_PATH) else 0
+    try:
+        from backend import embedding_meta
+        emb = embedding_meta.check()
+    except Exception:
+        emb = None
     return {"schema_version": version, "documents": docs, "chunks": chunks_n,
             "fts_rows": fts_n, "fts_orphans": fts_orphans,
             "journal_mode": journal, "foreign_keys": bool(fk),
+            "missing_vectors": missing_vectors, "embedding": emb,
             "size_bytes": size}
+
+
+@app.post("/db/reindex-vectors", dependencies=[Depends(require_admin)])
+def db_reindex_vectors(limit: int = 100):
+    """给缺向量的 chunk（vector_status != 'ok'）补算向量。"""
+    from backend import chunk_service
+    if limit < 1 or limit > 1000:
+        raise HTTPException(status_code=400, detail="limit 必须在 1 到 1000 之间")
+    result = chunk_service.reindex_missing_vectors(limit=limit)
+    return {"ok": True, **result}
 
 
 @app.post("/db/backup", dependencies=[Depends(require_admin)])
