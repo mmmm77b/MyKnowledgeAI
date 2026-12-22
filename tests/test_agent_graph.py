@@ -103,6 +103,80 @@ def test_graph_function_calling_direct_answer(monkeypatch):
     assert out["answer"] == "直接回答"
 
 
+def test_read_tool_retries_once_on_error_then_succeeds(monkeypatch):
+    from backend.tools import Tool, param_schema
+
+    calls = {"n": 0}
+
+    def fn(args):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("temporary")
+        return "ok result"
+
+    tool = Tool(name="flaky", desc="d", schema=param_schema("query"), fn=fn)
+    monkeypatch.setitem(agent.TOOLS, "flaky", tool)
+    monkeypatch.setattr(agent, "_requires_approval", lambda name, tool: False)
+
+    out = agent._node_run_tool({"action": "flaky", "args": {"query": "x"},
+                                "raw": "raw", "step": 1})
+
+    assert calls["n"] == 2
+    assert "ok result" in out["messages"][1]["content"]
+    assert out["steps"][0]["retries"] == 1
+    assert "failed" not in out["steps"][0]
+
+
+def test_read_tool_reports_failure_after_retry(monkeypatch):
+    from backend.tools import Tool, param_schema
+
+    calls = {"n": 0}
+
+    def fn(args):
+        calls["n"] += 1
+        raise RuntimeError("still broken")
+
+    tool = Tool(name="bad", desc="d", schema=param_schema("query"), fn=fn)
+    monkeypatch.setitem(agent.TOOLS, "bad", tool)
+    monkeypatch.setattr(agent, "_requires_approval", lambda name, tool: False)
+
+    out = agent._node_run_tool({"action": "bad", "args": {"query": "x"},
+                                "raw": "raw", "step": 1})
+
+    assert calls["n"] == 2
+    content = out["messages"][1]["content"]
+    assert "已重试 1 次" in content and "请根据错误调整参数" in content
+    assert out["steps"][0]["failed"] is True
+    assert out["steps"][0]["retries"] == 1
+
+
+def test_write_tool_not_retried_on_error(monkeypatch):
+    from backend.tools import Tool, param_schema
+
+    calls = {"n": 0}
+
+    def fn(args):
+        calls["n"] += 1
+        raise RuntimeError("boom")
+
+    tool = Tool(name="w", desc="d", schema=param_schema("query"), fn=fn, risk="write")
+    monkeypatch.setitem(agent.TOOLS, "w", tool)
+    monkeypatch.setattr(agent, "_requires_approval", lambda name, tool: False)
+
+    out = agent._node_run_tool({"action": "w", "args": {"query": "x"},
+                                "raw": "raw", "step": 1})
+
+    assert calls["n"] == 1
+    assert out["steps"][0]["failed"] is True
+    assert out["steps"][0].get("retries", 0) == 0
+    assert "请根据错误调整参数" in out["messages"][1]["content"]
+
+
+def test_invoke_missing_tool_marks_failed():
+    observation, retries, failed = agent._invoke_tool("nope", {})
+    assert "不存在" in observation and retries == 0 and failed is True
+
+
 def test_parse_plan_json_and_fallback():
     assert agent._parse_plan('```json\n{"plan": ["步骤一", "步骤二"]}\n```') == ["步骤一", "步骤二"]
     assert agent._parse_plan("1. 查知识库\n2. 整理答案") == ["查知识库", "整理答案"]

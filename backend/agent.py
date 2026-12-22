@@ -564,6 +564,31 @@ def _requires_approval(tool_name, tool=None):
     return any(fnmatch.fnmatch(tool_name or "", pattern) for pattern in patterns)
 
 
+def _invoke_tool(tool_name, args):
+    """执行工具：只读且幂等的工具异常自动重试 1 次；写操作不自动重试。
+
+    返回 (observation, retries, failed)。
+    """
+    tool = _all_tools().get(tool_name)
+    if tool is None:
+        return f"工具 {tool_name} 不存在", 0, True
+    attempts = 2 if (tool.risk == "read" and tool.idempotent) else 1
+    last_exc = None
+    for attempt in range(attempts):
+        try:
+            return tool.fn(args), attempt, False
+        except Exception as exc:
+            last_exc = exc
+    retries = attempts - 1
+    retry_note = f"（已重试 {retries} 次）" if retries else ""
+    return (
+        f"工具 {tool_name} 执行出错{retry_note}：{last_exc}。"
+        "请根据错误调整参数或换用其他工具，不要原样重复调用。",
+        retries,
+        True,
+    )
+
+
 def _node_run_tool(state):
     """节点：执行工具 → 把 Observation 塞回 messages；命中审批模式则挂起。"""
     tool_name = state.get("action")
@@ -584,25 +609,24 @@ def _node_run_tool(state):
             "pending_approval": {"tool": tool_name, "args": args, "preview": preview},
         }
 
-    if tool is None:
-        observation = f"工具 {tool_name} 不存在"
-    else:
-        try:
-            observation = tool.fn(args)
-        except Exception as exc:
-            observation = f"工具 {tool_name} 执行出错：{exc}"
+    observation, retries, failed = _invoke_tool(tool_name, args)
+    step_entry = {
+        "type": "tool",
+        "tool": tool_name,
+        "input": str(arg_value)[:200],
+        "observation": observation[:300],
+    }
+    if retries:
+        step_entry["retries"] = retries
+    if failed:
+        step_entry["failed"] = True
 
     return {
         "messages": [
             {"role": "assistant", "content": raw},
             {"role": "user", "content": f"Observation: {observation}"},
         ],
-        "steps": [{
-            "type": "tool",
-            "tool": tool_name,
-            "input": str(arg_value)[:200],
-            "observation": observation[:300],
-        }],
+        "steps": [step_entry],
         "action": None,
         "args": None,
     }
@@ -784,18 +808,15 @@ def resume_agent_with_approval(checkpoint, approved, user_id=None):
                  or json.dumps(args, ensure_ascii=False))
 
     if approved:
-        tool = _all_tools().get(tool_name)
-        if tool is None:
-            observation = f"工具 {tool_name} 不存在"
-        else:
-            try:
-                observation = tool.fn(args)
-            except Exception as exc:
-                observation = f"工具 {tool_name} 执行出错：{exc}"
+        observation, retries, failed = _invoke_tool(tool_name, args)
         step_entry = {
             "type": "tool", "tool": tool_name, "input": str(arg_value)[:200],
             "observation": observation[:300], "approved": True,
         }
+        if retries:
+            step_entry["retries"] = retries
+        if failed:
+            step_entry["failed"] = True
         if preview:
             step_entry["preview"] = preview
     else:
