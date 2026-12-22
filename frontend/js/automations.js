@@ -96,6 +96,74 @@ function renderList(items) {
         });
         acts.appendChild(run);
 
+        const toggle = document.createElement("button");
+        toggle.className = "btn ghost";
+        toggle.textContent = a.enabled ? "停用" : "启用";
+        toggle.addEventListener("click", async function () {
+            toggle.disabled = true;
+            try {
+                await api("/automations/" + a.id, {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ enabled: !a.enabled }),
+                });
+                setMsg(a.enabled ? "已停用该任务" : "已启用该任务");
+                await load();
+            } catch (e) {
+                setMsg("操作失败：" + e.message, true);
+                toggle.disabled = false;
+            }
+        });
+        acts.appendChild(toggle);
+
+        const editMin = document.createElement("button");
+        editMin.className = "btn ghost";
+        editMin.textContent = "改间隔";
+        editMin.addEventListener("click", async function () {
+            const raw = prompt("新的间隔（分钟，1–43200）", a.interval_minutes);
+            if (raw === null) return;
+            const minutes = Number(raw);
+            if (!minutes || minutes < 1 || minutes > 43200) {
+                setMsg("间隔必须在 1 到 43200 之间", true);
+                return;
+            }
+            try {
+                await api("/automations/" + a.id, {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ interval_minutes: minutes }),
+                });
+                setMsg("已更新间隔为 " + minutes + " 分钟");
+                await load();
+            } catch (e) { setMsg("修改失败：" + e.message, true); }
+        });
+        acts.appendChild(editMin);
+
+        if (a.kind === "briefing") {
+            const editHours = document.createElement("button");
+            editHours.className = "btn ghost";
+            editHours.textContent = "改窗口";
+            editHours.addEventListener("click", async function () {
+                const raw = prompt("简报统计窗口（小时，1–720）", a.hours || 24);
+                if (raw === null) return;
+                const hours = Number(raw);
+                if (!hours || hours < 1 || hours > 720) {
+                    setMsg("窗口必须在 1 到 720 小时之间", true);
+                    return;
+                }
+                try {
+                    await api("/automations/" + a.id, {
+                        method: "PATCH",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ hours: hours }),
+                    });
+                    setMsg("已更新统计窗口为近 " + hours + " 小时");
+                    await load();
+                } catch (e) { setMsg("修改失败：" + e.message, true); }
+            });
+            acts.appendChild(editHours);
+        }
+
         const del = document.createElement("button");
         del.className = "btn ghost";
         del.textContent = "删除";

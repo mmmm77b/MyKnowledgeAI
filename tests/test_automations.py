@@ -184,3 +184,48 @@ def test_run_due_includes_briefing(monkeypatch, test_db):
     automations.create_automation(0, "AI 简报", 60, kind="briefing", hours=12)
     assert automations.run_due() == 1
     assert automations.run_due() == 0
+
+
+def test_update_automation_fields_and_ownership(test_db):
+    aid = automations.create_automation(1, "q", 60)
+    row = automations.update_automation(aid, user_id=1, enabled=False, interval_minutes=120)
+    assert row["enabled"] == 0 and row["interval_minutes"] == 120
+    assert automations.update_automation(aid, user_id=2, enabled=True) is None
+    assert automations.update_automation(99999, enabled=True) is None
+
+    row2 = automations.update_automation(
+        aid, user_id=1, save_to_kb=True, hours=48, query="新问题")
+    assert row2["save_to_kb"] == 1 and row2["hours"] == 48 and row2["query"] == "新问题"
+    same = automations.update_automation(aid, user_id=1)
+    assert same["id"] == aid
+    assert automations.update_automation(aid, user_id=2) is None
+
+
+def test_patch_automation_api(client, monkeypatch, test_db):
+    from backend import rag_sevice
+
+    aid = client.post("/automations",
+                      json={"query": "q", "interval_minutes": 60}).json()["id"]
+    r = client.patch(f"/automations/{aid}", json={"enabled": False, "interval_minutes": 120})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["enabled"] == 0 and body["interval_minutes"] == 120
+    saved = client.get("/automations").json()["automations"][0]
+    assert saved["enabled"] == 0
+    assert automations.is_due(saved) is False
+
+    # 停用的任务不会被 run_due 执行
+    monkeypatch.setattr(rag_sevice, "answer_question", lambda **kw: {"answer": "x"})
+    assert automations.run_due() == 0
+
+    assert client.patch(f"/automations/{aid}", json={"interval_minutes": 0}).status_code == 400
+    assert client.patch(f"/automations/{aid}", json={"query": " "}).status_code == 400
+    assert client.patch("/automations/99999", json={"enabled": True}).status_code == 404
+
+    bid = client.post("/automations", json={"kind": "briefing", "hours": 24}).json()["id"]
+    b = client.patch(f"/automations/{bid}", json={"hours": 72, "save_to_kb": True})
+    assert b.status_code == 200
+    assert b.json()["hours"] == 72 and b.json()["save_to_kb"] == 1
+    assert client.patch(f"/automations/{bid}", json={"hours": 0}).status_code == 400
+    b2 = client.patch(f"/automations/{bid}", json={"query": ""})
+    assert b2.status_code == 200 and "72" in b2.json()["query"]

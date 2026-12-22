@@ -72,6 +72,43 @@ def create_automation(user_id, query, interval_minutes=1440, kind="qa", hours=24
         conn.close()
 
 
+def update_automation(aid, user_id=None, **fields):
+    """部分更新自动化任务（enabled/interval_minutes/query/hours/save_to_kb/kind）。
+
+    返回更新后的行；不存在或不属于该用户返回 None。
+    """
+    allowed = ("enabled", "interval_minutes", "query", "hours", "save_to_kb", "kind")
+    sets = []
+    args = []
+    for key in allowed:
+        if key not in fields or fields[key] is None:
+            continue
+        value = fields[key]
+        if key in ("enabled", "save_to_kb"):
+            value = 1 if value else 0
+        sets.append(f"{key} = ?")
+        args.append(value)
+    if not sets:
+        row = get_automation(aid)
+        if row is None or (user_id is not None and row.get("user_id") != user_id):
+            return None
+        return row
+    conn = get_connection()
+    try:
+        sql = "UPDATE automations SET " + ", ".join(sets) + " WHERE id = ?"
+        args.append(aid)
+        if user_id is not None:
+            sql += " AND user_id = ?"
+            args.append(user_id)
+        cur = conn.execute(sql, args)
+        conn.commit()
+        if cur.rowcount <= 0:
+            return None
+    finally:
+        conn.close()
+    return get_automation(aid)
+
+
 def delete_automation(aid, user_id=None):
     conn = get_connection()
     try:

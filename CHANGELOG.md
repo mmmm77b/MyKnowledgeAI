@@ -7,6 +7,7 @@
 
 ### Improved
 
+- **定时任务管理增强**：新增 `PATCH /automations/{id}`，支持部分更新 `enabled` / `interval_minutes` / `query` / `hours` / `save_to_kb`（按用户隔离 404、范围与空 query 校验 400，briefing 空标题自动命名）；`automations.update_automation` 白名单字段更新；定时研究页每条任务新增“停用/启用”“改间隔”，简报任务新增“改窗口”按钮（automations.js v36）
 - **定时行业简报**：`automations` 新增 `kind`（qa/briefing）、`hours`、`save_to_kb`（迁移 v20，PG 同步）；`POST /automations` 支持创建行业简报定时任务（`query` 可留空自动命名、`hours` 1–720 校验）；`run_automation` 按 `kind` 执行 `briefing.generate_briefing`，可选调用 `briefing.save_briefing_result` 保存到知识库（同用户同名/同内容去重），结果写入 `last_result` 并发站内通知；`briefing` 拆分 `save_briefing_result` 避免重复生成；定时研究页新增任务类型选择、统计窗口、保存到知识库开关与类型展示（automations.js v35）
 - **多 Agent 协作**：新增 `backend/collab.py`（任务拆解 `decompose` → 分派专业子 Agent `agent.run_agent(role=...)` → 结果汇总 `synthesize`，拆解/汇总失败自动回退）；`POST /agent` 与 `/agent/runs/{id}/continue` 支持 `collaborate`，子 Agent 挂起审批时整条协作流程挂起并可通过 `POST /agent/approvals/{id}` 继续未完成子任务再汇总；`agent_runs.agent_role` 记录 `multi`；Agent 页新增“多 Agent 协作”开关、协作计划与子 Agent 轨迹展示（agent.js v42）
 - **Agent 评估集 v4**：新增协作题 `collab_rag_analysis`（要求 `role=multi`、至少 2 个 delegate 子任务且写入协作计划）；`scripts/eval_agent.py` 支持 `collaborate` / `min_subtasks` 评分与 `collab_runner` 注入，输出显示子任务数；真实 Ollama 评测 12/12（平均 2.33 步、平均约 30.0 秒）

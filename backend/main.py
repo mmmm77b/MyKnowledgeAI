@@ -2281,6 +2281,47 @@ def api_create_automation(payload: AutomationIn, request: Request):
             "save_to_kb": bool(payload.save_to_kb)}
 
 
+class AutomationPatch(BaseModel):
+    query: str | None = None
+    interval_minutes: int | None = None
+    enabled: bool | None = None
+    hours: int | None = None
+    save_to_kb: bool | None = None
+
+
+@app.patch("/automations/{aid}")
+def api_update_automation(aid: int, payload: AutomationPatch, request: Request):
+    """部分更新定时任务：启用/停用、修改间隔、问题、简报窗口或保存开关。"""
+    from backend import automations
+    uid = _uid(request)
+    row = automations.get_automation(aid)
+    if row is None or row.get("user_id") != uid:
+        raise HTTPException(status_code=404, detail="自动化不存在")
+    data = payload.model_dump(exclude_unset=True)
+    if "interval_minutes" in data:
+        minutes = data["interval_minutes"]
+        if minutes is None or minutes < 1 or minutes > 43200:
+            raise HTTPException(status_code=400, detail="interval_minutes 必须在 1 到 43200 之间")
+    if "hours" in data:
+        hours = data["hours"]
+        if hours is None or hours < 1 or hours > 720:
+            raise HTTPException(status_code=400, detail="hours 必须在 1 到 720 之间")
+    kind = row.get("kind") or "qa"
+    if "query" in data:
+        query = (data["query"] or "").strip()
+        if kind == "qa" and not query:
+            raise HTTPException(status_code=400, detail="query 不能为空")
+        if kind == "briefing" and not query:
+            hours = data.get("hours") or row.get("hours") or 24
+            query = f"AI 行业简报（近 {hours} 小时）"
+        data["query"] = query
+    data = {k: v for k, v in data.items() if v is not None}
+    updated = automations.update_automation(aid, user_id=uid, **data)
+    if updated is None:
+        raise HTTPException(status_code=404, detail="自动化不存在")
+    return updated
+
+
 @app.delete("/automations/{aid}")
 def api_delete_automation(aid: int, request: Request):
     from backend import automations
