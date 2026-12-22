@@ -1697,6 +1697,60 @@ def get_agent_run(run_id: int, request: Request):
     return run
 
 
+class AgentContinueRequest(BaseModel):
+    question: str = ""
+    max_steps: int = 5
+    with_plan: bool = False
+
+
+@app.post("/agent/runs/{run_id}/continue")
+def continue_agent_run(run_id: int, payload: AgentContinueRequest, request: Request):
+    """基于一条历史运行继续执行：把上一轮任务、步骤与结论作为上下文再跑一次。"""
+    if payload.max_steps < 1 or payload.max_steps > 10:
+        raise HTTPException(status_code=400, detail="max_steps 必须在 1 到 10 之间")
+
+    from backend import agent, agent_runs
+    import time as _time
+
+    uid = _uid(request)
+    run = agent_runs.get_run(run_id, user_id=uid)
+    if run is None:
+        raise HTTPException(status_code=404, detail="运行记录不存在")
+
+    question = (payload.question or "").strip() or "请基于以上进展继续完成原任务，并给出最终答案。"
+    history = agent.build_resume_history(run)
+
+    started = _time.perf_counter()
+    try:
+        kwargs = {"max_steps": payload.max_steps, "history": history, "user_id": uid}
+        if payload.with_plan:
+            kwargs["with_plan"] = True
+        result = agent.run_agent(question, **kwargs)
+    except Exception as exc:
+        elapsed_ms = int((_time.perf_counter() - started) * 1000)
+        agent_runs.record_run(
+            user_id=uid, question=question, answer="", steps=[],
+            status="error", error=f"{type(exc).__name__}: {exc}",
+            max_steps=payload.max_steps, elapsed_ms=elapsed_ms,
+        )
+        raise HTTPException(status_code=500, detail=f"Agent 运行失败：{exc}")
+
+    elapsed_ms = int((_time.perf_counter() - started) * 1000)
+    new_id = agent_runs.record_run(
+        user_id=uid,
+        question=question,
+        answer=result.get("answer", ""),
+        steps=result.get("steps", []),
+        status=result.get("status", "ok"),
+        error=result.get("error", ""),
+        max_steps=payload.max_steps,
+        elapsed_ms=elapsed_ms,
+    )
+    result["run_id"] = new_id
+    result["resumed_from"] = run_id
+    return result
+
+
 # ==================== MCP（外部工具） ====================
 
 @app.get("/mcp/servers")

@@ -118,6 +118,18 @@ async function loadAgentRuns() {
                 + (time ? " · " + time : "");
             item.appendChild(title);
             item.appendChild(meta);
+            const actions = document.createElement("div");
+            actions.style.cssText = "margin-top:6px;";
+            const cont = document.createElement("button");
+            cont.type = "button";
+            cont.textContent = "继续执行";
+            cont.style.cssText = "min-height:28px;padding:3px 10px;font-size:12px;";
+            cont.addEventListener("click", function (event) {
+                event.stopPropagation();
+                continueAgentRun(run.id);
+            });
+            actions.appendChild(cont);
+            item.appendChild(actions);
             item.addEventListener("click", function () { showAgentRun(run.id); });
             agentRuns.appendChild(item);
         });
@@ -137,6 +149,31 @@ async function loadAgentStats() {
             + (s.avg_elapsed_ms != null ? (s.avg_elapsed_ms / 1000).toFixed(1) + " 秒" : "—");
     } catch (error) {
         agentStats.textContent = "";
+    }
+}
+
+async function continueAgentRun(runId) {
+    agentRun.disabled = true;
+    agentRun.textContent = "继续中…";
+    setAgentMsg("正在基于运行 #" + runId + " 继续执行…");
+    agentAnswer.style.display = "none";
+    agentSteps.innerHTML = "";
+
+    try {
+        const data = await apiPost("/agent/runs/" + runId + "/continue", {
+            with_plan: !!(agentWithPlan && agentWithPlan.checked),
+        });
+        agentAnswer.style.display = "";
+        agentAnswer.textContent = data.answer || "（没有答案）";
+        renderSteps(agentSteps, data.steps || []);
+        setAgentMsg("已从运行 #" + runId + " 继续执行，新记录 #" + data.run_id);
+        loadAgentRuns();
+        loadAgentStats();
+    } catch (error) {
+        setAgentMsg("继续执行失败：" + error.message, "err");
+    } finally {
+        agentRun.disabled = false;
+        agentRun.textContent = "运行";
     }
 }
 

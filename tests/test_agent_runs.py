@@ -272,3 +272,50 @@ def test_agent_without_session_id_stays_stateless(client, monkeypatch):
                         lambda *a, **k: {"answer": "a", "steps": [], "status": "ok"})
     assert client.post("/agent", json={"question": "q"}).status_code == 200
     assert session_store.count_sessions() == 0
+
+
+def test_continue_run_passes_history_and_records_new_run(client, monkeypatch):
+    from backend import agent, agent_runs
+
+    rid = agent_runs.record_run(
+        0, "上一轮问题", "上一轮答案",
+        [{"type": "tool", "tool": "search_kb", "input": "RAG", "observation": "检索增强"}],
+        status="max_steps", elapsed_ms=1000,
+    )
+    seen = {}
+
+    def fake_run(q, max_steps=5, history=None, user_id=None, with_plan=False):
+        seen.update({"q": q, "history": history, "with_plan": with_plan})
+        return {"answer": "新答案", "steps": [{"type": "final", "text": "新答案"}], "status": "ok"}
+
+    monkeypatch.setattr(agent, "run_agent", fake_run)
+    r = client.post(f"/agent/runs/{rid}/continue", json={"with_plan": True})
+
+    assert r.status_code == 200
+    body = r.json()
+    assert body["answer"] == "新答案"
+    assert body["resumed_from"] == rid
+    assert seen["q"] == "请基于以上进展继续完成原任务，并给出最终答案。"
+    assert seen["with_plan"] is True
+    history_text = seen["history"][0]["content"]
+    assert "上一轮问题" in history_text and "search_kb(RAG)" in history_text
+    saved = client.get(f"/agent/runs/{body['run_id']}").json()
+    assert saved["id"] != rid
+    assert saved["answer"] == "新答案"
+    assert saved["question"] == seen["q"]
+
+
+def test_continue_run_custom_question_and_validation(client, monkeypatch):
+    from backend import agent, agent_runs
+
+    rid = agent_runs.record_run(0, "q", "a", [])
+    other = agent_runs.record_run(99, "别人的", "b", [])
+    monkeypatch.setattr(agent, "run_agent",
+                        lambda *a, **k: {"answer": "x", "steps": [], "status": "ok"})
+
+    r = client.post(f"/agent/runs/{rid}/continue", json={"question": "只补充总结"})
+    assert r.status_code == 200
+    assert client.get(f"/agent/runs/{r.json()['run_id']}").json()["question"] == "只补充总结"
+    assert client.post("/agent/runs/999999/continue", json={}).status_code == 404
+    assert client.post(f"/agent/runs/{other}/continue", json={}).status_code == 404
+    assert client.post(f"/agent/runs/{rid}/continue", json={"max_steps": 99}).status_code == 400

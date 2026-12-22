@@ -7,6 +7,7 @@
 
 ### Improved
 
+- **Agent 继续执行**：新增 `POST /agent/runs/{run_id}/continue`，把上一条运行的任务、计划、工具步骤（输入/观察截断）与结论整理为上下文（`agent.build_resume_history`）继续执行，并记录为新的运行（返回 `resumed_from`）；默认追问“请基于以上进展继续完成原任务，并给出最终答案。”，可传自定义 `question` / `max_steps` / `with_plan`；Agent 页历史列表新增“继续执行”按钮（agent.js v39）
 - **Agent 规划评估**：`data/agent_eval_set.json` 升到 v2，新增规划题 `plan_rag_vs_finetune`（`with_plan: true`、`min_plan_steps: 2`）；`scripts/eval_agent.py` 按题透传 `with_plan`，评分新增 `plan_hit` / `plan_steps`（要求计划步数达标且写入 steps 轨迹）；真实 Ollama 评测 7/7（100%）、平均 2.29 步、平均 24.6 秒，规划题生成 3 步计划、共 4 步完成
 - **Agent 多轮会话记忆**：`POST /agent` 带 `session_id` 时把用户问题与成功回答写入会话（复用 `sessions/messages`，与问答页共享同一套会话）；下一轮自动携带最近历史，首轮后台生成会话标题；`status != ok` 的兜底答案不写回；不带 `session_id` 保持无状态。Agent 页新增“多轮对话（记住上下文）”复选框、“新对话”按钮与会话提示（agent.js v38）
 - **Agent 任务规划**：`POST /agent` 新增 `with_plan` 开关（默认关闭，行为不变）；开启后先调用模型把问题拆解为 2–4 个子步骤（`plan_task` / `_parse_plan` 支持 JSON 与编号列表回退），把计划写入上下文并作为 `{"type": "plan"}` 步骤存入轨迹与运行历史；规划失败自动回退直接执行；Agent 页新增“先规划再执行”复选框并渲染执行计划列表（agent.js v37）

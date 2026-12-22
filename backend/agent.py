@@ -589,6 +589,41 @@ def run_agent(question, max_steps=MAX_STEPS, history=None, user_id=None, with_pl
             "status": status, "error": error or "", "plan": plan}
 
 
+def build_resume_history(run):
+    """把上一条运行记录整理成“继续执行”用的上下文（user + assistant 两条消息）。
+
+    只保留任务、计划、工具步骤（输入与观察截断）和上一轮结论，避免把整段长文本塞进上下文。
+    """
+    run = run or {}
+    question = run.get("question") or ""
+    answer = run.get("answer") or ""
+    steps = run.get("steps") or []
+    lines = []
+    for step in steps:
+        if not isinstance(step, dict):
+            continue
+        kind = step.get("type")
+        if kind == "plan":
+            plan = [str(x) for x in (step.get("steps") or []) if str(x).strip()]
+            if plan:
+                lines.append("执行计划：" + "；".join(plan))
+        elif kind == "tool":
+            lines.append(
+                f"- 调用 {step.get('tool', '')}({str(step.get('input', ''))[:80]}) → "
+                f"{str(step.get('observation', ''))[:200]}"
+            )
+    progress = "\n".join(lines) or "（上一轮没有记录到计划或工具步骤）"
+    content = (
+        f"上一轮任务：{question}\n"
+        f"已完成步骤：\n{progress}\n"
+        f"上一轮结论：{answer[:300] or '（无）'}"
+    )
+    return [
+        {"role": "user", "content": content},
+        {"role": "assistant", "content": "收到。我会基于以上进展继续完成任务。"},
+    ]
+
+
 if __name__ == "__main__":
     import json as _json
     result = run_agent("知识库里讲了 RAG 吗？简要说明。")

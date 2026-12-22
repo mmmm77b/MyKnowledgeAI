@@ -134,3 +134,29 @@ def test_run_agent_with_plan_failure_falls_back_cleanly(monkeypatch):
     assert out["answer"] == "直接完成"
     assert out["plan"] == []
     assert out["steps"] == [{"type": "final", "text": "直接完成"}]
+
+
+def test_build_resume_history_summarizes_plan_tools_and_answer():
+    run = {
+        "question": "分析 RAG 和微调",
+        "answer": "建议优先 RAG",
+        "steps": [
+            {"type": "plan", "steps": ["查资料", "给建议"]},
+            {"type": "tool", "tool": "search_kb", "input": "RAG",
+             "observation": "RAG 是检索增强"},
+            {"type": "final", "text": "建议优先 RAG"},
+        ],
+    }
+    history = agent.build_resume_history(run)
+    assert [m["role"] for m in history] == ["user", "assistant"]
+    text = history[0]["content"]
+    assert "上一轮任务：分析 RAG 和微调" in text
+    assert "执行计划：查资料；给建议" in text
+    assert "search_kb(RAG)" in text and "RAG 是检索增强" in text
+    assert "上一轮结论：建议优先 RAG" in text
+
+
+def test_build_resume_history_handles_empty_steps():
+    history = agent.build_resume_history({"question": "q", "answer": "", "steps": []})
+    assert "（上一轮没有记录到计划或工具步骤）" in history[0]["content"]
+    assert "（无）" in history[0]["content"]
