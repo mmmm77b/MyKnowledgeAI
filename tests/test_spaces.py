@@ -29,10 +29,10 @@ def _add_doc(title, user_id=0, space_id=0):
 
 
 def _register_login(client, username):
-    r = client.post("/auth/register", json={"username": username, "password": "pw1234"})
+    r = client.post("/auth/register", json={"username": username, "password": "password123"})
     assert r.status_code == 200, r.text
     uid = r.json()["id"]
-    r = client.post("/auth/login", json={"username": username, "password": "pw1234"})
+    r = client.post("/auth/login", json={"username": username, "password": "password123"})
     assert r.status_code == 200, r.text
     return {"Authorization": "Bearer " + r.json()["token"]}, uid
 

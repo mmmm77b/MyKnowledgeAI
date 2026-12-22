@@ -5,7 +5,8 @@
 - token 是自己签的 HS256 JWT（header.payload.signature，base64url）
 - 密钥：MKAI_AUTH_SECRET；没设就生成一个存 data/.auth_secret
 
-注意：现在只做了「登录鉴权」，数据还没有按用户隔离（所有人看同一份库）。
+注意：数据已按 user_id 隔离（documents/sessions/spaces/学习/记忆等）；
+开鉴权后由中间件解析 token 并注入 request.state.user。
 """
 
 import base64
@@ -25,6 +26,24 @@ SECRET_FILE = DATA_DIR / ".auth_secret"
 
 TOKEN_TTL_SECONDS = 7 * 24 * 3600   # token 有效期 7 天
 PBKDF2_ITERATIONS = 120_000
+
+MIN_PASSWORD_LEN = 8
+
+# 常见弱口令黑名单（小写比较；仅拦截最常见的，不做复杂强度规则）
+COMMON_WEAK_PASSWORDS = {
+    "12345678", "123456789", "1234567890", "password", "password1",
+    "qwerty123", "11111111", "88888888", "00000000", "abcdefgh",
+    "admin123", "iloveyou", "letmein1", "welcome1",
+}
+
+
+def validate_password_strength(password):
+    """密码强度校验：至少 8 位 + 拒绝常见弱口令。返回 (ok, reason)。"""
+    if len(password or "") < MIN_PASSWORD_LEN:
+        return False, f"密码至少 {MIN_PASSWORD_LEN} 位"
+    if (password or "").lower() in COMMON_WEAK_PASSWORDS:
+        return False, "密码太简单，请换一个"
+    return True, ""
 
 
 def auth_enabled():

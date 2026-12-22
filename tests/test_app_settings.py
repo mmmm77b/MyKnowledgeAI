@@ -56,14 +56,14 @@ def test_put_settings_validation(client):
 def test_change_password(client, monkeypatch):
     monkeypatch.setenv("MKAI_AUTH", "1")
     # 注册用户并登录拿 token
-    client.post("/auth/register", json={"username": "alice", "password": "oldpw"})
-    token = client.post("/auth/login", json={"username": "alice", "password": "oldpw"}).json()["token"]
+    client.post("/auth/register", json={"username": "alice", "password": "oldpassword"})
+    token = client.post("/auth/login", json={"username": "alice", "password": "oldpassword"}).json()["token"]
     h = {"Authorization": "Bearer " + token}
     # 旧密码错 → 400
-    r = client.post("/auth/password", json={"old_password": "wrong", "new_password": "newpw"}, headers=h)
+    r = client.post("/auth/password", json={"old_password": "wrong", "new_password": "newpassword"}, headers=h)
     assert r.status_code == 400
     # 正确改
-    r = client.post("/auth/password", json={"old_password": "oldpw", "new_password": "newpw"}, headers=h)
+    r = client.post("/auth/password", json={"old_password": "oldpassword", "new_password": "newpassword"}, headers=h)
     assert r.status_code == 200
     # 新密码能登录
-    assert client.post("/auth/login", json={"username": "alice", "password": "newpw"}).status_code == 200
+    assert client.post("/auth/login", json={"username": "alice", "password": "newpassword"}).status_code == 200

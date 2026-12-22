@@ -50,16 +50,16 @@ def test_token_expired_rejected():
 
 def test_register_login_me(client, monkeypatch):
     monkeypatch.setenv("MKAI_AUTH", "1")   # /auth/me 要走中间件 set 的 request.state.user
-    r = client.post("/auth/register", json={"username": "alice", "password": "pw1234"})
+    r = client.post("/auth/register", json={"username": "alice", "password": "password123"})
     assert r.status_code == 200
     assert r.json()["username"] == "alice"
 
     # 重复注册 -> 409
-    r = client.post("/auth/register", json={"username": "alice", "password": "pw1234"})
+    r = client.post("/auth/register", json={"username": "alice", "password": "password123"})
     assert r.status_code == 409
 
     # 登录
-    r = client.post("/auth/login", json={"username": "alice", "password": "pw1234"})
+    r = client.post("/auth/login", json={"username": "alice", "password": "password123"})
     assert r.status_code == 200
     token = r.json()["token"]
     assert token
@@ -74,8 +74,25 @@ def test_register_login_me(client, monkeypatch):
 
 
 def test_register_validation(client):
-    assert client.post("/auth/register", json={"username": "ab", "password": "pw1234"}).status_code == 400
+    assert client.post("/auth/register", json={"username": "ab", "password": "password123"}).status_code == 400
     assert client.post("/auth/register", json={"username": "abc", "password": "1"}).status_code == 400
+
+
+def test_password_strength(client):
+    """密码至少 8 位 + 拒绝常见弱口令。"""
+    from backend import auth
+    assert auth.validate_password_strength("1234567")[0] is False
+    assert auth.validate_password_strength("12345678")[0] is False   # 弱口令黑名单
+    assert auth.validate_password_strength("password")[0] is False
+    assert auth.validate_password_strength("a1b2c3d4")[0] is True
+
+    # 接口层：短密码 / 弱口令 400，合法 200
+    assert client.post("/auth/register",
+                       json={"username": "abc", "password": "1234567"}).status_code == 400
+    assert client.post("/auth/register",
+                       json={"username": "abc", "password": "12345678"}).status_code == 400
+    assert client.post("/auth/register",
+                       json={"username": "gooduser", "password": "a1b2c3d4"}).status_code == 200
 
 
 def test_auth_status_when_disabled(client):
@@ -95,9 +112,9 @@ def test_auth_required_when_enabled(client, monkeypatch):
     assert client.get("/health").status_code == 200
 
     # 注册登录拿 token
-    client.post("/auth/register", json={"username": "u1x", "password": "pw1234"})
+    client.post("/auth/register", json={"username": "u1x", "password": "password123"})
     token = client.post("/auth/login",
-                        json={"username": "u1x", "password": "pw1234"}).json()["token"]
+                        json={"username": "u1x", "password": "password123"}).json()["token"]
 
     # 带 token -> 200
     r = client.get("/documents", headers={"Authorization": f"Bearer {token}"})
@@ -112,11 +129,11 @@ def test_disabled_by_default(client):
 def test_register_can_be_disabled(client, monkeypatch):
     """MKAI_ALLOW_REGISTER=0 时公开注册返回 403。"""
     monkeypatch.setenv("MKAI_ALLOW_REGISTER", "0")
-    r = client.post("/auth/register", json={"username": "nobody", "password": "pw1234"})
+    r = client.post("/auth/register", json={"username": "nobody", "password": "password123"})
     assert r.status_code == 403
 
     monkeypatch.setenv("MKAI_ALLOW_REGISTER", "1")
-    r = client.post("/auth/register", json={"username": "someone", "password": "pw1234"})
+    r = client.post("/auth/register", json={"username": "someone", "password": "password123"})
     assert r.status_code == 200
 
 

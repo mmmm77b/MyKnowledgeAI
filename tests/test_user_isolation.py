@@ -18,10 +18,10 @@ def client(test_db):
 
 def _register_login(client, username):
     """注册+登录，返回 (headers, user_id)。需要先设 MKAI_AUTH=1。"""
-    r = client.post("/auth/register", json={"username": username, "password": "pw1234"})
+    r = client.post("/auth/register", json={"username": username, "password": "password123"})
     assert r.status_code == 200, r.text
     uid = r.json()["id"]
-    r = client.post("/auth/login", json={"username": username, "password": "pw1234"})
+    r = client.post("/auth/login", json={"username": username, "password": "password123"})
     assert r.status_code == 200, r.text
     token = r.json()["token"]
     return {"Authorization": "Bearer " + token}, uid
@@ -185,7 +185,7 @@ def test_claim_local_data_script(test_db, monkeypatch):
 
     from backend import auth
 
-    uid = auth.create_user("owner1", "pw1234")
+    uid = auth.create_user("owner1", "password123")
     _insert_doc(0, "old.txt")
 
     path = Path(__file__).resolve().parent.parent / "scripts" / "claim_local_data.py"

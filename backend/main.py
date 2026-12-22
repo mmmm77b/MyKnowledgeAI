@@ -207,7 +207,7 @@ class AuthRequest(BaseModel):
 
 @app.post("/auth/register")
 def auth_register(payload: AuthRequest):
-    """注册新用户（用户名 3-32 位，密码至少 4 位）。
+    """注册新用户（用户名 3-32 位，密码至少 8 位 + 拒绝常见弱口令）。
 
     设置 MKAI_ALLOW_REGISTER=0 关闭公开注册（多用户/公网暴露时建议关闭，
     首个管理员可先注册后关闭，或用 /auth/users 由管理员建号）。
@@ -221,10 +221,11 @@ def auth_register(payload: AuthRequest):
     password = payload.password or ""
     if not (3 <= len(username) <= 32):
         raise HTTPException(status_code=400, detail="用户名需 3-32 个字符")
-    if len(password) < 4:
-        raise HTTPException(status_code=400, detail="密码至少 4 位")
-
     from backend import auth as _auth
+    pw_ok, pw_reason = _auth.validate_password_strength(password)
+    if not pw_ok:
+        raise HTTPException(status_code=400, detail=pw_reason)
+
     existing = _auth.get_user_by_username(username)
     if existing:
         raise HTTPException(status_code=409, detail="用户名已存在")
@@ -310,8 +311,9 @@ def change_password(payload: ChangePasswordIn, request: Request):
     uid = user.get("sub")
     if not uid:
         raise HTTPException(status_code=401, detail="未登录")
-    if len(payload.new_password) < 4:
-        raise HTTPException(status_code=400, detail="新密码至少 4 位")
+    pw_ok, pw_reason = _auth.validate_password_strength(payload.new_password)
+    if not pw_ok:
+        raise HTTPException(status_code=400, detail=pw_reason)
     row = _auth.get_user(uid)
     if not row or not _auth.verify_password(payload.old_password, row["password_hash"]):
         raise HTTPException(status_code=400, detail="旧密码不对")
@@ -2833,9 +2835,10 @@ def auth_create_user(payload: AdminCreateUserIn, request: Request):
     password = payload.password or ""
     if not (3 <= len(username) <= 32):
         raise HTTPException(status_code=400, detail="用户名需 3-32 个字符")
-    if len(password) < 4:
-        raise HTTPException(status_code=400, detail="密码至少 4 位")
     from backend import auth as _auth
+    pw_ok, pw_reason = _auth.validate_password_strength(password)
+    if not pw_ok:
+        raise HTTPException(status_code=400, detail=pw_reason)
     if _auth.get_user_by_username(username):
         raise HTTPException(status_code=409, detail="用户名已存在")
     uid = _auth.create_user(username, password)

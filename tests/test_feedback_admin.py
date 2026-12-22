@@ -27,10 +27,10 @@ def test_feedback_bad_rating(client):
 
 
 def _reg(client, name):
-    r = client.post("/auth/register", json={"username": name, "password": "pw1234"})
+    r = client.post("/auth/register", json={"username": name, "password": "password123"})
     assert r.status_code == 200
     uid = r.json()["id"]
-    tok = client.post("/auth/login", json={"username": name, "password": "pw1234"}).json()["token"]
+    tok = client.post("/auth/login", json={"username": name, "password": "password123"}).json()["token"]
     return uid, {"Authorization": "Bearer " + tok}
 
 
@@ -54,7 +54,7 @@ def test_admin_disable_user_then_login_403(client, monkeypatch):
     r = client.patch(f"/auth/users/{b_uid}", json={"disabled": True}, headers=ha)
     assert r.status_code == 200
 
-    r = client.post("/auth/login", json={"username": "bobby", "password": "pw1234"})
+    r = client.post("/auth/login", json={"username": "bobby", "password": "password123"})
     assert r.status_code == 403
 
 
@@ -80,17 +80,17 @@ def test_admin_create_user(client, monkeypatch):
     monkeypatch.setenv("MKAI_AUTH", "1")
     _, ha = _reg(client, "alice")
 
-    r = client.post("/auth/users", json={"username": "carol", "password": "pw1234",
+    r = client.post("/auth/users", json={"username": "carol", "password": "password123",
                                           "is_admin": False}, headers=ha)
     assert r.status_code == 200
     assert r.json()["username"] == "carol"
 
     # 新建的能登录
-    r = client.post("/auth/login", json={"username": "carol", "password": "pw1234"})
+    r = client.post("/auth/login", json={"username": "carol", "password": "password123"})
     assert r.status_code == 200
 
     # 重名 409 / 密码太短 400
-    assert client.post("/auth/users", json={"username": "carol", "password": "pw1234"},
+    assert client.post("/auth/users", json={"username": "carol", "password": "password123"},
                        headers=ha).status_code == 409
     assert client.post("/auth/users", json={"username": "dave", "password": "x"},
                        headers=ha).status_code == 400
@@ -100,13 +100,13 @@ def test_admin_create_user_requires_admin(client, monkeypatch):
     monkeypatch.setenv("MKAI_AUTH", "1")
     _reg(client, "alice")
     _, hb = _reg(client, "bobby")
-    r = client.post("/auth/users", json={"username": "carol", "password": "pw1234"},
+    r = client.post("/auth/users", json={"username": "carol", "password": "password123"},
                     headers=hb)
     assert r.status_code == 403
 
 
 def test_admin_create_user_when_auth_disabled(client):
-    r = client.post("/auth/users", json={"username": "solo", "password": "pw1234"})
+    r = client.post("/auth/users", json={"username": "solo", "password": "password123"})
     assert r.status_code == 200
     assert any(u["username"] == "solo" for u in client.get("/auth/users").json()["users"])
 
@@ -123,27 +123,27 @@ def test_feedback_list_returns_records(client):
 def test_login_rate_limit(client, monkeypatch):
     """登录失败限流：5 次错误后第 6 次返回 429。"""
     monkeypatch.setenv("MKAI_AUTH", "1")
-    client.post("/auth/register", json={"username": "bob", "password": "pw"})
+    client.post("/auth/register", json={"username": "bob", "password": "password123"})
     for _ in range(5):
         r = client.post("/auth/login", json={"username": "bob", "password": "wrong"})
         assert r.status_code == 401
     r = client.post("/auth/login", json={"username": "bob", "password": "wrong"})
     assert r.status_code == 429
     # 正确密码被挡也是 429
-    r = client.post("/auth/login", json={"username": "bob", "password": "pw"})
+    r = client.post("/auth/login", json={"username": "bob", "password": "password123"})
     assert r.status_code == 429
 
 def test_token_revoked_after_password_change(client, monkeypatch):
     """改密码后旧 token 失效（token_version 递增）。"""
     monkeypatch.setenv("MKAI_AUTH", "1")
-    client.post("/auth/register", json={"username": "carol", "password": "pw12"})
-    token = client.post("/auth/login", json={"username": "carol", "password": "pw12"}).json()["token"]
+    client.post("/auth/register", json={"username": "carol", "password": "password123"})
+    token = client.post("/auth/login", json={"username": "carol", "password": "password123"}).json()["token"]
     h = {"Authorization": "Bearer " + token}
     # 旧 token 可用
     assert client.get("/auth/me", headers=h).status_code == 200
     # 改密码
     assert client.post("/auth/password",
-                       json={"old_password": "pw12", "new_password": "pw23"}, headers=h).status_code == 200
+                       json={"old_password": "password123", "new_password": "password456"}, headers=h).status_code == 200
     # 旧 token 失效
     assert client.get("/auth/me", headers=h).status_code == 401
 
@@ -151,10 +151,10 @@ def test_token_revoked_after_password_change(client, monkeypatch):
 def test_token_revoked_after_disable(client, monkeypatch):
     """禁用用户后旧 token 失效。"""
     monkeypatch.setenv("MKAI_AUTH", "1")
-    client.post("/auth/register", json={"username": "dave", "password": "pw12"})
+    client.post("/auth/register", json={"username": "dave", "password": "password123"})
     # 第一个注册的人（或测试库里可能已有）不一定是管理员 → 用 admin 头
     from backend import auth as _auth
-    token = client.post("/auth/login", json={"username": "dave", "password": "pw12"}).json()["token"]
+    token = client.post("/auth/login", json={"username": "dave", "password": "password123"}).json()["token"]
     h = {"Authorization": "Bearer " + token}
     # 让 dave 变管理员（直接改库）
     from backend.database import get_connection
@@ -170,8 +170,8 @@ def test_token_revoked_after_disable(client, monkeypatch):
 
 def test_logout_revokes_token(client, monkeypatch):
     monkeypatch.setenv("MKAI_AUTH", "1")
-    client.post("/auth/register", json={"username": "erin", "password": "pw12"})
-    token = client.post("/auth/login", json={"username": "erin", "password": "pw12"}).json()["token"]
+    client.post("/auth/register", json={"username": "erin", "password": "password123"})
+    token = client.post("/auth/login", json={"username": "erin", "password": "password123"}).json()["token"]
     h = {"Authorization": "Bearer " + token}
     assert client.post("/auth/logout", headers=h).status_code == 200
     assert client.get("/auth/me", headers=h).status_code == 401

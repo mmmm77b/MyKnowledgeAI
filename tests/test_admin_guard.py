@@ -15,9 +15,9 @@ def client(test_db):
 
 
 def _register(client, username):
-    r = client.post("/auth/register", json={"username": username, "password": "pw1234"})
+    r = client.post("/auth/register", json={"username": username, "password": "password123"})
     assert r.status_code == 200, r.text
-    r = client.post("/auth/login", json={"username": username, "password": "pw1234"})
+    r = client.post("/auth/login", json={"username": username, "password": "password123"})
     assert r.status_code == 200, r.text
     return {"Authorization": "Bearer " + r.json()["token"]}
 
