@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>通知中心 - MyKnowledgeAI</title>
+    <link rel="stylesheet" href="css/style.css?v=34">
+    <style>
+        .notif-page { max-width: 920px; margin: 0 auto; padding: 32px 20px 100px; }
+        .page-head { margin: 10px 0 18px; }
+        .page-head h1 { font-size: 24px; }
+        .page-head .sub { color: #64748b; font-size: 13px; margin-top: 6px; line-height: 1.7; }
+
+        .notif-toolbar {
+            display: flex; gap: 12px; flex-wrap: wrap; align-items: center;
+            margin-bottom: 12px; font-size: 13px;
+        }
+        .notif-toolbar label {
+            display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+        }
+        .notif-toolbar .btn {
+            font-size: 13px; padding: 7px 12px; border-radius: 8px;
+            border: 1px solid #d0d7de; background: #fff; color: #1f2328; cursor: pointer;
+        }
+        .notif-toolbar .btn:hover { background: #f6f8fa; }
+        .notif-toolbar .btn:disabled { opacity: .5; cursor: not-allowed; }
+
+        .notif-summary { font-size: 13px; color: #656d76; min-height: 18px; margin-bottom: 8px; }
+        .msg { font-size: 13px; color: #656d76; min-height: 18px; }
+        .msg.err { color: #b91c1c; }
+
+        .notif-item {
+            border: 1px solid #e5e7eb; border-radius: 10px; padding: 14px 16px;
+            margin-bottom: 10px; font-size: 13px; background: #fff;
+        }
+        .notif-item.unread { border-color: #bfdbfe; background: #f8fbff; }
+        .notif-item .head {
+            display: flex; align-items: center; gap: 8px; margin-bottom: 6px;
+        }
+        .notif-item .dot {
+            width: 8px; height: 8px; border-radius: 50%; background: #2563eb;
+            flex: 0 0 auto;
+        }
+        .notif-item .state { font-size: 12px; color: #656d76; }
+        .notif-item.unread .state { color: #1d4ed8; font-weight: 600; }
+        .notif-item .text {
+            white-space: pre-wrap; line-height: 1.7; color: #1f2328;
+        }
+        .notif-item .meta {
+            color: #656d76; font-size: 12px; margin-top: 6px;
+        }
+        .notif-item .actions { display: flex; gap: 6px; margin-top: 8px; }
+        .notif-item .actions button {
+            font-size: 12px; padding: 4px 10px; border-radius: 7px;
+            border: 1px solid #d0d7de; background: #fff; color: #1f2328; cursor: pointer;
+        }
+        .notif-item .actions button:hover { background: #f6f8fa; }
+        .empty { color: #656d76; font-size: 13px; padding: 20px 0; }
+    </style>
+    <link rel="stylesheet" href="css/minimal-theme.css?v=1">
+</head>
+
+<body>
+
+<div class="app-shell">
+  <div id="app-sidebar"></div>
+  <main class="app-main">
+    <div class="notif-page">
+        <div class="page-head">
+            <h1>通知中心</h1>
+            <p class="sub">
+                定时研究、定时行业简报和 Agent 写操作（notify_user）产生的站内通知都在这里。
+                可只看未读、单条标为已读、全部标为已读、删除单条或清空已读。
+            </p>
+        </div>
+
+        <div class="notif-toolbar">
+            <label>
+                <input type="checkbox" id="notif-unread-only">
+                只看未读
+            </label>
+            <button type="button" class="btn" id="notif-read-all">全部标为已读</button>
+            <button type="button" class="btn" id="notif-clear-read">清空已读</button>
+        </div>
+        <div id="notif-summary" class="notif-summary"></div>
+        <div id="notif-msg" class="msg"></div>
+        <div id="notif-list"></div>
+    </div>
+  </main>
+</div>
+
+<script src="js/shell.js?v=36"></script>
+<script src="js/api.js?v=34"></script>
+<script src="js/notifications.js?v=1"></script>
+
+</body>
+
+</html>

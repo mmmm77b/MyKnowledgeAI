@@ -80,3 +80,35 @@ def mark_all_read(user_id=None):
         return cur.rowcount
     finally:
         conn.close()
+
+
+def delete_notification(nid, user_id=None):
+    """删除单条通知；不存在或不属于该用户返回 False。"""
+    conn = get_connection()
+    try:
+        if user_id is None:
+            cur = conn.execute("DELETE FROM notifications WHERE id = ?", (nid,))
+        else:
+            cur = conn.execute(
+                "DELETE FROM notifications WHERE id = ? AND user_id = ?", (nid, user_id)
+            )
+        conn.commit()
+        return cur.rowcount > 0
+    finally:
+        conn.close()
+
+
+def clear_read(user_id=None):
+    """清空已读通知，返回删除条数（未读保留）。"""
+    conn = get_connection()
+    try:
+        if user_id is None:
+            cur = conn.execute("DELETE FROM notifications WHERE read = 1")
+        else:
+            cur = conn.execute(
+                "DELETE FROM notifications WHERE read = 1 AND user_id = ?", (user_id,)
+            )
+        conn.commit()
+        return cur.rowcount
+    finally:
+        conn.close()

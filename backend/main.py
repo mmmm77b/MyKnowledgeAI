@@ -2457,10 +2457,12 @@ def feedback_list(request: Request):
 # ==================== 站内通知 ====================
 
 @app.get("/notifications")
-def api_list_notifications(request: Request):
+def api_list_notifications(request: Request, unread_only: bool = False):
+    """当前用户的通知列表（最多 100 条）；unread_only=true 只看未读。"""
     from backend import notifications
-    items = notifications.list_notifications(user_id=_uid(request))
-    return {"notifications": items, "unread": notifications.unread_count(user_id=_uid(request))}
+    uid = _uid(request)
+    items = notifications.list_notifications(user_id=uid, unread_only=unread_only)
+    return {"notifications": items, "unread": notifications.unread_count(user_id=uid)}
 
 
 @app.post("/notifications/{nid}/read")
@@ -2476,6 +2478,22 @@ def api_read_all_notifications(request: Request):
     from backend import notifications
     notifications.mark_all_read(user_id=_uid(request))
     return {"ok": True}
+
+
+@app.delete("/notifications/read")
+def api_clear_read_notifications(request: Request):
+    """清空已读通知（未读保留）。"""
+    from backend import notifications
+    deleted = notifications.clear_read(user_id=_uid(request))
+    return {"ok": True, "deleted": deleted}
+
+
+@app.delete("/notifications/{nid}")
+def api_delete_notification(nid: int, request: Request):
+    from backend import notifications
+    if not notifications.delete_notification(nid, user_id=_uid(request)):
+        raise HTTPException(status_code=404, detail="通知不存在")
+    return {"ok": True, "deleted": nid}
 
 
 # ==================== 用户管理（管理员） ====================

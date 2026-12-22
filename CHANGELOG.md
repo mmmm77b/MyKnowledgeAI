@@ -7,6 +7,7 @@
 
 ### Improved
 
+- **通知中心页面与通知 API 增强**：`GET /notifications` 支持 `unread_only` 过滤；新增 `DELETE /notifications/{nid}`（按用户隔离删除单条，404 校验）与 `DELETE /notifications/read`（清空已读、保留未读，返回删除条数）；新增 `frontend/notifications.html` 与 `frontend/js/notifications.js`，支持列表、只看未读、单条标为已读、全部标为已读、清空已读、删除单条与未读统计；侧边栏新增「通知中心」入口（shell.js 新增 bell 图标与导航项，全部页面 shell.js 缓存版本升到 v36）
 - **多 Agent 协作并行执行与超时控制**：`collab.run_collab(..., parallel=True, timeout=...)` 用线程池并发执行子任务（结果仍按子任务顺序排列，单个子任务异常/超时不影响其他子任务）；子任务超时默认 180 秒（`MKAI_COLLAB_TIMEOUT` 或参数覆盖，<=0 不限时），超时记为 `status=timeout` 并写入 `delegate` 步骤与汇总提示；并行模式下多个子任务同时挂起审批时按子任务顺序逐个确认，检查点保存已完成结果与挂起列表，不重跑已完成子任务；`POST /agent` 与 `/agent/runs/{id}/continue` 新增 `collab_parallel` / `collab_timeout`（1–600 秒校验）；Agent 页新增“并行执行子任务”开关，协作计划标注（并行），子 Agent 轨迹显示超时/失败/步数用尽状态（agent.js v44）
 - **自动化历史清理**：删除定时任务时级联清理 `automation_runs` 中该任务的执行历史，避免孤儿记录；每个任务执行历史只保留最近 100 条（`MAX_RUNS_PER_AUTOMATION`），防止长期运行无限增长
 - **Agent 写操作与审批预览（第 1 批）**：`Tool` 新增 `risk`（read/write/destructive）/`needs_confirm`/`preview`/`idempotent` 元数据，写操作与破坏性操作强制需用户确认；新增 `backend/agent_write_tools.py` 与三个写工具 `save_note`（正文 md5 去重 + 切片入库，失败回滚）、`update_note_tags`（保留其他笔记字段，空列表清空标签）、`notify_user`（站内通知），统一返回 `{ok, result, message}` / `{ok: false, error}` 并提供人类可读预览；写工具注册进 `agent.TOOLS`（general 与 knowledge 角色可用），`_requires_approval` 同时读取 `Tool.needs_confirm` 与名称模式；审批链路补齐 `preview`：`approval_required` 步骤 / `pending` / 检查点 / `agent_approvals.preview`（迁移 v22，PG 同步）以及新增 `GET /agent/approvals/{id}`、确认接口 `decided_approval` 均返回；Agent 页步骤与确认卡片展示“操作预览”、参数折叠与「批准执行 / 拒绝」按钮（agent.js v43）
