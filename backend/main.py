@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from fastapi import FastAPI, UploadFile, File, HTTPException, BackgroundTasks, Request
-from fastapi.responses import StreamingResponse, JSONResponse
+from fastapi.responses import StreamingResponse, JSONResponse, Response
 from pydantic import BaseModel
 # Path 用于跨平台文件路径处理
 from pathlib import Path
@@ -1790,6 +1790,22 @@ def learn_project(payload: LearnProjectRequest, request: Request):
     from backend import learning
     return learning.build_project(payload.topic, level=payload.level,
                                   top_k=payload.top_k, user_id=_uid(request))
+
+
+@app.get("/learn/report")
+def learn_report(request: Request, format: str = "json"):
+    """学习报告：format=json 返回结构化数据，format=markdown 返回可下载的 Markdown。"""
+    if format not in ("json", "markdown"):
+        raise HTTPException(status_code=400, detail="format 必须是 json 或 markdown")
+    from backend import learning
+    report = learning.build_report(user_id=_uid(request))
+    if format == "markdown":
+        return Response(
+            content=learning.report_markdown(report),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="learning-report.md"'},
+        )
+    return report
 
 
 @app.get("/learn/plans")

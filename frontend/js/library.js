@@ -1251,6 +1251,8 @@ async function loadLearningReminders() {
 document.getElementById("learn-btn").addEventListener("click", learnTopic);
 const learnProjectBtn = document.getElementById("learn-project-btn");
 if (learnProjectBtn) learnProjectBtn.addEventListener("click", learnProject);
+const learnReportBtn = document.getElementById("learn-report-btn");
+if (learnReportBtn) learnReportBtn.addEventListener("click", exportLearningReport);
 document.getElementById("learn-topic").addEventListener("keydown", function (event) {
     if (event.key === "Enter") { event.preventDefault(); learnTopic(); }
 });
@@ -1481,6 +1483,56 @@ function renderProject(box, data) {
         wrap.appendChild(src);
     }
     box.appendChild(wrap);
+}
+
+async function exportLearningReport() {
+    const box = document.getElementById("learn-report-result");
+    const btn = document.getElementById("learn-report-btn");
+    if (!box || !btn) return;
+    btn.disabled = true;
+    box.innerHTML = '<div class="msg">正在生成学习报告…</div>';
+    try {
+        const response = await fetch(API + "/learn/report?format=markdown");
+        const text = await response.text();
+        if (!response.ok) throw new Error(text || "HTTP " + response.status);
+        box.innerHTML = "";
+        const title = document.createElement("div");
+        title.className = "msg";
+        title.style.fontWeight = "600";
+        title.textContent = "学习报告";
+        const download = document.createElement("button");
+        download.type = "button";
+        download.className = "note-edit-btn";
+        download.style.marginLeft = "8px";
+        download.textContent = "下载 Markdown";
+        download.addEventListener("click", function () {
+            const blob = new Blob([text], { type: "text/markdown;charset=utf-8" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = "学习报告.md";
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
+        });
+        title.appendChild(download);
+        box.appendChild(title);
+        const pre = document.createElement("pre");
+        pre.className = "msg";
+        pre.style.whiteSpace = "pre-wrap";
+        pre.style.overflowX = "auto";
+        pre.textContent = text;
+        box.appendChild(pre);
+    } catch (error) {
+        box.innerHTML = "";
+        const msg = document.createElement("div");
+        msg.className = "msg err";
+        msg.textContent = "导出失败：" + error.message;
+        box.appendChild(msg);
+    } finally {
+        btn.disabled = false;
+    }
 }
 
 async function savePlanProgress(planId, completedSteps, box) {

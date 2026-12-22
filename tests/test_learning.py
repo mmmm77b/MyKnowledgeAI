@@ -160,6 +160,56 @@ def test_learn_project_endpoint(client, monkeypatch):
     assert data["level"] == "intermediate" and data["sources"] == RESULTS
 
 
+def test_build_report_aggregates_and_markdown(test_db):
+    learning.record_attempt(0, "RAG 检索", "beginner", "q1", 0, 0, True)
+    learning.record_attempt(0, "RAG 检索", "beginner", "q2", 0, 1, False)
+    learning.record_attempt(0, "Agent", "advanced", "q3", 0, 0, True)
+    plan_id = learning.save_plan(0, "RAG", "beginner", "RAG 学习计划", "目标", [
+        {"title": "第一步", "task": "t1"}, {"title": "第二步", "task": "t2"},
+    ])
+    learning.set_plan_progress(plan_id, [0], user_id=0)
+    done_id = learning.save_plan(0, "完成主题", "beginner", "完成计划", "",
+                                 [{"title": "唯一", "task": "t"}])
+    learning.set_plan_progress(done_id, [0], user_id=0)
+    learning.record_attempt(9, "别人主题", "beginner", "q", 0, 1, False)
+
+    report = learning.build_report(user_id=0)
+    s = report["summary"]
+    assert s["total_attempts"] == 3 and s["correct"] == 2
+    assert s["accuracy"] == 0.6667 and s["topics"] == 2
+    assert s["plans_total"] == 2 and s["plans_completed"] == 1 and s["plans_active"] == 1
+    assert s["need_review"] == 2 and s["reminders"] == 3
+    assert report["mastery"]["by_topic"]["RAG 检索"]["total"] == 2
+    assert "别人主题" not in report["mastery"]["by_topic"]
+    md = learning.report_markdown(report)
+    assert "# 学习报告" in md and "## 主题掌握度" in md
+    assert "| RAG 检索 | 2 | 1 | 50% |" in md
+    assert "- RAG 学习计划（进行中，1/2，50%）" in md
+    assert "- 完成计划（已完成，1/1，100%）" in md
+    assert "别人主题" not in md
+
+    empty = learning.report_markdown(learning.build_report(user_id=7))
+    assert "暂无答题记录" in empty and "暂无学习计划" in empty
+
+
+def test_report_endpoint_formats_and_isolation(client, test_db):
+    learning.record_attempt(0, "RAG 检索", "beginner", "q1", 0, 0, True)
+    learning.record_attempt(9, "别人主题", "beginner", "q", 0, 1, False)
+    r = client.get("/learn/report")
+    assert r.status_code == 200
+    data = r.json()
+    assert data["summary"]["total_attempts"] == 1
+    assert "别人主题" not in data["mastery"]["by_topic"]
+
+    md = client.get("/learn/report?format=markdown")
+    assert md.status_code == 200
+    assert md.headers["content-type"].startswith("text/markdown")
+    assert "attachment" in md.headers["content-disposition"]
+    assert "# 学习报告" in md.text and "RAG 检索" in md.text
+    assert "别人主题" not in md.text
+    assert client.get("/learn/report?format=xml").status_code == 400
+
+
 def test_extract_json_handles_code_fence():
     raw = '```json\n{"explanation": "hi", "quiz": []}\n```'
     assert learning._extract_json(raw) == {"explanation": "hi", "quiz": []}

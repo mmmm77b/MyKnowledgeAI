@@ -832,6 +832,117 @@ def set_plan_progress(plan_id, completed_steps, user_id=None):
     return get_plan(plan_id, user_id=user_id)
 
 
+def build_report(user_id=None, now=None):
+    """学习报告：汇总掌握度、复习建议、学习提醒与学习计划进度（不落库、不调模型）。"""
+    now = now or datetime.now(timezone.utc)
+    stats = mastery(user_id=user_id)
+    review = review_plan(user_id=user_id)
+    rem = reminders(user_id=user_id, now=now)
+    plan_items = []
+    for plan in list_plans(user_id=user_id, limit=50):
+        steps = plan.get("steps") or []
+        total = len(steps)
+        completed = set(
+            i for i in (plan.get("completed_steps") or [])
+            if isinstance(i, int) and 0 <= i < total
+        )
+        done = len(completed)
+        plan_items.append({
+            "id": plan.get("id"),
+            "title": plan.get("title") or plan.get("topic") or "",
+            "topic": plan.get("topic") or "",
+            "level": plan.get("level") or "beginner",
+            "done": done,
+            "total": total,
+            "progress": round(done / total, 4) if total else 0.0,
+            "completed": bool(total) and done >= total,
+            "created_at": plan.get("created_at"),
+        })
+    return {
+        "generated_at": now.isoformat(timespec="seconds"),
+        "summary": {
+            "total_attempts": stats["total"],
+            "correct": stats["correct"],
+            "accuracy": stats["accuracy"],
+            "topics": len(stats["by_topic"]),
+            "plans_total": len(plan_items),
+            "plans_completed": sum(1 for p in plan_items if p["completed"]),
+            "plans_active": sum(1 for p in plan_items if not p["completed"]),
+            "need_review": review["need_review"],
+            "reminders": rem["total"],
+        },
+        "mastery": stats,
+        "review": review,
+        "reminders": rem,
+        "plans": plan_items,
+    }
+
+
+def report_markdown(report):
+    """把 build_report 的结果渲染为 Markdown 学习报告。"""
+    s = report["summary"]
+    lines = ["# 学习报告", "", f"> 生成时间：{report['generated_at']}（UTC）", ""]
+    lines += [
+        "## 总览", "",
+        f"- 答题总数：{s['total_attempts']}（正确 {s['correct']}，正确率 {round(s['accuracy'] * 100)}%）",
+        f"- 学习主题：{s['topics']} 个",
+        f"- 学习计划：共 {s['plans_total']} 个（已完成 {s['plans_completed']}，进行中 {s['plans_active']}）",
+        f"- 需复习主题：{s['need_review']} 个 · 学习提醒：{s['reminders']} 项", "",
+    ]
+    lines += ["## 主题掌握度", ""]
+    topics = report["mastery"].get("by_topic") or {}
+    if not topics:
+        lines += ["暂无答题记录。", ""]
+    else:
+        lines += ["| 主题 | 答题 | 正确 | 正确率 |", "|---|---|---|---|"]
+        for topic in sorted(topics, key=lambda t: (
+                topics[t]["accuracy"], -topics[t]["total"], t)):
+            b = topics[topic]
+            lines.append(
+                f"| {topic} | {b['total']} | {b['correct']} | "
+                f"{round(b['accuracy'] * 100)}% |")
+        lines.append("")
+    lines += ["## 复习建议", ""]
+    review_items = report["review"].get("items") or []
+    if not review_items:
+        lines += ["暂无复习建议。", ""]
+    else:
+        for item in review_items:
+            lines.append(
+                f"- **{item['topic']}**（{item['priority']}）：{item['action']}，"
+                f"建议难度 {item['suggested_level']}"
+                f"（正确率 {round(item['accuracy'] * 100)}%，"
+                f"{item['correct']}/{item['total']}）")
+        lines.append("")
+    lines += ["## 学习提醒", ""]
+    reminders_list = report["reminders"].get("reminders") or []
+    if not reminders_list:
+        lines += ["暂无学习提醒。", ""]
+    else:
+        for item in reminders_list:
+            if item["kind"] == "plan":
+                text = f"- [计划] {item.get('title') or item.get('topic')}：{item['reason']}"
+                if item.get("next_step"):
+                    text += f"；下一步：{item['next_step']}"
+                lines.append(text)
+            else:
+                lines.append(
+                    f"- [复习] {item['topic']}：{item['reason']}"
+                    f"（建议难度：{item['suggested_level']}）")
+        lines.append("")
+    lines += ["## 学习计划", ""]
+    if not report["plans"]:
+        lines += ["暂无学习计划。", ""]
+    else:
+        for plan in report["plans"]:
+            status = "已完成" if plan["completed"] else "进行中"
+            lines.append(
+                f"- {plan['title']}（{status}，{plan['done']}/{plan['total']}，"
+                f"{round(plan['progress'] * 100)}%）")
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def delete_plan(plan_id, user_id=None):
     """删除学习计划；不存在/不属于该用户返回 False。"""
     from backend.database import get_connection
