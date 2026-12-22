@@ -1770,6 +1770,8 @@ class AgentRequest(BaseModel):
     with_plan: bool = False
     role: str = "auto"
     collaborate: bool = False
+    collab_parallel: bool = False
+    collab_timeout: int | None = None
 
 
 @app.post("/agent")
@@ -1782,6 +1784,9 @@ def run_agent(payload: AgentRequest, request: Request):
         raise HTTPException(status_code=400, detail="问题不能为空")
     if payload.max_steps < 1 or payload.max_steps > 10:
         raise HTTPException(status_code=400, detail="max_steps 必须在 1 到 10 之间")
+    if payload.collab_timeout is not None and (
+            payload.collab_timeout < 1 or payload.collab_timeout > 600):
+        raise HTTPException(status_code=400, detail="collab_timeout 必须在 1 到 600 秒之间")
 
     from backend import agent, agent_runs
     import time as _time
@@ -1813,10 +1818,13 @@ def run_agent(payload: AgentRequest, request: Request):
     try:
         if payload.collaborate:
             from backend import collab
-            result = collab.run_collab(
-                payload.question, user_id=uid, max_steps=payload.max_steps,
-                history=messages,
-            )
+            collab_kwargs = {"user_id": uid, "max_steps": payload.max_steps,
+                             "history": messages}
+            if payload.collab_parallel:
+                collab_kwargs["parallel"] = True
+            if payload.collab_timeout is not None:
+                collab_kwargs["timeout"] = payload.collab_timeout
+            result = collab.run_collab(payload.question, **collab_kwargs)
         else:
             kwargs = {"max_steps": payload.max_steps, "history": messages, "user_id": uid,
                       "role": payload.role}
@@ -1898,6 +1906,8 @@ class AgentContinueRequest(BaseModel):
     with_plan: bool = False
     role: str = "auto"
     collaborate: bool = False
+    collab_parallel: bool = False
+    collab_timeout: int | None = None
 
 
 @app.post("/agent/runs/{run_id}/continue")
@@ -1905,6 +1915,9 @@ def continue_agent_run(run_id: int, payload: AgentContinueRequest, request: Requ
     """基于一条历史运行继续执行：把上一轮任务、步骤与结论作为上下文再跑一次。"""
     if payload.max_steps < 1 or payload.max_steps > 10:
         raise HTTPException(status_code=400, detail="max_steps 必须在 1 到 10 之间")
+    if payload.collab_timeout is not None and (
+            payload.collab_timeout < 1 or payload.collab_timeout > 600):
+        raise HTTPException(status_code=400, detail="collab_timeout 必须在 1 到 600 秒之间")
 
     from backend import agent, agent_runs
     import time as _time
@@ -1925,9 +1938,13 @@ def continue_agent_run(run_id: int, payload: AgentContinueRequest, request: Requ
     try:
         if payload.collaborate:
             from backend import collab
-            result = collab.run_collab(
-                question, user_id=uid, max_steps=payload.max_steps, history=history,
-            )
+            collab_kwargs = {"user_id": uid, "max_steps": payload.max_steps,
+                             "history": history}
+            if payload.collab_parallel:
+                collab_kwargs["parallel"] = True
+            if payload.collab_timeout is not None:
+                collab_kwargs["timeout"] = payload.collab_timeout
+            result = collab.run_collab(question, **collab_kwargs)
         else:
             kwargs = {"max_steps": payload.max_steps, "history": history, "user_id": uid,
                       "role": payload.role}

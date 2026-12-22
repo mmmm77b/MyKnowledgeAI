@@ -2,14 +2,19 @@
 
 流程：
   1. decompose：LLM 把问题拆成 2-4 个子任务并指派角色（失败回退单任务）
-  2. delegate：按顺序调用 agent.run_agent(role=...) 执行每个子任务
+  2. delegate：调用 agent.run_agent(role=...) 执行每个子任务
+     - 默认串行；parallel=True 时并发执行全部子任务，并按子任务超时时间（默认 180 秒，
+       可用 MKAI_COLLAB_TIMEOUT 或参数覆盖）把超时的子任务标记为 timeout，不阻塞其他子任务
   3. synthesize：把各子任务结果交给 LLM 汇总成最终答案（失败回退拼接）
 
 审批：子 Agent 挂起工具确认时，协作流程也挂起，检查点保留已完成结果与剩余任务；
     用户确认后 resume_collab_with_approval 继续未完成部分，再统一汇总。
+    并行模式下多个子任务同时挂起时，按子任务顺序逐个确认。
 """
 
+import concurrent.futures
 import json
+import os
 import re
 
 from backend import agent
@@ -21,6 +26,7 @@ log = get_logger("collab")
 MAX_SUBTASKS = 4
 MULTI_ROLE = "multi"
 MULTI_LABEL = "多 Agent 协作"
+DEFAULT_SUBTASK_TIMEOUT = 180
 
 COLLAB_PROMPT_TEMPLATE = """你是一个多 Agent 协作的任务调度器。请把用户任务拆解成 2 到 4 个互补的子任务，并给每个子任务指派最合适的专业角色。
 
@@ -134,9 +140,11 @@ def decompose(question, history=None):
 def _format_results(results):
     lines = []
     for i, item in enumerate(results, 1):
+        status = item.get("status") or "ok"
+        status_line = f"\n状态：{status}" if status != "ok" else ""
         lines.append(
             f"[{i}] 角色：{item.get('role_label') or item.get('role')}\n"
-            f"子任务：{item.get('task')}\n"
+            f"子任务：{item.get('task')}{status_line}\n"
             f"结果：{str(item.get('answer') or '')[:1500]}"
         )
     return "\n\n".join(lines) or "（没有子任务结果）"
@@ -187,19 +195,24 @@ def _delegate_step(task, role, result, approved=None):
         "tools": tools,
         "sub_steps": len(sub_steps),
     }
+    if result.get("error"):
+        entry["error"] = str(result.get("error"))[:200]
     if approved is not None:
         entry["approved"] = bool(approved)
     return entry
 
 
 def _result_entry(task, role, result):
-    return {
+    entry = {
         "role": role,
         "role_label": agent.ROLE_LABELS.get(role, role),
         "task": task,
         "status": result.get("status", "ok"),
         "answer": str(result.get("answer") or ""),
     }
+    if result.get("error"):
+        entry["error"] = str(result.get("error"))[:200]
+    return entry
 
 
 def _plan_text(tasks):
@@ -273,18 +286,236 @@ def _execute(question, tasks, results, steps, index, max_steps, history, user_id
     return _finish(question, tasks, results, steps, history)
 
 
-def run_collab(question, user_id=None, max_steps=3, history=None):
-    """多 Agent 协作入口：拆解 → 子 Agent 执行 → 汇总。"""
+def resolve_timeout(timeout=None):
+    """子任务超时秒数：显式参数 > 环境变量 MKAI_COLLAB_TIMEOUT > 默认 180。
+
+    返回正数秒；<=0 或非法值表示不限时（非法环境变量回退默认）。
+    """
+    if timeout is None:
+        raw = (os.environ.get("MKAI_COLLAB_TIMEOUT") or "").strip()
+        if raw:
+            try:
+                timeout = float(raw)
+            except ValueError:
+                timeout = DEFAULT_SUBTASK_TIMEOUT
+        else:
+            timeout = DEFAULT_SUBTASK_TIMEOUT
+    try:
+        value = float(timeout)
+    except (TypeError, ValueError):
+        value = float(DEFAULT_SUBTASK_TIMEOUT)
+    return value if value > 0 else None
+
+
+def _run_subtask(current, max_steps, user_id):
+    """在独立线程里跑一个子 Agent；异常转成 error 结果，不影响其他子任务。"""
+    role = current["role"]
+    try:
+        return agent.run_agent(current["task"], max_steps=max_steps,
+                               user_id=user_id, role=role)
+    except Exception as exc:
+        log.warning("子任务执行失败（%s）：%s", role, exc)
+        return {"answer": f"子任务执行失败：{exc}", "steps": [],
+                "status": "error", "error": f"{type(exc).__name__}: {exc}",
+                "role": role}
+
+
+def _timeout_result(current, timeout):
+    label = f"{timeout:g}" if isinstance(timeout, (int, float)) else "限定"
+    return {"answer": f"子任务执行超时（超过 {label} 秒）", "steps": [],
+            "status": "timeout", "error": f"timeout>{label}s",
+            "role": current["role"]}
+
+
+def _run_parallel_batch(tasks, indices, max_steps, user_id, timeout):
+    """并发跑一批子任务，返回 {index: result}；超时的任务标记为 timeout。"""
+    results = {}
+    if not indices:
+        return results
+    pool = concurrent.futures.ThreadPoolExecutor(
+        max_workers=min(len(indices), MAX_SUBTASKS),
+        thread_name_prefix="collab",
+    )
+    try:
+        futures = {
+            pool.submit(_run_subtask, tasks[i], max_steps, user_id): i
+            for i in indices
+        }
+        done, not_done = concurrent.futures.wait(futures, timeout=timeout)
+        for future in done:
+            index = futures[future]
+            try:
+                results[index] = future.result()
+            except Exception as exc:  # _run_subtask 已兜底，这里防御
+                results[index] = {"answer": f"子任务执行失败：{exc}", "steps": [],
+                                  "status": "error", "error": str(exc),
+                                  "role": tasks[index]["role"]}
+        for future in not_done:
+            index = futures[future]
+            future.cancel()
+            results[index] = _timeout_result(tasks[index], timeout)
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    return results
+
+
+def _approval_step(current, pending):
+    """并行模式下的审批挂起步骤（结构同串行模式）。"""
+    role = current["role"]
+    return {
+        "type": "approval_required",
+        "tool": pending.get("tool", ""),
+        "input": _pending_input(pending),
+        "preview": pending.get("preview", ""),
+        "role": role,
+        "role_label": agent.ROLE_LABELS.get(role, role),
+        "task": current["task"],
+    }
+
+
+def _parallel_pending(question, tasks, steps, slots, pending_list, max_steps,
+                      history, timeout):
+    """并行协作有待确认子任务时的统一响应：按子任务顺序激活第一个挂起项。"""
+    pending_list = sorted(pending_list, key=lambda item: item.get("index", 0))
+    active = pending_list[0]
+    index = active["index"]
+    current = tasks[index]
+    pending = active["pending"]
+    steps = steps + [_approval_step(current, pending)]
+    checkpoint = {
+        "mode": "collab",
+        "parallel": True,
+        "question": question,
+        "max_steps": max_steps,
+        "timeout": timeout,
+        "tasks": tasks,
+        "history": history or [],
+        "steps": steps,
+        "slots": slots,
+        "pending_list": pending_list,
+        "active_index": index,
+        "role": MULTI_ROLE,
+    }
+    return {
+        "answer": "",
+        "steps": steps,
+        "status": "pending_approval",
+        "error": "",
+        "plan": _plan_text(tasks),
+        "role": MULTI_ROLE,
+        "role_label": MULTI_LABEL,
+        "parallel": True,
+        "tasks": tasks,
+        "results": [s for s in slots if s is not None],
+        "pending": pending,
+        "_checkpoint": checkpoint,
+    }
+
+
+def _finish_parallel(question, tasks, slots, steps, history):
+    results = [s for s in slots if s is not None]
+    out = _finish(question, tasks, results, steps, history)
+    out["parallel"] = True
+    return out
+
+
+def _start_parallel(question, tasks, steps, max_steps, history, user_id, timeout):
+    """并行执行全部子任务：先收集结果/超时/挂起审批，再决定汇总或挂起。"""
+    slots = [None] * len(tasks)
+    pending_list = []
+    batch = _run_parallel_batch(
+        tasks, list(range(len(tasks))), max_steps, user_id, timeout)
+    for index, current in enumerate(tasks):
+        sub = batch.get(index)
+        if sub is None:
+            sub = _timeout_result(current, timeout)
+        if sub.get("status") == "pending_approval":
+            pending_list.append({
+                "index": index,
+                "pending": sub.get("pending") or {},
+                "sub_checkpoint": sub.get("_checkpoint"),
+            })
+            continue
+        steps.append(_delegate_step(current["task"], current["role"], sub))
+        slots[index] = _result_entry(current["task"], current["role"], sub)
+    if pending_list:
+        return _parallel_pending(question, tasks, steps, slots, pending_list,
+                                 max_steps, history, timeout)
+    return _finish_parallel(question, tasks, slots, steps, history)
+
+
+def _resume_parallel(checkpoint, approved, user_id):
+    """并行协作：处理当前激活的审批，再激活下一个挂起子任务或汇总。"""
+    tasks = list(checkpoint.get("tasks") or [])
+    slots = list(checkpoint.get("slots") or [])
+    while len(slots) < len(tasks):
+        slots.append(None)
+    pending_list = list(checkpoint.get("pending_list") or [])
+    steps = list(checkpoint.get("steps") or [])
+    max_steps = int(checkpoint.get("max_steps") or 3)
+    question = checkpoint.get("question") or ""
+    history = checkpoint.get("history") or []
+    timeout = checkpoint.get("timeout")
+    active_index = checkpoint.get("active_index")
+
+    if not pending_list:
+        return _finish_parallel(question, tasks, slots, steps, history)
+
+    active_pos = 0
+    for pos, item in enumerate(pending_list):
+        if item.get("index") == active_index:
+            active_pos = pos
+            break
+    active = pending_list.pop(active_pos)
+    index = active.get("index")
+    if index is None or index < 0 or index >= len(tasks):
+        return _finish_parallel(question, tasks, slots, steps, history)
+
+    current = tasks[index]
+    role = current["role"]
+    resumed = agent.resume_agent_with_approval(
+        active.get("sub_checkpoint") or {}, approved, user_id=user_id)
+    if resumed.get("status") == "pending_approval":
+        pending = resumed.get("pending") or {}
+        pending_list.append({
+            "index": index,
+            "pending": pending,
+            "sub_checkpoint": resumed.get("_checkpoint"),
+        })
+        return _parallel_pending(question, tasks, steps, slots, pending_list,
+                                 max_steps, history, timeout)
+
+    steps.append(_delegate_step(current["task"], role, resumed, approved=approved))
+    slots[index] = _result_entry(current["task"], role, resumed)
+    if pending_list:
+        return _parallel_pending(question, tasks, steps, slots, pending_list,
+                                 max_steps, history, timeout)
+    return _finish_parallel(question, tasks, slots, steps, history)
+
+
+def run_collab(question, user_id=None, max_steps=3, history=None,
+               parallel=False, timeout=None):
+    """多 Agent 协作入口：拆解 → 子 Agent 执行（可并行）→ 汇总。"""
     if not agent._mcp_loaded:
         agent.refresh_mcp_tools()
     tasks = decompose(question, history)
-    steps = [{"type": "plan", "mode": "collab", "steps": _plan_text(tasks)}]
+    plan_step = {"type": "plan", "mode": "collab", "steps": _plan_text(tasks)}
+    steps = [plan_step]
+    if parallel:
+        resolved_timeout = resolve_timeout(timeout)
+        plan_step["parallel"] = True
+        if resolved_timeout:
+            plan_step["timeout_seconds"] = resolved_timeout
+        return _start_parallel(question, tasks, steps, max_steps, history,
+                               user_id, resolved_timeout)
     return _execute(question, tasks, [], steps, 0, max_steps, history, user_id)
 
 
 def resume_collab_with_approval(checkpoint, approved, user_id=None):
     """用户确认/拒绝子 Agent 挂起的工具调用后，继续协作流程。"""
     checkpoint = checkpoint or {}
+    if checkpoint.get("parallel"):
+        return _resume_parallel(checkpoint, approved, user_id)
     tasks = list(checkpoint.get("tasks") or [])
     index = int(checkpoint.get("index") or 0)
     results = list(checkpoint.get("results") or [])

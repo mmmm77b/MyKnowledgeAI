@@ -4,6 +4,10 @@ const agentQ = document.getElementById("agent-q");
 const agentRun = document.getElementById("agent-run");
 const agentWithPlan = document.getElementById("agent-with-plan");
 const agentCollab = document.getElementById("agent-collab");
+const agentCollabParallel = document.getElementById("agent-collab-parallel");
+const AGENT_DELEGATE_STATUS = {
+    timeout: "超时", error: "失败", max_steps: "步数用尽",
+};
 const agentRole = document.getElementById("agent-role");
 const AGENT_ROLE_NAMES = {
     general: "通用助手", tutor: "学习导师", researcher: "技术研究",
@@ -59,7 +63,9 @@ function renderStep(step) {
         obs.textContent = "观察：" + (step.observation || "");
         box.appendChild(obs);
     } else if (step.type === "plan") {
-        tag.textContent = step.mode === "collab" ? "协作计划" : "执行计划";
+        tag.textContent = step.mode === "collab"
+            ? (step.parallel ? "协作计划（并行）" : "协作计划")
+            : "执行计划";
         box.appendChild(tag);
         const ol = document.createElement("ol");
         ol.style.cssText = "margin:8px 0 0 18px;padding:0;line-height:1.7;";
@@ -85,6 +91,13 @@ function renderStep(step) {
             tools.textContent = "调用工具：" + step.tools.join("、")
                 + (step.approved === false ? "（已拒绝）" : "");
             box.appendChild(tools);
+        }
+        if (step.status && step.status !== "ok") {
+            const st = document.createElement("div");
+            st.className = "msg";
+            st.textContent = "状态：" + (AGENT_DELEGATE_STATUS[step.status] || step.status)
+                + (step.error ? "（" + step.error + "）" : "");
+            box.appendChild(st);
         }
     } else if (step.type === "final") {
         tag.textContent = "最终答案";
@@ -290,10 +303,12 @@ async function continueAgentRun(runId) {
     agentSteps.innerHTML = "";
 
     try {
+        const collabChecked = !!(agentCollab && agentCollab.checked);
         const data = await apiPost("/agent/runs/" + runId + "/continue", {
             with_plan: !!(agentWithPlan && agentWithPlan.checked),
             role: agentRole ? agentRole.value : "auto",
-            collaborate: !!(agentCollab && agentCollab.checked),
+            collaborate: collabChecked,
+            collab_parallel: !!(collabChecked && agentCollabParallel && agentCollabParallel.checked),
         });
         renderSteps(agentSteps, data.steps || []);
         if (showApprovalPrompt(data)) {
@@ -339,11 +354,13 @@ async function runAgent() {
     agentSteps.innerHTML = "";
 
     try {
+        const collabChecked = !!(agentCollab && agentCollab.checked);
         const body = {
             question: question,
             with_plan: !!(agentWithPlan && agentWithPlan.checked),
             role: agentRole ? agentRole.value : "auto",
-            collaborate: !!(agentCollab && agentCollab.checked),
+            collaborate: collabChecked,
+            collab_parallel: !!(collabChecked && agentCollabParallel && agentCollabParallel.checked),
         };
         if (!agentMemory || agentMemory.checked) {
             if (agentSessionId === null) {

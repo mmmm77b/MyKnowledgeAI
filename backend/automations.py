@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 from backend.database import get_connection
 
 POLL_SECONDS = 60
+MAX_RUNS_PER_AUTOMATION = 100
 _task = None
 
 
@@ -111,6 +112,7 @@ def update_automation(aid, user_id=None, **fields):
 
 
 def delete_automation(aid, user_id=None):
+    """删除自动化任务；同时清理它的执行历史，避免留下孤儿记录。"""
     conn = get_connection()
     try:
         if user_id is None:
@@ -119,14 +121,17 @@ def delete_automation(aid, user_id=None):
             cur = conn.execute(
                 "DELETE FROM automations WHERE id = ? AND user_id = ?", (aid, user_id)
             )
+        deleted = cur.rowcount > 0
+        if deleted:
+            conn.execute("DELETE FROM automation_runs WHERE automation_id = ?", (aid,))
         conn.commit()
-        return cur.rowcount > 0
+        return deleted
     finally:
         conn.close()
 
 
 def _record_run(automation_id, user_id, kind, status, result, error, elapsed_ms):
-    """写一条自动化执行历史，返回 run_id。"""
+    """写一条自动化执行历史，返回 run_id；每个任务只保留最近 100 条。"""
     conn = get_connection()
     try:
         cur = conn.execute(
@@ -135,6 +140,12 @@ def _record_run(automation_id, user_id, kind, status, result, error, elapsed_ms)
             "VALUES (?, ?, ?, ?, ?, ?, ?)",
             (automation_id, user_id or 0, kind or "qa", status or "ok",
              (result or "")[:20000], error or "", elapsed_ms),
+        )
+        conn.execute(
+            "DELETE FROM automation_runs WHERE automation_id = ? AND id NOT IN ("
+            "SELECT id FROM automation_runs WHERE automation_id = ? "
+            "ORDER BY id DESC LIMIT ?)",
+            (automation_id, automation_id, MAX_RUNS_PER_AUTOMATION),
         )
         conn.commit()
         return cur.lastrowid

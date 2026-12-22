@@ -257,6 +257,45 @@ def test_automation_runs_recorded_and_listed(monkeypatch, client, test_db):
     assert client.get("/automations/99999/runs").status_code == 404
 
 
+def test_delete_automation_cascades_runs(monkeypatch, client, test_db):
+    from backend import rag_sevice
+
+    monkeypatch.setattr(rag_sevice, "answer_question",
+                        lambda **kw: {"answer": "答案"})
+    aid = client.post("/automations",
+                      json={"query": "q", "interval_minutes": 60}).json()["id"]
+    assert client.post(f"/automations/{aid}/run").status_code == 200
+    assert client.post(f"/automations/{aid}/run").status_code == 200
+    assert len(automations.list_runs(automation_id=aid)) == 2
+
+    other = automations.create_automation(99, "他人任务", 60)
+    automations._record_run(other, 99, "qa", "ok", "保留", "", 10)
+
+    assert client.delete(f"/automations/{aid}").status_code == 200
+    assert automations.list_runs(automation_id=aid) == []
+    assert automations.list_runs(user_id=0) == []
+    assert len(automations.list_runs(automation_id=other)) == 1
+    assert client.delete(f"/automations/{aid}").status_code == 404
+
+
+def test_automation_runs_retention_cap(monkeypatch, test_db):
+    from backend import rag_sevice
+
+    monkeypatch.setattr(automations, "MAX_RUNS_PER_AUTOMATION", 3)
+    monkeypatch.setattr(rag_sevice, "answer_question",
+                        lambda **kw: {"answer": "答案"})
+    aid = automations.create_automation(0, "q", 60)
+    other = automations.create_automation(0, "q2", 60)
+    automations._record_run(other, 0, "qa", "ok", "其他任务", "", 5)
+    for i in range(5):
+        automations._record_run(aid, 0, "qa", "ok", f"第 {i} 次", "", 10 + i)
+
+    runs = automations.list_runs(automation_id=aid, limit=0)
+    assert len(runs) == 3
+    assert [r["result"] for r in runs] == ["第 4 次", "第 3 次", "第 2 次"]
+    assert len(automations.list_runs(automation_id=other, limit=0)) == 1
+
+
 def test_automation_run_failure_recorded(monkeypatch, test_db):
     from backend import rag_sevice
 
