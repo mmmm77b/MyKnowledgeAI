@@ -50,10 +50,17 @@ function setAgentMsg(text, kind) {
 // 知识空间：Agent 的 search_kb 可按空间过滤（"" = 全部，0 = 未分组，N = 空间 id）
 let AGENT_SPACES = [];
 let AGENT_UNGROUPED = 0;
+const AGENT_SPACE_KEY = "mkai_agent_space";
 
 function currentSpaceId() {
     if (!agentSpace || agentSpace.value === "") return null;
     return Number(agentSpace.value);
+}
+
+if (agentSpace) {
+    agentSpace.addEventListener("change", function () {
+        try { localStorage.setItem(AGENT_SPACE_KEY, agentSpace.value); } catch (e) {}
+    });
 }
 
 async function loadAgentSpaces() {
@@ -66,7 +73,10 @@ async function loadAgentSpaces() {
         AGENT_UNGROUPED = 0;
     }
     if (!agentSpace) return;
-    const prev = agentSpace.value;
+    let prev = agentSpace.value;
+    if (!prev) {
+        try { prev = localStorage.getItem(AGENT_SPACE_KEY) || ""; } catch (e) { prev = ""; }
+    }
     agentSpace.innerHTML = "";
     const allOpt = document.createElement("option");
     allOpt.value = "";
