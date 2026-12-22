@@ -167,6 +167,29 @@ async function renderSettings(s) {
     const semRow = toggleRow("语义分块 (semantic chunk)", retrieval.semantic_chunk, function (v) { retrieval.semantic_chunk = v; });
     rc.appendChild(rerankRow);
     rc.appendChild(semRow);
+
+    const scoreRow = document.createElement("div");
+    scoreRow.className = "settings-row";
+    const scoreLab = document.createElement("span");
+    scoreLab.className = "k";
+    scoreLab.textContent = "最低向量相似度阈值（0=不过滤；低于它的片段丢弃，建议 0.3~0.4）";
+    const scoreInput = document.createElement("input");
+    scoreInput.type = "number";
+    scoreInput.min = "0";
+    scoreInput.max = "1";
+    scoreInput.step = "0.05";
+    scoreInput.value = String(retrieval.retrieval_min_score || 0);
+    scoreInput.addEventListener("change", function () {
+        let v = parseFloat(scoreInput.value);
+        if (isNaN(v)) v = 0;
+        v = Math.max(0, Math.min(1, v));
+        scoreInput.value = String(v);
+        retrieval.retrieval_min_score = v;
+    });
+    scoreRow.appendChild(scoreLab);
+    scoreRow.appendChild(scoreInput);
+    rc.appendChild(scoreRow);
+
     const rSave = document.createElement("button");
     rSave.className = "btn";
     rSave.textContent = "保存检索设置";
@@ -181,7 +204,8 @@ async function renderSettings(s) {
             const resp = await fetch(API + "/settings", {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ rerank: retrieval.rerank, semantic_chunk: retrieval.semantic_chunk }),
+                body: JSON.stringify({ rerank: retrieval.rerank, semantic_chunk: retrieval.semantic_chunk,
+                                       retrieval_min_score: retrieval.retrieval_min_score }),
             });
             if (!resp.ok) throw new Error("HTTP " + resp.status);
             rMsg.textContent = "已保存";

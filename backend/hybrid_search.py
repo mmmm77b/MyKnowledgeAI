@@ -19,6 +19,7 @@ import math
 import re
 
 from backend import retryeval
+from backend import app_settings
 from backend.database import get_connection
 from backend.llm import chat_with_llm
 
@@ -433,6 +434,13 @@ def hybrid_search(query, top_k=3, use_rerank=False, user_id=None, filters=None):
     if allowed is not None:
         keyword_results = [r for r in keyword_results if r.get("document_id") in allowed]
         vector_results = [r for r in vector_results if r.get("document_id") in allowed]
+
+    # 向量相似度阈值：低于 min_score 的候选丢弃（避免低分片段硬答）。
+    # 只作用于向量路（score 是 0~1 余弦相似度）；关键词路的 BM25/RRF 分不适用。
+    min_score = app_settings.retrieval_min_score()
+    if min_score > 0:
+        vector_results = [r for r in vector_results
+                          if (r.get("score") or 0) >= min_score]
 
     fused = _rrf_fuse(keyword_results, vector_results, candidate_k)
     before_top1 = fused[0]["chunk_id"] if fused else None

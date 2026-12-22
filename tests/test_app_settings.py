@@ -51,6 +51,26 @@ def test_put_settings_endpoint(client, tmp_path, monkeypatch):
 def test_put_settings_validation(client):
     assert client.put("/settings", json={"rate_window": 0}).status_code == 400
     assert client.put("/settings", json={"rate_limit": -1}).status_code == 400
+    # 检索阈值 0~1 校验
+    assert client.put("/settings", json={"retrieval_min_score": -0.1}).status_code == 400
+    assert client.put("/settings", json={"retrieval_min_score": 1.5}).status_code == 400
+    assert client.put("/settings", json={"retrieval_min_score": 0.35}).status_code == 200
+
+
+def test_retrieval_min_score_config(tmp_path, monkeypatch):
+    monkeypatch.setattr(app_settings, "CONFIG_PATH", tmp_path / "s.json")
+    assert app_settings.retrieval_min_score() == 0.0   # 默认关闭
+
+    app_settings.save({"retrieval_min_score": 0.4})
+    assert app_settings.retrieval_min_score() == 0.4
+
+    monkeypatch.setenv("MKAI_RETRIEVAL_MIN_SCORE", "0.35")
+    assert app_settings.retrieval_min_score() == 0.35
+    monkeypatch.delenv("MKAI_RETRIEVAL_MIN_SCORE", raising=False)
+
+    # 非法值回退 0
+    app_settings.save({"retrieval_min_score": "abc"})
+    assert app_settings.retrieval_min_score() == 0.0
 
 
 def test_change_password(client, monkeypatch):

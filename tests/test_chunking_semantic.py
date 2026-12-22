@@ -89,9 +89,10 @@ def test_chunk_service_uses_semantic_when_env(test_db, monkeypatch):
 
 def test_chunk_service_default_is_fixed_length(test_db, monkeypatch):
     """没设 MKAI_SEMANTIC_CHUNK → 还是定长切（老行为）。"""
-    from backend import chunk_service
+    from backend import chunk_service, app_settings
 
     monkeypatch.delenv("MKAI_SEMANTIC_CHUNK", raising=False)
+    monkeypatch.setattr(app_settings, "semantic_chunk", lambda: False)
     monkeypatch.setattr(chunk_service, "get_embeddings",
                         lambda texts: [[0.0] * 1024 for _ in texts])
 
@@ -105,3 +106,35 @@ def test_chunk_service_default_is_fixed_length(test_db, monkeypatch):
     text = "苹果很甜。香蕉很黄。" * 30
     total = chunk_service.save_document_chunks(1, text)
     assert total == len(chunking.split_text(text))
+
+
+def test_chunk_service_reads_semantic_chunk_from_settings_file(test_db, tmp_path, monkeypatch):
+    """设置页文件 semantic_chunk=true 也生效（修复只读 env 的 bug）。"""
+    from backend import chunk_service, app_settings
+
+    monkeypatch.delenv("MKAI_SEMANTIC_CHUNK", raising=False)
+    monkeypatch.setattr(app_settings, "CONFIG_PATH", tmp_path / "s.json")
+    app_settings.save({"semantic_chunk": True})
+
+    def fake_embeddings(texts):
+        out = []
+        for t in texts:
+            if "苹果" in t:
+                out.append([1.0, 0.0, 0.0] + [0.0] * 1021)
+            else:
+                out.append([0.0, 1.0, 0.0] + [0.0] * 1021)
+        return out
+
+    monkeypatch.setattr(chunk_service, "get_embeddings", fake_embeddings)
+    monkeypatch.setattr("backend.embedding.get_embeddings", fake_embeddings)
+
+    conn = chunk_service.get_connection()
+    try:
+        conn.execute("INSERT INTO documents (id, filename, content) VALUES (1, 'd.txt', 'body')")
+        conn.commit()
+    finally:
+        conn.close()
+
+    # 语义分块切 2 块；定长只有 1 块（全文 < 300 字）
+    total = chunk_service.save_document_chunks(1, "苹果很甜。香蕉很黄。今天天气不错。明天会下雨。")
+    assert total == 2

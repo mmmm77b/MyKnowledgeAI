@@ -283,6 +283,29 @@ def test_attach_document_titles_respects_user_scope(test_db):
     assert out[0]["title"] == ""
 
 
+def test_hybrid_search_drops_low_score_vector_candidates(test_db, monkeypatch):
+    """向量路低于 min_score 的候选被丢弃，避免低分片段硬答。"""
+    from backend import app_settings
+    monkeypatch.setattr(app_settings, "retrieval_min_score", lambda: 0.5)
+    monkeypatch.setattr(hybrid_search, "keyword_search",
+                        lambda q, top_k=5, user_id=None: [])
+    monkeypatch.setattr(hybrid_search, "vector_search",
+                        lambda q, top_k=5, user_id=None: [
+                            {"chunk_id": 1, "document_id": 1, "chunk_index": 0,
+                             "content": "高分片段", "score": 0.8},
+                            {"chunk_id": 2, "document_id": 1, "chunk_index": 1,
+                             "content": "低分片段", "score": 0.2},
+                        ])
+    out = hybrid_search.hybrid_search("RAG", top_k=3, use_rerank=False)
+    assert len(out) == 1
+    assert out[0]["chunk_id"] == 1
+
+    # 阈值 0（默认）→ 不过滤
+    monkeypatch.setattr(app_settings, "retrieval_min_score", lambda: 0.0)
+    out2 = hybrid_search.hybrid_search("RAG", top_k=3, use_rerank=False)
+    assert len(out2) == 2
+
+
 def test_fts5_index_synced_with_chunks(test_db):
     """FTS 行数应和 chunks 一致（写入/删除同步）。"""
     from backend.database import get_connection

@@ -55,6 +55,22 @@ def semantic_chunk():
     return bool(load().get("semantic_chunk"))
 
 
+def retrieval_min_score():
+    """向量检索最低相似度阈值（0~1，余弦相似度；0=不过滤）。
+
+    低于该值的向量候选会被丢弃，用于避免知识库没有相关内容时
+    拿低分片段硬答（bge-m3 标定建议 0.3~0.4，具体值用评估集标定）。
+    env MKAI_RETRIEVAL_MIN_SCORE 优先，文件 retrieval_min_score 其次，默认 0。
+    """
+    env = os.environ.get("MKAI_RETRIEVAL_MIN_SCORE", "").strip()
+    try:
+        if env:
+            return float(env)
+        return float(load().get("retrieval_min_score", 0) or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def rate_limit():
     env = os.environ.get("MKAI_RATE_LIMIT", "").strip()
     try:
@@ -98,6 +114,7 @@ def snapshot():
     return {
         "rerank": use_rerank(),
         "semantic_chunk": semantic_chunk(),
+        "retrieval_min_score": retrieval_min_score(),
         "rate_limit": rate_limit(),
         "rate_window": rate_window(),
         "agent_approval_tools": ",".join(agent_approval_tools()),

@@ -40,7 +40,8 @@ def save_document_chunks(document_id: int, text: str):
     """
 
     cleaned = clean_text(text)
-    if os.environ.get("MKAI_SEMANTIC_CHUNK") == "1":
+    from backend import app_settings
+    if app_settings.semantic_chunk():
         from backend.chunking import split_text_semantic
         chunks = split_text_semantic(cleaned)
     else:

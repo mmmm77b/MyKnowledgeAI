@@ -557,7 +557,11 @@ def get_settings(request: Request):
         "tools": info.get("tools", False),
     }
     snap = app_settings.snapshot()
-    retrieval = {"rerank": snap["rerank"], "semantic_chunk": snap["semantic_chunk"]}
+    retrieval = {
+        "rerank": snap["rerank"],
+        "semantic_chunk": snap["semantic_chunk"],
+        "retrieval_min_score": snap["retrieval_min_score"],
+    }
     system = {
         "rate_limit": snap["rate_limit"],
         "rate_window": snap["rate_window"],
@@ -574,6 +578,7 @@ def get_settings(request: Request):
 class SettingsIn(BaseModel):
     rerank: bool | None = None
     semantic_chunk: bool | None = None
+    retrieval_min_score: float | None = None
     rate_limit: int | None = None
     rate_window: float | None = None
     agent_approval_tools: str | None = None
@@ -588,6 +593,10 @@ def put_settings(payload: SettingsIn):
         cfg["rerank"] = payload.rerank
     if payload.semantic_chunk is not None:
         cfg["semantic_chunk"] = payload.semantic_chunk
+    if payload.retrieval_min_score is not None:
+        if payload.retrieval_min_score < 0 or payload.retrieval_min_score > 1:
+            raise HTTPException(status_code=400, detail="检索相似度阈值需在 0~1 之间（0=不过滤）")
+        cfg["retrieval_min_score"] = payload.retrieval_min_score
     if payload.rate_limit is not None:
         if payload.rate_limit < 0:
             raise HTTPException(status_code=400, detail="rate_limit 不能为负（0=关闭限流）")
