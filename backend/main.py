@@ -915,6 +915,18 @@ def get_document(document_id: int, request: Request):
     return data
 
 
+@app.get("/documents/{document_id}/related")
+def document_related(document_id: int, request: Request, top_k: int = 5):
+    """跨文档知识关联：返回与当前文档最相似的其他文档（同用户范围内）。"""
+    from backend import related
+    if top_k < 1 or top_k > 20:
+        raise HTTPException(status_code=400, detail="top_k 必须在 1 到 20 之间")
+    items = related.related_documents(document_id, _uid(request), top_k=top_k)
+    if items is None:
+        raise HTTPException(status_code=404, detail="文档不存在")
+    return {"document_id": document_id, "related": items}
+
+
 @app.get("/documents/{document_id}/enrich")
 def document_enrich_status(document_id: int, request: Request):
     """轮询内容理解 Agent 的后台分析状态：pending / running / done / error。"""

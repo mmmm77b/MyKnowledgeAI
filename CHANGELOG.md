@@ -7,6 +7,7 @@
 
 ### Improved
 
+- **相关文档（跨文档知识关联）**：新增 `backend/related.py` 与 `GET /documents/{id}/related?top_k=5`，按文档全部片段向量均值计算余弦相似度，返回同一用户范围内最相似的其他文档（排除自身、无向量返回空、他人文档 404）；知识库文档详情新增“相关文档”列表，可点“查看”定位并展开对应文档（library.js v45）
 - **网页收录失败兜底**：知识库页网页 URL 抓取失败（反爬/需 JS 渲染）时自动展开手动粘贴面板，可填标题与正文后再次提交收录（复用 `POST /documents/from-url` 的 `title` / `text` 参数），成功后隐藏面板并继续轮询分析状态（library.js v44）
 - **网页一键收录**：新增 `POST /documents/from-url`（自动抽取正文 local→jina，支持 `title` 覆盖与 `text` 手动粘贴兜底；按当前用户 md5 / source_url 去重；切片向量后走异步笔记管线）；知识库页新增网页 URL 输入框与“＋ 收录网页”按钮（library.js v43）
 - **Agent 继续执行**：新增 `POST /agent/runs/{run_id}/continue`，把上一条运行的任务、计划、工具步骤（输入/观察截断）与结论整理为上下文（`agent.build_resume_history`）继续执行，并记录为新的运行（返回 `resumed_from`）；默认追问“请基于以上进展继续完成原任务，并给出最终答案。”，可传自定义 `question` / `max_steps` / `with_plan`；Agent 页历史列表新增“继续执行”按钮（agent.js v39）

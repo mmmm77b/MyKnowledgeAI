@@ -224,6 +224,7 @@ async function toggleDetail(doc, card) {
         renderNote(detail, data);
         renderRaw(detail, data);
         renderActions(detail, data, card);
+        renderRelated(detail, data);
     } catch (error) {
         detail.textContent = "加载失败：" + error.message;
     }
@@ -367,6 +368,7 @@ function showNoteEditor(container, data) {
             renderNote(container, data);
             renderRaw(container, data);
             renderActions(container, data, container.parentElement);
+            renderRelated(container, data);
             renderList();   // 列表项的「无笔记」标签也要刷新
         } catch (error) {
             msg.textContent = "保存失败：" + error.message;
@@ -422,6 +424,53 @@ function renderActions(container, data, card) {
     actions.appendChild(msg);
 
     container.appendChild(actions);
+}
+
+
+// 相关文档：按文档平均向量找相似内容，可点击定位到对应文档
+function renderRelated(container, data) {
+    const box = document.createElement("div");
+    box.className = "note-block";
+    const heading = document.createElement("h3");
+    heading.textContent = "相关文档";
+    box.appendChild(heading);
+
+    const list = document.createElement("div");
+    list.className = "msg";
+    list.textContent = "查找中…";
+    box.appendChild(list);
+    container.appendChild(box);
+
+    fetch(API + "/documents/" + data.id + "/related?top_k=5")
+        .then(function (response) {
+            if (!response.ok) throw new Error("HTTP " + response.status);
+            return response.json();
+        })
+        .then(function (res) {
+            list.innerHTML = "";
+            const items = res.related || [];
+            if (!items.length) {
+                list.textContent = "暂无相关文档（知识库内容较少或还没有向量）。";
+                return;
+            }
+            items.forEach(function (item) {
+                const row = document.createElement("div");
+                row.style.cssText = "display:flex;align-items:center;gap:10px;margin:5px 0;font-size:13px;";
+                const title = document.createElement("span");
+                title.textContent = item.title || ("文档 #" + item.document_id);
+                row.appendChild(title);
+                const btn = document.createElement("button");
+                btn.type = "button";
+                btn.className = "open-document-btn";
+                btn.textContent = "查看";
+                btn.addEventListener("click", function () {
+                    openDocumentFromSearch(item.document_id);
+                });
+                row.appendChild(btn);
+                list.appendChild(row);
+            });
+        })
+        .catch(function () { list.textContent = "相关文档加载失败"; });
 }
 
 
