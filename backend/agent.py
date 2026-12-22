@@ -32,6 +32,16 @@ log = get_logger("agent")
 
 MAX_STEPS = 5
 
+PLAN_PROMPT_TEMPLATE = """你是一个任务规划助手。请把用户的问题拆解成 2 到 4 个清晰、可执行的子步骤。
+
+可用工具：
+{tools}
+
+用户问题：{question}
+
+请只输出一个 JSON 对象，不要输出多余文字：
+{{"plan": ["步骤1：...", "步骤2：..."]}}"""
+
 # 当前 agent 调用的 user_id（多用户数据隔离用）—— run_agent 里 set
 _CURRENT_USER = contextvars.ContextVar("agent_user_id", default=None)
 
@@ -239,6 +249,48 @@ def _parse(text):
         "action": tool_name,
         "args": args,
     }
+
+
+def _parse_plan(raw):
+    """从规划输出里提取步骤列表；优先 JSON，其次编号列表。"""
+    text = (raw or "").strip()
+    if not text:
+        return []
+    fence = re.search(r"```(?:json)?\s*([\s\S]*?)\s*```", text)
+    candidate = fence.group(1).strip() if fence else text
+    start, end = candidate.find("{"), candidate.rfind("}")
+    if start != -1 and end > start:
+        try:
+            obj = json.loads(candidate[start:end + 1])
+            items = obj.get("plan") if isinstance(obj, dict) else None
+            if isinstance(items, list):
+                steps = [str(x).strip() for x in items if str(x).strip()]
+                if steps:
+                    return steps[:6]
+        except json.JSONDecodeError:
+            pass
+    # 回退：解析 1. / - 开头的行
+    lines = []
+    for line in candidate.splitlines():
+        m = re.match(r"^\s*(?:\d+[.、\)]|[-*])\s*(.+)$", line)
+        if m and m.group(1).strip():
+            lines.append(m.group(1).strip())
+    return lines[:6]
+
+
+def plan_task(question, tools_help=None):
+    """调用模型把任务拆解成 2–4 个子步骤；失败返回空列表，不阻断主流程。"""
+    from backend.llm import chat_with_llm
+    prompt = PLAN_PROMPT_TEMPLATE.format(
+        tools=tools_help or _tools_help(),
+        question=question,
+    )
+    try:
+        raw = chat_with_llm(prompt, think=False)
+    except Exception as exc:
+        log.warning("agent 任务规划失败（将直接执行）：%s", exc)
+        return []
+    return _parse_plan(raw)
 
 
 # ---------------------------------------------------------------- LangGraph StateGraph
@@ -474,11 +526,12 @@ def build_graph(max_steps=MAX_STEPS):
 
 # ---------------------------------------------------------------- 入口
 
-def run_agent(question, max_steps=MAX_STEPS, history=None, user_id=None):
+def run_agent(question, max_steps=MAX_STEPS, history=None, user_id=None, with_plan=False):
     """运行 ReAct agent（LangGraph StateGraph），返回 dict：{answer, steps}。
 
     steps 记录每一步（thought/action/observation），方便调试和前端展示。
     user_id 给了 → search_kb 工具只搜该用户的文档。
+    with_plan=True 时先生成 2–4 步执行计划，写入上下文与 steps。
     对外形状与之前的手写循环完全一致。
     """
     _CURRENT_USER.set(user_id)
@@ -487,16 +540,26 @@ def run_agent(question, max_steps=MAX_STEPS, history=None, user_id=None):
     if not _mcp_loaded:
         refresh_mcp_tools()
 
+    tools_help = _tools_help()
+    plan = plan_task(question, tools_help=tools_help) if with_plan else []
+
     messages = [
-        {"role": "system", "content": SYSTEM_PROMPT.format(tools=_tools_help())},
+        {"role": "system", "content": SYSTEM_PROMPT.format(tools=tools_help)},
     ]
     if history:
         messages.extend(history)  # 多轮上下文（预留，复用 session_store 的历史）
-    messages.append({"role": "user", "content": question})
+    if plan:
+        plan_text = "\n".join(f"{i}. {s}" for i, s in enumerate(plan, 1))
+        messages.append({
+            "role": "user",
+            "content": f"{question}\n\n请按以下执行计划逐步完成：\n{plan_text}",
+        })
+    else:
+        messages.append({"role": "user", "content": question})
 
     initial = {
         "messages": messages,
-        "steps": [],
+        "steps": ([{"type": "plan", "steps": plan}] if plan else []),
         "answer": None,
         "step": 0,
         "raw": "",
@@ -512,8 +575,8 @@ def run_agent(question, max_steps=MAX_STEPS, history=None, user_id=None):
         final_state = graph.invoke(initial, config={"recursion_limit": max(25, max_steps * 3 + 5)})
     except Exception as exc:  # 图执行异常 → 给兜底答案（不抛）
         log.error("LangGraph 执行失败：%s", exc)
-        return {"answer": f"调用模型失败：{exc}", "steps": [],
-                "status": "error", "error": str(exc)}
+        return {"answer": f"调用模型失败：{exc}", "steps": initial["steps"],
+                "status": "error", "error": str(exc), "plan": plan}
 
     answer = final_state.get("answer") or "抱歉，我在限定步骤内没能得出答案，请换个问法或补充信息。"
     error = final_state.get("error")
@@ -523,7 +586,7 @@ def run_agent(question, max_steps=MAX_STEPS, history=None, user_id=None):
     elif error:
         status = "error"
     return {"answer": answer, "steps": final_state.get("steps") or [],
-            "status": status, "error": error or ""}
+            "status": status, "error": error or "", "plan": plan}
 
 
 if __name__ == "__main__":

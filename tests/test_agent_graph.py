@@ -101,3 +101,36 @@ def test_graph_function_calling_direct_answer(monkeypatch):
                         lambda msgs, tools: {"tool_calls": [], "content": "直接回答"})
     out = agent.run_agent("q")
     assert out["answer"] == "直接回答"
+
+
+def test_parse_plan_json_and_fallback():
+    assert agent._parse_plan('```json\n{"plan": ["步骤一", "步骤二"]}\n```') == ["步骤一", "步骤二"]
+    assert agent._parse_plan("1. 查知识库\n2. 整理答案") == ["查知识库", "整理答案"]
+    assert agent._parse_plan("") == []
+
+
+def test_run_agent_with_plan_prepends_plan_step(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(agent, "plan_task", lambda q, tools_help=None: ["搜知识库", "总结回答"])
+
+    def fake_fc(msgs, tools):
+        captured["messages"] = msgs
+        return {"tool_calls": [], "content": "按计划完成"}
+
+    monkeypatch.setattr(agent, "chat_with_tools", fake_fc)
+    out = agent.run_agent("复杂问题", with_plan=True)
+
+    assert out["answer"] == "按计划完成"
+    assert out["plan"] == ["搜知识库", "总结回答"]
+    assert out["steps"][0] == {"type": "plan", "steps": ["搜知识库", "总结回答"]}
+    assert "搜知识库" in captured["messages"][-1]["content"]
+
+
+def test_run_agent_with_plan_failure_falls_back_cleanly(monkeypatch):
+    monkeypatch.setattr(agent, "plan_task", lambda q, tools_help=None: [])
+    monkeypatch.setattr(agent, "chat_with_tools",
+                        lambda msgs, tools: {"tool_calls": [], "content": "直接完成"})
+    out = agent.run_agent("q", with_plan=True)
+    assert out["answer"] == "直接完成"
+    assert out["plan"] == []
+    assert out["steps"] == [{"type": "final", "text": "直接完成"}]

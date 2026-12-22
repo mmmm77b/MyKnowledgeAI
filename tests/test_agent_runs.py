@@ -189,3 +189,25 @@ def test_agent_stats_endpoint(client, monkeypatch):
     assert s["total"] == 2 and s["ok"] == 1 and s["failed"] == 1
     assert s["success_rate"] == 0.5
     assert isinstance(s["avg_elapsed_ms"], int)
+
+
+def test_agent_endpoint_forwards_with_plan_and_saves_plan_step(client, monkeypatch):
+    from backend import agent
+    seen = {}
+
+    def fake_run(q, max_steps=5, history=None, user_id=None, with_plan=False):
+        seen["with_plan"] = with_plan
+        return {
+            "answer": "完成",
+            "plan": ["先搜", "后答"],
+            "steps": [{"type": "plan", "steps": ["先搜", "后答"]}, {"type": "final", "text": "完成"}],
+            "status": "ok",
+        }
+
+    monkeypatch.setattr(agent, "run_agent", fake_run)
+    r = client.post("/agent", json={"question": "q", "with_plan": True})
+    assert r.status_code == 200
+    assert seen["with_plan"] is True
+    rid = r.json()["run_id"]
+    saved = client.get(f"/agent/runs/{rid}").json()
+    assert saved["steps"][0] == {"type": "plan", "steps": ["先搜", "后答"]}

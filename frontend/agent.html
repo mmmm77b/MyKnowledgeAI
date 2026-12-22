@@ -145,6 +145,12 @@
         <input id="agent-q" type="text" placeholder="问一个问题，比如：知识库里讲了什么 RAG 相关内容？">
         <button id="agent-run">运行</button>
     </div>
+    <div class="msg" style="margin:-10px 0 14px;">
+        <label style="cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
+            <input type="checkbox" id="agent-with-plan">
+            先规划再执行（复杂任务先拆解 2–4 个子步骤）
+        </label>
+    </div>
 
     <div id="agent-msg" class="msg"></div>
     <div id="agent-answer" class="answer-box" style="display:none;"></div>
@@ -170,7 +176,7 @@
 
 <script src="js/shell.js?v=35"></script>
 <script src="js/api.js?v=34"></script>
-<script src="js/agent.js?v=36"></script>
+<script src="js/agent.js?v=37"></script>
 
 </body>
 

@@ -2,6 +2,7 @@
 
 const agentQ = document.getElementById("agent-q");
 const agentRun = document.getElementById("agent-run");
+const agentWithPlan = document.getElementById("agent-with-plan");
 const agentMsg = document.getElementById("agent-msg");
 const agentAnswer = document.getElementById("agent-answer");
 const agentSteps = document.getElementById("agent-steps");
@@ -33,6 +34,17 @@ function renderStep(step) {
         const obs = document.createElement("pre");
         obs.textContent = "观察：" + (step.observation || "");
         box.appendChild(obs);
+    } else if (step.type === "plan") {
+        tag.textContent = "执行计划";
+        box.appendChild(tag);
+        const ol = document.createElement("ol");
+        ol.style.cssText = "margin:8px 0 0 18px;padding:0;line-height:1.7;";
+        (step.steps || []).forEach(function (item) {
+            const li = document.createElement("li");
+            li.textContent = item;
+            ol.appendChild(li);
+        });
+        box.appendChild(ol);
     } else if (step.type === "final") {
         tag.textContent = "最终答案";
         box.appendChild(tag);
@@ -135,7 +147,10 @@ async function runAgent() {
     agentSteps.innerHTML = "";
 
     try {
-        const data = await apiPost("/agent", { question: question });
+        const data = await apiPost("/agent", {
+            question: question,
+            with_plan: !!(agentWithPlan && agentWithPlan.checked),
+        });
         agentAnswer.style.display = "";
         agentAnswer.textContent = data.answer || "（没有答案）";
 

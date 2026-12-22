@@ -1594,6 +1594,7 @@ class AgentRequest(BaseModel):
     question: str
     session_id: int = None
     max_steps: int = 5
+    with_plan: bool = False
 
 
 @app.post("/agent")
@@ -1625,8 +1626,10 @@ def run_agent(payload: AgentRequest, request: Request):
 
     started = _time.perf_counter()
     try:
-        result = agent.run_agent(payload.question, max_steps=payload.max_steps,
-                                 history=messages, user_id=uid)
+        kwargs = {"max_steps": payload.max_steps, "history": messages, "user_id": uid}
+        if payload.with_plan:
+            kwargs["with_plan"] = True
+        result = agent.run_agent(payload.question, **kwargs)
     except Exception as exc:
         elapsed_ms = int((_time.perf_counter() - started) * 1000)
         agent_runs.record_run(
