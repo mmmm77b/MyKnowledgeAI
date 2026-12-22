@@ -7,6 +7,7 @@
 
 ### Improved
 
+- **用户长期记忆**：新增 `backend/memory.py`、`memories` 表（迁移 v16，SQLite/PostgreSQL 同步）与 `GET/POST/DELETE /memories`；Agent 系统提示与学习讲解自动注入用户长期记忆（偏好/背景/学习目标）；Agent 新增 `remember` 工具（仅用户明确要求记住时写入）；设置页“账户”新增长期记忆卡片，可添加与删除（settings.js v37）
 - **相关文档（跨文档知识关联）**：新增 `backend/related.py` 与 `GET /documents/{id}/related?top_k=5`，按文档全部片段向量均值计算余弦相似度，返回同一用户范围内最相似的其他文档（排除自身、无向量返回空、他人文档 404）；知识库文档详情新增“相关文档”列表，可点“查看”定位并展开对应文档（library.js v45）
 - **网页收录失败兜底**：知识库页网页 URL 抓取失败（反爬/需 JS 渲染）时自动展开手动粘贴面板，可填标题与正文后再次提交收录（复用 `POST /documents/from-url` 的 `title` / `text` 参数），成功后隐藏面板并继续轮询分析状态（library.js v44）
 - **网页一键收录**：新增 `POST /documents/from-url`（自动抽取正文 local→jina，支持 `title` 覆盖与 `text` 手动粘贴兜底；按当前用户 md5 / source_url 去重；切片向量后走异步笔记管线）；知识库页新增网页 URL 输入框与“＋ 收录网页”按钮（library.js v43）

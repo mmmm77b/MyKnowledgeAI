@@ -28,7 +28,7 @@ def test_parse_action_without_input():
 
 
 def test_tools_registered():
-    assert set(agent.TOOLS) == {"search_kb", "fetch_url", "summarize", "web_search"}
+    assert set(agent.TOOLS) == {"search_kb", "fetch_url", "summarize", "web_search", "remember"}
 
 
 def test_search_kb_import_is_callable():

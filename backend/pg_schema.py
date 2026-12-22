@@ -184,6 +184,13 @@ CREATE TABLE IF NOT EXISTS learning_plans (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS memories (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER DEFAULT 0,
+    content TEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS schema_migrations (
     version INTEGER PRIMARY KEY,
     name TEXT,
@@ -198,6 +205,7 @@ CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_agent_runs_user ON agent_runs(user_id, id);
 CREATE INDEX IF NOT EXISTS idx_learning_attempts_user ON learning_attempts(user_id, id);
 CREATE INDEX IF NOT EXISTS idx_learning_plans_user ON learning_plans(user_id, id);
+CREATE INDEX IF NOT EXISTS idx_memories_user ON memories(user_id, id);
 """
 
 # sqlite MIGRATIONS 的三条（版本、名字）——PG 建完表后写进 schema_migrations
@@ -214,4 +222,5 @@ PG_MIGRATION_ROWS = [
     (13, "learning_attempts: 学习答题记录（主题/难度/题目/是否正确）"),
     (14, "learning_plans: 学习计划（主题/难度/标题/目标/步骤）"),
     (15, "learning_plan_progress: learning_plans.completed_steps（完成步骤）"),
+    (16, "memories: 用户长期记忆（偏好/背景/学习目标）"),
 ]

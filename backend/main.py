@@ -607,6 +607,40 @@ def set_mainline(payload: MainlineIn, request: Request):
     return {"mainline": mainline}
 
 
+class MemoryIn(BaseModel):
+    content: str
+
+
+@app.get("/memories")
+def get_memories(request: Request, limit: int = 100):
+    """当前用户的长期记忆列表（新的在前）。"""
+    from backend import memory
+    if limit < 1 or limit > 500:
+        raise HTTPException(status_code=400, detail="limit 必须在 1 到 500 之间")
+    items = memory.list_memories(user_id=_uid(request), limit=limit)
+    return {"memories": items, "total": len(items)}
+
+
+@app.post("/memories")
+def create_memory(payload: MemoryIn, request: Request):
+    """新增一条长期记忆（偏好/背景/学习目标）。"""
+    from backend import memory
+    try:
+        memory_id = memory.add_memory(_uid(request), payload.content)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"id": memory_id, "content": payload.content.strip()}
+
+
+@app.delete("/memories/{memory_id}")
+def remove_memory(memory_id: int, request: Request):
+    """删除当前用户的一条长期记忆。"""
+    from backend import memory
+    if not memory.delete_memory(memory_id, user_id=_uid(request)):
+        raise HTTPException(status_code=404, detail="记忆不存在")
+    return {"ok": True, "deleted": memory_id}
+
+
 @app.patch("/documents/{document_id}/status")
 def set_document_status(document_id: int, payload: dict, request: Request):
     """手动处理待分类内容：status = active / pending / skipped。

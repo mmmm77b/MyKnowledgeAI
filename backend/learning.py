@@ -54,7 +54,7 @@ PROMPT_TEMPLATE = """你是一位耐心的技术老师。请只依据下面给�
 讲解要求：{focus}
 术语要求：{terms}
 篇幅要求：{length}
-知识库资料：
+{memory}知识库资料：
 {context}
 
 只输出一个 JSON 对象，不要输出任何其他文字或代码块：
@@ -163,10 +163,16 @@ def build_lesson(topic, level="beginner", top_k=3, user_id=None):
         }
 
     guide = LEVEL_GUIDES[level]
+    try:
+        from backend import memory
+        mem = memory.memory_prompt(user_id) if user_id is not None else ""
+    except Exception:
+        mem = ""
     prompt = PROMPT_TEMPLATE.format(
         topic=topic, level_label=LEVEL_LABELS[level], context=_build_context(results),
         audience=guide["audience"], focus=guide["focus"],
         terms=guide["terms"], length=guide["length"],
+        memory=(mem + "\n") if mem else "",
     )
     try:
         raw = chat_with_llm(prompt, think=False)

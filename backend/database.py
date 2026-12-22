@@ -474,6 +474,21 @@ def _migration_015_learning_plan_progress(conn):
     _ensure_column(conn, "learning_plans", "completed_steps", "TEXT")
 
 
+def _migration_016_memories(conn):
+    """长期记忆：用户偏好/背景/学习目标（Agent 与学习讲解注入用）。"""
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS memories (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER DEFAULT 0,
+            content TEXT NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_memories_user ON memories(user_id, id)"
+    )
+
+
 MIGRATIONS = [
     (1, "baseline: documents/chunks/sources/items/ingest_tasks/sessions/messages/chunk_vec/crawl_lock",
      _migration_001_baseline),
@@ -491,6 +506,7 @@ MIGRATIONS = [
     (13, "learning_attempts: 学习答题记录（主题/难度/题目/是否正确）", _migration_013_learning_attempts),
     (14, "learning_plans: 学习计划（主题/难度/标题/目标/步骤）", _migration_014_learning_plans),
     (15, "learning_plan_progress: learning_plans.completed_steps（完成步骤）", _migration_015_learning_plan_progress),
+    (16, "memories: 用户长期记忆（偏好/背景/学习目标）", _migration_016_memories),
 ]
 
 

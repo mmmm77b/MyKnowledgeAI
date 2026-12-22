@@ -525,6 +525,86 @@ async function renderSettings(s) {
         saveBtn.disabled = false;
     });
 
+    // 长期记忆（Agent 与学习讲解会参考）
+    const memc = card("🧠 长期记忆", "保存你的偏好、背景或学习目标；Agent 与学习讲解会自动参考，可随时删除");
+    const memList = document.createElement("div");
+    const memMsg = document.createElement("div");
+    memMsg.className = "msg";
+    const memAddRow = document.createElement("div");
+    memAddRow.style.cssText = "display:flex;gap:6px;margin-top:8px;";
+    const memInput = document.createElement("input");
+    memInput.type = "text";
+    memInput.placeholder = "例如：我是 Java 转 Python，喜欢先看原理再看代码";
+    memInput.style.cssText = "flex:1;min-width:120px;font-size:13px;padding:7px 10px;" +
+        "border:1px solid #d0d7de;border-radius:8px;font-family:inherit;";
+    const memBtn = document.createElement("button");
+    memBtn.className = "btn";
+    memBtn.textContent = "添加记忆";
+    memBtn.style.cssText = "font-size:13px;padding:6px 14px;border-radius:8px;" +
+        "border:1px solid #1f2328;background:#1f2328;color:#fff;cursor:pointer;";
+    memAddRow.appendChild(memInput);
+    memAddRow.appendChild(memBtn);
+    memc.appendChild(memList);
+    memc.appendChild(memAddRow);
+    memc.appendChild(memMsg);
+    a.appendChild(memc);
+
+    async function loadMemories() {
+        try {
+            const resp = await fetch(API + "/memories");
+            const data = await resp.json();
+            if (!resp.ok) throw new Error(data.detail || ("HTTP " + resp.status));
+            memList.innerHTML = "";
+            const items = data.memories || [];
+            if (!items.length) {
+                const empty = document.createElement("div");
+                empty.className = "msg";
+                empty.textContent = "还没有长期记忆。";
+                memList.appendChild(empty);
+                return;
+            }
+            items.forEach(function (item) {
+                const rowEl = document.createElement("div");
+                rowEl.style.cssText = "display:flex;align-items:center;gap:8px;padding:5px 0;" +
+                    "border-bottom:1px solid #eef1f4;font-size:13px;";
+                const text = document.createElement("span");
+                text.style.cssText = "flex:1;white-space:pre-wrap;word-break:break-word;";
+                text.textContent = item.content;
+                const del = document.createElement("button");
+                del.className = "btn";
+                del.textContent = "删除";
+                del.style.cssText = "font-size:12px;padding:2px 8px;border-radius:6px;" +
+                    "border:1px solid #d0d7de;background:#fff;cursor:pointer;";
+                del.addEventListener("click", async function () {
+                    const r = await fetch(API + "/memories/" + item.id, { method: "DELETE" });
+                    if (r.ok) { loadMemories(); } else { memMsg.textContent = "删除失败"; }
+                });
+                rowEl.appendChild(text);
+                rowEl.appendChild(del);
+                memList.appendChild(rowEl);
+            });
+        } catch (e) { memMsg.textContent = "加载长期记忆失败：" + e.message; }
+    }
+    memBtn.addEventListener("click", async function () {
+        const content = memInput.value.trim();
+        if (!content) { memMsg.textContent = "请输入要记住的内容"; return; }
+        memBtn.disabled = true;
+        try {
+            const resp = await fetch(API + "/memories", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ content: content }),
+            });
+            const data = await resp.json();
+            if (!resp.ok) throw new Error(data.detail || ("HTTP " + resp.status));
+            memInput.value = "";
+            memMsg.textContent = "已添加，下次 Agent 运行 / 学习讲解会参考";
+            loadMemories();
+        } catch (e) { memMsg.textContent = "添加失败：" + e.message; }
+        memBtn.disabled = false;
+    });
+    loadMemories();
+
     // 改密码（鉴权开启时可用）
     const pc = card("🔒 改密码", "需要先开启鉴权（MKAI_AUTH=1）并登录");
     const oldP = document.createElement("input");
