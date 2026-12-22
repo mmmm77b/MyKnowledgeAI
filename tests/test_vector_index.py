@@ -59,7 +59,7 @@ def test_knn_returns_most_similar_first(test_db):
             )
             cid = cur.lastrowid
             conn.execute(
-                "INSERT INTO chunk_vec (chunk_id, embedding) VALUES (?, ?)",
+                "INSERT INTO chunk_vec (chunk_id, embedding, user_id) VALUES (?, ?, 0)",
                 (cid, _serialize(vec)),
             )
         conn.commit()
@@ -83,7 +83,7 @@ def test_search_similar_chunks_uses_knn(test_db, monkeypatch):
             "INSERT INTO chunks (document_id, chunk_index, content) VALUES (1, 0, '内容A')"
         )
         conn.execute(
-            "INSERT INTO chunk_vec (chunk_id, embedding) VALUES (?, ?)",
+            "INSERT INTO chunk_vec (chunk_id, embedding, user_id) VALUES (?, ?, 0)",
             (cur.lastrowid, _serialize(_mk_vec(1.0, 0.0, 0.0))),
         )
         conn.commit()
@@ -120,3 +120,97 @@ def test_chunk_service_writes_chunk_vec(test_db, monkeypatch):
         assert n == total
     finally:
         conn.close()
+
+
+def test_chunk_vec_has_user_id_column(test_db):
+    conn = database.get_connection()
+    try:
+        cols = [r[1] for r in conn.execute("PRAGMA table_info(chunk_vec)")]
+    finally:
+        conn.close()
+    assert "user_id" in cols
+
+
+def test_migration_026_rebuilds_chunk_vec_with_user(test_db):
+    """旧 chunk_vec（无 user_id 列）→ 重建并回填 user_id。"""
+    import json
+    conn = database.get_connection()
+    try:
+        conn.execute("DROP TABLE chunk_vec")
+        conn.execute(
+            f"CREATE VIRTUAL TABLE chunk_vec USING vec0("
+            f"chunk_id integer primary key, "
+            f"embedding float[{database.VECTOR_DIMENSION}] distance_metric=cosine)"
+        )
+        conn.execute("INSERT INTO documents (id, filename, content, user_id) "
+                     "VALUES (5, 'd5.txt', 'b', 5)")
+        conn.execute("INSERT INTO chunks (id, document_id, chunk_index, content, embedding) "
+                     "VALUES (50, 5, 0, 'c', ?)", (json.dumps(_mk_vec(1.0, 0.0, 0.0)),))
+        conn.execute("INSERT INTO chunk_vec (chunk_id, embedding) VALUES (50, ?)",
+                     (_serialize(_mk_vec(1.0, 0.0, 0.0)),))
+        conn.commit()
+        database._migration_026_chunk_vec_user(conn)
+        conn.commit()
+        row = conn.execute(
+            "SELECT user_id FROM chunk_vec WHERE chunk_id = 50").fetchone()
+        assert row is not None and row[0] == 5
+    finally:
+        conn.close()
+
+
+def test_knn_search_user_filter_no_leak(test_db):
+    """多用户 KNN：其他用户 chunk 很多时，过滤后仍能找到当前用户的命中（不再漏检）。"""
+    conn = database.get_connection()
+    try:
+        conn.execute("INSERT INTO documents (id, filename, content, user_id) "
+                     "VALUES (1, 'u1.txt', 'body', 1)")
+        conn.execute("INSERT INTO documents (id, filename, content, user_id) "
+                     "VALUES (2, 'u2.txt', 'body', 2)")
+        # user 2 有 60 条几乎同向的 chunk，会把全局 top-50 占满
+        for i in range(60):
+            cur = conn.execute(
+                "INSERT INTO chunks (document_id, chunk_index, content) VALUES (2, ?, ?)",
+                (i, f"u2-chunk-{i}"),
+            )
+            conn.execute(
+                "INSERT INTO chunk_vec (chunk_id, embedding, user_id) VALUES (?, ?, 2)",
+                (cur.lastrowid, _serialize(_mk_vec(1.0, 0.0, 0.0))),
+            )
+        cur = conn.execute(
+            "INSERT INTO chunks (document_id, chunk_index, content) VALUES (1, 0, 'u1-chunk')")
+        u1_chunk_id = cur.lastrowid
+        conn.execute(
+            "INSERT INTO chunk_vec (chunk_id, embedding, user_id) VALUES (?, ?, 1)",
+            (u1_chunk_id, _serialize(_mk_vec(0.9, 0.1, 0.0))),
+        )
+        conn.commit()
+
+        got = retryeval._knn_search(conn, _mk_vec(1.0, 0.0, 0.0), top_k=1, user_id=1)
+        assert len(got) == 1
+        assert got[0]["content"] == "u1-chunk"
+
+        # 不按用户过滤时，全局 top-1 是 user 2 的 chunk
+        any_user = retryeval._knn_search(conn, _mk_vec(1.0, 0.0, 0.0), top_k=1)
+        assert any_user[0]["document_id"] == 2
+    finally:
+        conn.close()
+
+
+def test_chunk_service_sets_chunk_vec_user_id(test_db, monkeypatch):
+    """save_document_chunks 写 chunk_vec 时带上文档的 user_id。"""
+    monkeypatch.setattr(chunk_service, "get_embeddings",
+                        lambda texts: [_mk_vec(0.1, 0.2, 0.3) for _ in texts])
+    conn = database.get_connection()
+    try:
+        conn.execute("INSERT INTO documents (id, filename, content, user_id) "
+                     "VALUES (1, 'u7.txt', 'body', 7)")
+        conn.commit()
+    finally:
+        conn.close()
+    chunk_service.save_document_chunks(1, "这是一段测试文本。" * 20)
+    conn = database.get_connection()
+    try:
+        uids = [r[0] for r in conn.execute("SELECT user_id FROM chunk_vec").fetchall()]
+    finally:
+        conn.close()
+    assert uids and all(u == 7 for u in uids)

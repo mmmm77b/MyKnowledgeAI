@@ -51,6 +51,9 @@ def save_document_chunks(document_id: int, text: str):
     cursor = conn.cursor()
     use_vec = bool(vec_available())
     use_pgvec = bool(pgvector_available()) if not use_vec else False
+    doc_row = conn.execute(
+        "SELECT user_id FROM documents WHERE id = ?", (document_id,)).fetchone()
+    doc_uid = int(doc_row["user_id"] or 0) if doc_row else 0
 
     try:
         # 删除该文档以前的知识片段
@@ -98,8 +101,8 @@ def save_document_chunks(document_id: int, text: str):
                     continue
                 if use_vec:
                     cursor.execute(
-                        "INSERT INTO chunk_vec (chunk_id, embedding) VALUES (?, ?)",
-                        (chunk_id, _serialize_vector(vector)),
+                        "INSERT INTO chunk_vec (chunk_id, embedding, user_id) VALUES (?, ?, ?)",
+                        (chunk_id, _serialize_vector(vector), doc_uid),
                     )
                 elif use_pgvec:
                     cursor.execute(
@@ -126,8 +129,9 @@ def reindex_missing_vectors(limit=50):
     conn = get_connection()
     try:
         rows = conn.execute(
-            "SELECT id, content FROM chunks "
-            "WHERE COALESCE(vector_status, 'ok') != 'ok' ORDER BY id LIMIT ?",
+            "SELECT c.id AS id, c.content AS content, COALESCE(d.user_id, 0) AS user_id "
+            "FROM chunks c LEFT JOIN documents d ON d.id = c.document_id "
+            "WHERE COALESCE(c.vector_status, 'ok') != 'ok' ORDER BY c.id LIMIT ?",
             (limit,),
         ).fetchall()
         remaining = conn.execute(
@@ -172,8 +176,8 @@ def reindex_missing_vectors(limit=50):
             if use_vec:
                 cursor.execute("DELETE FROM chunk_vec WHERE chunk_id = ?", (row["id"],))
                 cursor.execute(
-                    "INSERT INTO chunk_vec (chunk_id, embedding) VALUES (?, ?)",
-                    (row["id"], _serialize_vector(vector)),
+                    "INSERT INTO chunk_vec (chunk_id, embedding, user_id) VALUES (?, ?, ?)",
+                    (row["id"], _serialize_vector(vector), int(row["user_id"] or 0)),
                 )
             elif use_pgvec:
                 cursor.execute(

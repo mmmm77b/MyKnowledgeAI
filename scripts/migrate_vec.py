@@ -26,17 +26,19 @@ def main():
     try:
         rows = conn.execute(
             """
-            SELECT id, embedding FROM chunks
-            WHERE embedding IS NOT NULL AND embedding != ''
-              AND id NOT IN (SELECT chunk_id FROM chunk_vec)
+            SELECT c.id AS id, c.embedding AS embedding, COALESCE(d.user_id, 0) AS user_id
+            FROM chunks c LEFT JOIN documents d ON d.id = c.document_id
+            WHERE c.embedding IS NOT NULL AND c.embedding != ''
+              AND c.id NOT IN (SELECT chunk_id FROM chunk_vec)
             """
         ).fetchall()
         print(f"待回填 {len(rows)} 条")
         for row in rows:
             vector = json.loads(row["embedding"])
             conn.execute(
-                "INSERT INTO chunk_vec (chunk_id, embedding) VALUES (?, ?)",
-                (row["id"], sqlite_vec.serialize_float32(list(vector))),
+                "INSERT INTO chunk_vec (chunk_id, embedding, user_id) VALUES (?, ?, ?)",
+                (row["id"], sqlite_vec.serialize_float32(list(vector)),
+                 int(row["user_id"] or 0)),
             )
         conn.commit()
         total = conn.execute("SELECT COUNT(*) FROM chunk_vec").fetchone()[0]

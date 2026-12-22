@@ -294,4 +294,5 @@ PG_MIGRATION_ROWS = [
     (23, "agent_approval_session: agent_approvals.session_id（审批关联会话）"),
     (24, "spaces: 知识空间（spaces 表 + documents.space_id）"),
     (25, "embedding_meta: chunks.vector_status/vector_error + embedding_meta 模型版本"),
+    (26, "chunk_vec_user: chunk_vec 加 user_id 元数据列（多用户 KNN 过滤）"),
 ]

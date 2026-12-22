@@ -616,6 +616,46 @@ def _migration_025_embedding_meta(conn):
     )
 
 
+def _migration_026_chunk_vec_user(conn):
+    """chunk_vec 加 user_id 元数据列：多用户 KNN 在 SQL 里过滤，不再事后过滤漏检。
+
+    sqlite-vec 的 vec0 虚表不支持 ALTER ADD COLUMN → 重建并回填（chunks.embedding 是 JSON）。
+    """
+    if not _vec_available:
+        return
+    try:
+        cols = [r[1] for r in conn.execute("PRAGMA table_info(chunk_vec)")]
+    except Exception:
+        cols = []
+    if "user_id" in cols:
+        return
+    conn.execute("DROP TABLE IF EXISTS chunk_vec")
+    conn.execute(f"""
+        CREATE VIRTUAL TABLE chunk_vec USING vec0(
+            chunk_id integer primary key,
+            embedding float[{VECTOR_DIMENSION}] distance_metric=cosine,
+            user_id integer
+        )
+    """)
+    import json as _json
+    import sqlite_vec
+
+    rows = conn.execute(
+        "SELECT c.id AS id, c.embedding AS embedding, COALESCE(d.user_id, 0) AS user_id "
+        "FROM chunks c LEFT JOIN documents d ON d.id = c.document_id "
+        "WHERE c.embedding IS NOT NULL AND c.embedding != ''"
+    ).fetchall()
+    for r in rows:
+        try:
+            vec = _json.loads(r["embedding"])
+            conn.execute(
+                "INSERT INTO chunk_vec (chunk_id, embedding, user_id) VALUES (?, ?, ?)",
+                (r["id"], sqlite_vec.serialize_float32(vec), int(r["user_id"] or 0)),
+            )
+        except Exception:
+            continue
+
+
 MIGRATIONS = [
     (1, "baseline: documents/chunks/sources/items/ingest_tasks/sessions/messages/chunk_vec/crawl_lock",
      _migration_001_baseline),
@@ -646,6 +686,8 @@ MIGRATIONS = [
     (24, "spaces: 知识空间（spaces 表 + documents.space_id）", _migration_024_spaces),
     (25, "embedding_meta: chunks.vector_status/vector_error + embedding_meta 模型版本",
      _migration_025_embedding_meta),
+    (26, "chunk_vec_user: chunk_vec 加 user_id 元数据列（多用户 KNN 过滤）",
+     _migration_026_chunk_vec_user),
 ]
 
 

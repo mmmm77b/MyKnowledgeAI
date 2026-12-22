@@ -13,30 +13,37 @@ def _serialize(vector):
 def _knn_search(conn, query_vector, top_k, user_id=None):
     """用 chunk_vec 虚表做 KNN（cosine 距离）。返回 [] 表示没索引可用。
 
-    user_id 给了 → 只看该用户的文档（JOIN documents）。
-    注意：sqlite-vec 的 k= 之外再加 JOIN 过滤可能不被支持 —— 所以这里
-    先按大一点的 k 取，再用文档归属过滤。
+    user_id 给了 → 用 vec0 的 user_id 元数据列在 SQL 里过滤（WHERE v.user_id = ?）。
+    旧做法「先全局 KNN 取 top-k，再在 Python 里按 user_id 过滤」会在其他用户
+    chunk 很多时把目标用户的命中挤出 k → 漏检；现在过滤在 KNN 过程里做。
     """
-    fetch_k = top_k if user_id is None else max(top_k * 5, 50)
     try:
-        rows = conn.execute(
-            """
-            SELECT c.id AS chunk_id, c.document_id, c.chunk_index, c.content,
-                   v.distance AS distance
-            FROM chunk_vec v
-            JOIN chunks c ON c.id = v.chunk_id
-            WHERE v.embedding MATCH ? AND k = ?
-            ORDER BY v.distance
-            """,
-            (_serialize(query_vector), fetch_k),
-        ).fetchall()
+        if user_id is None:
+            rows = conn.execute(
+                """
+                SELECT c.id AS chunk_id, c.document_id, c.chunk_index, c.content,
+                       v.distance AS distance
+                FROM chunk_vec v
+                JOIN chunks c ON c.id = v.chunk_id
+                WHERE v.embedding MATCH ? AND k = ?
+                ORDER BY v.distance
+                """,
+                (_serialize(query_vector), top_k),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """
+                SELECT c.id AS chunk_id, c.document_id, c.chunk_index, c.content,
+                       v.distance AS distance
+                FROM chunk_vec v
+                JOIN chunks c ON c.id = v.chunk_id
+                WHERE v.embedding MATCH ? AND k = ? AND v.user_id = ?
+                ORDER BY v.distance
+                """,
+                (_serialize(query_vector), top_k, int(user_id)),
+            ).fetchall()
     except Exception:
         return []
-
-    if user_id is not None:
-        allowed = {r[0] for r in conn.execute(
-            "SELECT id FROM documents WHERE user_id = ?", (user_id,))}
-        rows = [r for r in rows if r["document_id"] in allowed][:top_k]
 
     return [
         {
