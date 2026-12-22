@@ -109,6 +109,17 @@ def test_disabled_by_default(client):
     assert client.get("/documents").status_code == 200
 
 
+def test_register_can_be_disabled(client, monkeypatch):
+    """MKAI_ALLOW_REGISTER=0 时公开注册返回 403。"""
+    monkeypatch.setenv("MKAI_ALLOW_REGISTER", "0")
+    r = client.post("/auth/register", json={"username": "nobody", "password": "pw1234"})
+    assert r.status_code == 403
+
+    monkeypatch.setenv("MKAI_ALLOW_REGISTER", "1")
+    r = client.post("/auth/register", json={"username": "someone", "password": "pw1234"})
+    assert r.status_code == 200
+
+
 def test_users_table_exists(test_db):
     from backend.database import get_connection, get_schema_version
 

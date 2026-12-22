@@ -140,3 +140,24 @@ def test_mcp_server_validation(client, monkeypatch, tmp_path):
     monkeypatch.setattr(mcp_client, "CONFIG_PATH", tmp_path / "mcp_servers.json")
     assert client.post("/mcp/servers", json={"name": "", "command": "npx"}).status_code == 400
     assert client.post("/mcp/servers", json={"name": "x", "command": ""}).status_code == 400
+
+
+def test_server_params_env_whitelist(monkeypatch):
+    """子进程 env 只传白名单 + 显式配置，不继承密钥类环境变量。"""
+    from backend import mcp_client
+    monkeypatch.setenv("MKAI_AUTH_SECRET", "topsecret")
+    monkeypatch.setenv("MKAI_LLM_API_KEY", "sk-abc")
+    monkeypatch.setenv("PATH", r"C:\Windows\System32")
+    monkeypatch.setenv("MY_CUSTOM_VAR", "custom")
+
+    params = mcp_client._server_params({
+        "name": "s", "command": "npx", "args": [],
+        "env": {"EXTRA": "1"},
+    })
+    env = params.env
+    assert "PATH" in env
+    assert env["EXTRA"] == "1"
+    # 密钥类变量不得泄漏给子进程
+    assert "MKAI_AUTH_SECRET" not in env
+    assert "MKAI_LLM_API_KEY" not in env
+    assert "MY_CUSTOM_VAR" not in env

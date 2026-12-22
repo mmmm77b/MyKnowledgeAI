@@ -6,11 +6,14 @@
 """
 
 import re
+import ipaddress
+import socket
 import ssl
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
+from urllib.parse import urljoin, urlparse
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -48,22 +51,77 @@ def get_session():
     return _session
 
 
+def _is_private_ip(ip):
+    """SSRF 防护：内网/环回/链路本地/保留/多播/未指定 都算「不该抓的地址」。"""
+    return (ip.is_private or ip.is_loopback or ip.is_link_local
+            or ip.is_reserved or ip.is_multicast or ip.is_unspecified)
+
+
+def validate_url(url):
+    """SSRF 防护：只允许 http/https，并拒绝内网地址。
+
+    返回 (ok, reason)。域名会先 DNS 解析，解析出的任一 IP 是内网就拒绝。
+    （大白话：防「让服务去抓自己电脑内部地址」的漏洞。）
+    """
+    try:
+        parsed = urlparse(url or "")
+    except Exception:
+        return False, "URL 无法解析"
+    if parsed.scheme.lower() not in ("http", "https"):
+        return False, "只允许 http / https 链接"
+    host = (parsed.hostname or "").strip()
+    if not host:
+        return False, "URL 缺少主机名"
+
+    # 主机名本身是 IP
+    try:
+        if _is_private_ip(ipaddress.ip_address(host)):
+            return False, "不允许访问内网地址"
+        return True, ""
+    except ValueError:
+        pass  # 不是 IP，是域名 → 走 DNS 解析
+
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except Exception:
+        return False, "域名无法解析"
+    for info in infos:
+        addr = info[4][0]
+        try:
+            if _is_private_ip(ipaddress.ip_address(addr)):
+                return False, "不允许访问内网地址"
+        except ValueError:
+            continue
+    return True, ""
+
+
 def http_get(url, timeout=10, ua=DEFAULT_UA, referer=None):
     """GET 一个地址，返回 requests.Response（已 raise_for_status）。
 
     referer：有些站点的 WAF 要求带来源页（CSDN 不带会返回 521）。
+    重定向逐跳校验：每跳之前先 validate_url，防止 302 到内网/云元数据地址绕过初始校验。
     """
     headers = {"User-Agent": ua, "Accept": "*/*"}
     if referer:
         headers["Referer"] = referer
-    resp = get_session().get(
-        url,
-        timeout=timeout,
-        headers=headers,
-        allow_redirects=True,
-    )
-    resp.raise_for_status()
-    return resp
+    session = get_session()
+    current = url
+    for _ in range(5 + 1):
+        ok, reason = validate_url(current)
+        if not ok:
+            raise requests.exceptions.InvalidURL(f"拒绝访问：{reason}")
+        resp = session.get(current, timeout=timeout, headers=headers,
+                           allow_redirects=False)
+        if resp.is_redirect:
+            location = resp.headers.get("location")
+            if not location:
+                resp.raise_for_status()
+                return resp
+            current = urljoin(current, location)
+            continue
+        resp.raise_for_status()
+        return resp
+    raise requests.exceptions.TooManyRedirects("重定向次数过多")
 
 
 # ---------------------------------------------------------------- HTML 抽正文

@@ -207,7 +207,16 @@ class AuthRequest(BaseModel):
 
 @app.post("/auth/register")
 def auth_register(payload: AuthRequest):
-    """注册新用户（用户名 3-32 位，密码至少 4 位）。"""
+    """注册新用户（用户名 3-32 位，密码至少 4 位）。
+
+    设置 MKAI_ALLOW_REGISTER=0 关闭公开注册（多用户/公网暴露时建议关闭，
+    首个管理员可先注册后关闭，或用 /auth/users 由管理员建号）。
+    """
+    import os as _os
+    allow = (_os.environ.get("MKAI_ALLOW_REGISTER") or "1").strip().lower()
+    if allow in ("0", "false", "no", "off"):
+        raise HTTPException(status_code=403, detail="注册已关闭，请联系管理员创建账号")
+
     username = (payload.username or "").strip()
     password = payload.password or ""
     if not (3 <= len(username) <= 32):

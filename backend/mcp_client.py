@@ -85,13 +85,21 @@ def _has_sdk():
 
 # ---------------------------------------------------------------- 异步调用
 
+# 子进程只传最小环境变量白名单（防止 MCP 子进程继承 MKAI_AUTH_SECRET / LLM API key 等密钥）。
+# 需要额外变量的 server 在配置里显式写 env。
+SAFE_ENV_KEYS = (
+    "PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "SystemRoot",
+    "TEMP", "TMP", "LANG", "LC_ALL", "COMSPEC",
+)
+
+
 def _server_params(server):
     """把一个 server 配置 → StdioServerParameters。"""
     from mcp.client.stdio import StdioServerParameters
 
-    env = None
+    env = {k: os.environ[k] for k in SAFE_ENV_KEYS if k in os.environ}
     if server.get("env"):
-        env = {**os.environ, **{k: str(v) for k, v in server["env"].items()}}
+        env.update({k: str(v) for k, v in server["env"].items()})
     return StdioServerParameters(
         command=server["command"],
         args=list(server.get("args") or []),
