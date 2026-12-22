@@ -623,3 +623,48 @@ def test_collab_approval_endpoint_dispatches(client, monkeypatch):
     assert seen == {"mode": "collab", "approved": True}
     saved = client.get(f"/agent/runs/{done['run_id']}").json()
     assert saved["agent_role"] == "multi"
+
+
+def test_detect_conflicts_flags_duplicate_task_and_answer():
+    from backend import collab
+    rs = [
+        {"role": "researcher", "task": "研究 RAG 的核心流程",
+         "answer": "相同的答案文本内容足够长足够长"},
+        {"role": "tutor", "task": "研究 RAG 的核心流程",
+         "answer": "相同的答案文本内容足够长足够长"},
+    ]
+    sigs = collab.detect_conflicts(rs)
+    types = {s["type"] for s in sigs}
+    assert "duplicate_task" in types
+    assert "duplicate_answer" in types
+
+
+def test_detect_conflicts_flags_contradiction():
+    from backend import collab
+    rs = [
+        {"task": "A 方案可行吗", "answer": "这个方案可以，我建议采用。"},
+        {"task": "B 方案检查", "answer": "这个方案不可以，存在风险。"},
+    ]
+    sigs = collab.detect_conflicts(rs)
+    assert any(s["type"] == "contradiction" for s in sigs)
+    assert "可以" in sigs[0]["detail"]
+
+
+def test_finish_records_conflict_signal_step(monkeypatch):
+    from backend import collab
+    monkeypatch.setattr(collab, "chat_with_llm", lambda prompt, think=False: "汇总答案")
+    results = [
+        {"role": "researcher", "task": "方案是否可行", "answer": "可以，方案没问题。"},
+        {"role": "coder", "task": "方案安全评估", "answer": "不可以，存在漏洞。"},
+    ]
+    out = collab._finish("问题", [], results, [], None)
+    assert out["conflicts"]
+    assert any(st.get("type") == "conflict_signal" for st in out["steps"])
+
+    ok_results = [
+        {"role": "a", "task": "x", "answer": "正常结论一"},
+        {"role": "b", "task": "y", "answer": "正常结论二"},
+    ]
+    out2 = collab._finish("问题", [], ok_results, [], None)
+    assert out2["conflicts"] == []
+    assert not any(st.get("type") == "conflict_signal" for st in out2["steps"])

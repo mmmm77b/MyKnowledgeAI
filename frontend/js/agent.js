@@ -175,6 +175,15 @@ function renderStep(step) {
     } else if (step.type === "tool_rejected") {
         tag.textContent = "已拒绝工具 " + (step.tool || "");
         box.appendChild(tag);
+    } else if (step.type === "conflict_signal") {
+        tag.textContent = "冲突信号（确定性检测）";
+        box.appendChild(tag);
+        (step.signals || []).forEach(function (sig) {
+            const line = document.createElement("div");
+            line.className = "msg";
+            line.textContent = "· [" + (sig.type || "") + "] " + (sig.detail || "");
+            box.appendChild(line);
+        });
     } else {
         tag.textContent = step.type || "step";
         box.appendChild(tag);

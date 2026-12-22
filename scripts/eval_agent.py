@@ -97,6 +97,7 @@ def score_run(item, result):
         "preview_hit": preview_hit,
         "tools": sorted(tools),
         "steps": len(steps),
+        "conflicts": len(result.get("conflicts") or []),
     }
 
 
@@ -178,6 +179,7 @@ def evaluate(items, max_steps=5, runner=None, resumer=None, collab_runner=None):
                 "preview_hit": False,
                 "tools": [],
                 "steps": 0,
+                "conflicts": 0,
                 "elapsed_ms": int((time.perf_counter() - started) * 1000),
                 "error": f"{type(exc).__name__}: {exc}",
             }
@@ -209,6 +211,7 @@ def summarize(details):
         "pass_rate": round(passed / total, 4) if total else 0.0,
         "avg_steps": round(sum(steps) / total, 2) if total else 0.0,
         "avg_elapsed_ms": round(sum(elapsed) / len(elapsed)) if elapsed else None,
+        "conflict_signals": sum(d.get("conflicts", 0) for d in details),
         "by_category": by_category,
     }
 

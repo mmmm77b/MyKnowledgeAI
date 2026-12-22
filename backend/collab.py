@@ -164,13 +164,102 @@ def _format_results(results):
     return "\n\n".join(lines) or "（没有子任务结果）"
 
 
+# 确定性「结论矛盾」关键词对（正 / 反）
+_CONFLICT_PAIRS = [
+    ("可以", "不可以"), ("可以", "不能"), ("支持", "不支持"), ("适合", "不适合"),
+    ("需要", "不需要"), ("推荐", "不推荐"), ("是", "不是"), ("有", "没有"),
+    ("正确", "错误"), ("有效", "无效"), ("能用", "不能用"), ("值得", "不值得"),
+]
+
+
+def _norm_conflict_text(s):
+    return re.sub(r"\s+", "", str(s or "")).lower()
+
+
+def _char_bigrams(s):
+    s = _norm_conflict_text(s)
+    if len(s) < 2:
+        return set()
+    return {s[i:i + 2] for i in range(len(s) - 1)}
+
+
+def _jaccard(a, b):
+    if not a and not b:
+        return 0.0
+    union = a | b
+    return len(a & b) / len(union) if union else 0.0
+
+
+def _polarity(text, pos, neg):
+    """1 = 只含正面词；-1 = 只含反面词；0 = 无/两者都有（分不出来）。"""
+    t = str(text or "")
+    has_neg = neg in t
+    has_pos = pos in t.replace(neg, "")
+    if has_neg and not has_pos:
+        return -1
+    if has_pos and not has_neg:
+        return 1
+    return 0
+
+
+def detect_conflicts(results):
+    """对子任务结果做确定性的「重复 / 矛盾」信号检测（不调模型，可解释）。
+
+    返回 list[dict]：{"type": ..., "indices": [i, j], "detail": "..."}
+    type 取值：duplicate_task（子任务几乎相同）、duplicate_answer（答案几乎相同）、
+               contradiction（同一关键词对结论相反）。
+    """
+    rs = list(results or [])
+    n = len(rs)
+    signals = []
+    for i in range(n):
+        for j in range(i + 1, n):
+            a, b = rs[i], rs[j]
+            # 1) 子任务重复（相同问题被派了两次）
+            ta, tb = _char_bigrams(a.get("task")), _char_bigrams(b.get("task"))
+            if ta and tb and _jaccard(ta, tb) >= 0.7:
+                signals.append({
+                    "type": "duplicate_task", "indices": [i, j],
+                    "detail": f"子任务 {i + 1} 与 {j + 1} 几乎相同："
+                              f"「{str(a.get('task') or '')[:60]}」",
+                })
+            # 2) 答案几乎相同（重复回答，不是冲突但浪费）
+            aa, bb = _norm_conflict_text(a.get("answer")), _norm_conflict_text(b.get("answer"))
+            if len(aa) >= 10 and aa == bb:
+                signals.append({
+                    "type": "duplicate_answer", "indices": [i, j],
+                    "detail": f"子任务 {i + 1} 与 {j + 1} 的回答完全相同（长度 {len(aa)}）",
+                })
+            # 3) 结论关键词矛盾（一个说「可以」、另一个说「不可以」）
+            for pos, neg in _CONFLICT_PAIRS:
+                pa, pb = _polarity(a.get("answer"), pos, neg), _polarity(b.get("answer"), pos, neg)
+                if pa * pb == -1:
+                    pos_side = i if pa == 1 else j
+                    neg_side = j if pa == 1 else i
+                    signals.append({
+                        "type": "contradiction", "indices": [i, j],
+                        "detail": f"子任务 {pos_side + 1} 说「{pos}」、子任务 {neg_side + 1} 说「{neg}」"
+                                  f"（关键词：{pos} / {neg}）",
+                    })
+                    break
+    return signals
+
+
+def _conflict_hint(signals):
+    if not signals:
+        return ""
+    lines = [f"- {s['detail']}" for s in signals]
+    return "\n\n系统检测到的确定性冲突信号（只作参考，请按证据判断）：\n" + "\n".join(lines)
+
+
 def synthesize(question, results, history=None):
     """汇总子任务结果；模型失败/返回空时退回收到的结果拼接。"""
+    signals = detect_conflicts(results)
     prompt = SYNTH_PROMPT_TEMPLATE.format(
         results=_format_results(results),
         question=question,
         history=_history_text(history),
-    )
+    ) + _conflict_hint(signals)
     try:
         answer = str(chat_with_llm(prompt, think=False) or "").strip()
     except Exception as exc:
@@ -237,6 +326,9 @@ def _plan_text(tasks):
 
 def _finish(question, tasks, results, steps, history):
     answer = synthesize(question, results, history)
+    conflicts = detect_conflicts(results)
+    if conflicts:
+        steps.append({"type": "conflict_signal", "signals": conflicts})
     steps.append({"type": "final", "text": answer})
     return {
         "answer": answer,
@@ -248,6 +340,7 @@ def _finish(question, tasks, results, steps, history):
         "role_label": MULTI_LABEL,
         "tasks": tasks,
         "results": results,
+        "conflicts": conflicts,
     }
 
 
