@@ -215,7 +215,7 @@ async function renderSettings(s) {
 
     // MCP Server 侧（对外暴露知识库给外部 AI 客户端）
     const mcpCard = card("MCP Server（对外提供知识库）",
-        "外部 AI 客户端（Claude 桌面版 / IDE）可以通过 MCP 调用你的知识库：search_kb / ask_kb / kb_stats");
+        "外部 AI 客户端（Claude 桌面版 / IDE）可以通过 MCP 调用你的知识库：工具 search_kb / ask_kb / kb_stats，资源 kb://documents、kb://documents/{id}，提示词 ask_kb / explain_document");
     const code = document.createElement("pre");
     code.style.cssText = "background:#f6f8fa;padding:10px 12px;border-radius:8px;font-size:12px;" +
         "overflow:auto;margin:6px 0;white-space:pre-wrap;word-break:break-all;";

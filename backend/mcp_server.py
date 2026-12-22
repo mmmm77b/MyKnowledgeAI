@@ -18,7 +18,15 @@
 工具：
 - search_kb(query, top_k=5) → 混合检索（向量+BM25+重排），返回片段列表
 - ask_kb(question, top_k=3) → RAG 问答，带引用来源
-- stats() → 知识库规模（文档数 / 片段数）
+- kb_stats() → 知识库规模（文档数 / 片段数）
+
+资源（Resources）：
+- kb://documents → 知识库文档列表（id / 标题 / 来源 / 状态 / 片段数）
+- kb://documents/{doc_id} → 单篇文档正文（截断到 8000 字）与摘要
+
+提示词（Prompts）：
+- ask_kb(question, top_k=3) → 让外部客户端先检索知识库再带引用回答
+- explain_document(document_id, level=beginner) → 基于指定文档做分级讲解
 
 注意：这是 MCP Server 侧（对外提供知识库），不是 mcp_client.py（Agent 用外部工具）。
 """
@@ -107,6 +115,107 @@ def kb_stats() -> str:
     finally:
         conn.close()
     return json.dumps({"documents": docs, "chunks": chunks}, ensure_ascii=False)
+
+
+@mcp.resource("kb://documents", name="documents", mime_type="application/json",
+              description="MyKnowledgeAI 知识库文档列表（最多 200 篇：id / 标题 / 来源 / 状态 / 片段数）")
+def documents_resource() -> str:
+    """列出知识库里的文档（新的在前）。"""
+    _ensure_backend_path()
+    from backend.database import get_connection
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            """
+            SELECT d.id, d.title, d.filename, d.source_url, d.status, d.summary,
+                   d.created_at,
+                   (SELECT COUNT(*) FROM chunks c WHERE c.document_id = d.id) AS chunk_count
+            FROM documents d
+            ORDER BY d.id DESC
+            LIMIT 200
+            """
+        ).fetchall()
+    finally:
+        conn.close()
+    docs = [
+        {
+            "id": row["id"],
+            "title": row["title"] or row["filename"] or f"文档 #{row['id']}",
+            "source_url": row["source_url"] or "",
+            "status": row["status"] or "",
+            "summary": (row["summary"] or "")[:300],
+            "chunk_count": row["chunk_count"],
+        }
+        for row in rows
+    ]
+    return json.dumps({"count": len(docs), "documents": docs}, ensure_ascii=False)
+
+
+@mcp.resource("kb://documents/{doc_id}", name="document", mime_type="application/json",
+              description="读取知识库单篇文档：标题 / 摘要 / 正文（截断到 8000 字）/ 原始链接")
+def document_resource(doc_id: str) -> str:
+    """读取单篇文档正文。"""
+    _ensure_backend_path()
+    from backend.database import get_connection
+    try:
+        document_id = int(str(doc_id).strip())
+    except (TypeError, ValueError):
+        return json.dumps({"error": "doc_id 必须是整数"}, ensure_ascii=False)
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT id, title, filename, source_url, status, summary, content, created_at "
+            "FROM documents WHERE id = ?",
+            (document_id,),
+        ).fetchone()
+    finally:
+        conn.close()
+    if row is None:
+        return json.dumps({"error": f"文档 {document_id} 不存在"}, ensure_ascii=False)
+    content = row["content"] or ""
+    return json.dumps(
+        {
+            "id": row["id"],
+            "title": row["title"] or row["filename"] or f"文档 #{row['id']}",
+            "source_url": row["source_url"] or "",
+            "status": row["status"] or "",
+            "summary": row["summary"] or "",
+            "created_at": str(row["created_at"] or ""),
+            "content": content[:8000],
+            "truncated": len(content) > 8000,
+        },
+        ensure_ascii=False,
+    )
+
+
+@mcp.prompt(name="ask_kb", description="让外部 AI 客户端先检索 MyKnowledgeAI 知识库，再基于资料带引用回答")
+def ask_kb_prompt(question: str, top_k: str = "3") -> str:
+    """生成一个 RAG 问答提示词。"""
+    try:
+        k = max(1, min(int(top_k), 10))
+    except (TypeError, ValueError):
+        k = 3
+    return (
+        "请使用 MyKnowledgeAI 提供的 MCP 工具回答下面的问题。\n\n"
+        f"问题：{question}\n\n"
+        "要求：\n"
+        f"1. 先调用 search_kb（或 ask_kb，top_k={k}）检索本地知识库；\n"
+        "2. 回答只依据检索到的资料，并标注来源文档标题；\n"
+        "3. 知识库里没有相关内容时明确说明，不要用通用知识编造具体细节。"
+    )
+
+
+@mcp.prompt(name="explain_document", description="让外部 AI 客户端基于知识库中某篇文档做分级讲解")
+def explain_document_prompt(document_id: str, level: str = "beginner") -> str:
+    """生成基于指定文档的讲解提示词。"""
+    level_text = str(level or "beginner").strip()[:20] or "beginner"
+    return (
+        f"请阅读 MyKnowledgeAI 知识库中的文档 {document_id}，并做一段 {level_text} 难度的中文讲解。\n"
+        "步骤：\n"
+        f"1. 调用资源 kb://documents/{document_id} 读取文档内容；\n"
+        "2. 先说明文档解决什么问题，再分点讲清核心概念与关键步骤；\n"
+        "3. 讲解只依据文档内容，不确定的地方明确说明。"
+    )
 
 
 def main():

@@ -7,6 +7,7 @@
 
 ### Improved
 
+- **MCP Resources 与 Prompts**：MCP Server 新增资源 `kb://documents`（文档列表）与 `kb://documents/{doc_id}`（单篇正文/摘要，截断 8000 字），以及提示词 `ask_kb(question, top_k)`、`explain_document(document_id, level)`；设置页 MCP Server 说明同步更新（settings.js v38）
 - **AI 行业简报**：新增 `backend/briefing.py` 与 `GET /briefing/daily`、`POST /briefing/save`：聚合近期热点（多源聚类 + 打分），可选 LLM 生成 headline/overview/key_points（失败退回规则摘要），输出 Markdown；保存到知识库时作为文档入库并切片向量（同用户同名/同内容去重）；热点页新增“生成今日简报”按钮、简报卡片与“保存到知识库”（hotspots.js v41）
 - **用户长期记忆**：新增 `backend/memory.py`、`memories` 表（迁移 v16，SQLite/PostgreSQL 同步）与 `GET/POST/DELETE /memories`；Agent 系统提示与学习讲解自动注入用户长期记忆（偏好/背景/学习目标）；Agent 新增 `remember` 工具（仅用户明确要求记住时写入）；设置页“账户”新增长期记忆卡片，可添加与删除（settings.js v37）
 - **相关文档（跨文档知识关联）**：新增 `backend/related.py` 与 `GET /documents/{id}/related?top_k=5`，按文档全部片段向量均值计算余弦相似度，返回同一用户范围内最相似的其他文档（排除自身、无向量返回空、他人文档 404）；知识库文档详情新增“相关文档”列表，可点“查看”定位并展开对应文档（library.js v45）

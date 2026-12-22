@@ -59,3 +59,66 @@ def test_mcp_search_kb_returns_document_title(test_db, monkeypatch):
         mcp.call_tool("search_kb", {"query": "RAG", "top_k": 2})
     ).content[0].text)
     assert data["results"][0]["title"] == "检索增强生成 RAG 入门"
+
+
+def test_mcp_server_lists_resources_and_prompts():
+    resources = asyncio.run(mcp.list_resources())
+    uris = [str(r.uri) for r in resources]
+    assert "kb://documents" in uris
+
+    templates = asyncio.run(mcp.list_resource_templates())
+    template_uris = [str(t.uri_template) for t in templates]
+    assert any("kb://documents/" in uri and "doc_id" in uri for uri in template_uris)
+
+    prompts = asyncio.run(mcp.list_prompts())
+    assert sorted(p.name for p in prompts) == ["ask_kb", "explain_document"]
+
+
+def test_mcp_documents_resource(test_db):
+    from backend import database
+
+    conn = database.get_connection()
+    try:
+        cur = conn.execute(
+            "INSERT INTO documents (filename, content, user_id, title, status, summary) "
+            "VALUES (?, ?, 0, ?, 'active', ?)",
+            ("rag.md", "RAG 是先检索再生成。" * 10, "RAG 入门", "RAG 摘要"),
+        )
+        doc_id = cur.lastrowid
+        conn.execute(
+            "INSERT INTO chunks (document_id, chunk_index, content, embedding) VALUES (?, 0, ?, ?)",
+            (doc_id, "片段", "[]"),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    listing = json.loads(asyncio.run(mcp.read_resource("kb://documents"))[0].content)
+    assert listing["count"] == 1
+    entry = listing["documents"][0]
+    assert entry["id"] == doc_id
+    assert entry["title"] == "RAG 入门"
+    assert entry["chunk_count"] == 1
+
+    detail = json.loads(asyncio.run(mcp.read_resource(f"kb://documents/{doc_id}"))[0].content)
+    assert detail["title"] == "RAG 入门"
+    assert "RAG 是先检索再生成。" in detail["content"]
+    assert detail["summary"] == "RAG 摘要"
+    assert detail["truncated"] is False
+
+    missing = json.loads(asyncio.run(mcp.read_resource("kb://documents/999999"))[0].content)
+    assert "不存在" in missing["error"]
+    bad = json.loads(asyncio.run(mcp.read_resource("kb://documents/abc"))[0].content)
+    assert "整数" in bad["error"]
+
+
+def test_mcp_prompts_render_messages():
+    result = asyncio.run(mcp.get_prompt("ask_kb", {"question": "什么是 RAG？", "top_k": "5"}))
+    text = result.messages[0].content.text
+    assert "什么是 RAG？" in text
+    assert "top_k=5" in text and "search_kb" in text
+
+    explained = asyncio.run(mcp.get_prompt("explain_document", {"document_id": "12"}))
+    text2 = explained.messages[0].content.text
+    assert "kb://documents/12" in text2
+    assert "beginner" in text2
