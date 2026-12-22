@@ -12,8 +12,26 @@
 
 import json
 import threading
+from concurrent.futures import ThreadPoolExecutor
 
 from backend.database import get_connection
+
+# 分析任务并发上限：避免批量导入时几十个 LLM 请求同时打爆 Ollama
+ENRICH_MAX_WORKERS = 2
+
+_ENRICH_POOL = None
+_ENRICH_POOL_LOCK = threading.Lock()
+
+
+def _get_pool():
+    """懒加载有界线程池（ThreadPoolExecutor max_workers=2）。"""
+    global _ENRICH_POOL
+    if _ENRICH_POOL is None:
+        with _ENRICH_POOL_LOCK:
+            if _ENRICH_POOL is None:
+                _ENRICH_POOL = ThreadPoolExecutor(
+                    max_workers=ENRICH_MAX_WORKERS, thread_name_prefix="enrich")
+    return _ENRICH_POOL
 
 
 def get_mainline(user_id):
@@ -103,13 +121,40 @@ def analyze_document(document_id, title, content, user_id):
 
 
 def start_analyze(document_id, title, content, user_id):
-    """起一个后台线程做分析（立刻返回）。"""
+    """把分析任务提交到有界线程池（最多 ENRICH_MAX_WORKERS 并发）；立刻返回。"""
     set_enrich(document_id, "pending")
-    threading.Thread(
-        target=analyze_document,
-        args=(document_id, title, content, user_id),
-        daemon=True,
-    ).start()
+    try:
+        _get_pool().submit(analyze_document, document_id, title, content, user_id)
+    except Exception:
+        # 池不可用（罕见）→ 退回裸线程，别丢任务
+        threading.Thread(
+            target=analyze_document,
+            args=(document_id, title, content, user_id),
+            daemon=True,
+        ).start()
+
+
+def recover_enrich_tasks():
+    """启动时恢复：上次进程里 enrich 还是 running/pending 的文档（进程死了）→ 重投。
+
+    返回重新提交的数量。
+    """
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT id, title, content, user_id FROM documents "
+            "WHERE enrich IN ('running', 'pending')"
+        ).fetchall()
+    finally:
+        conn.close()
+    for row in rows:
+        try:
+            set_enrich(row["id"], "pending")
+            _get_pool().submit(analyze_document, row["id"], row["title"] or "",
+                               row["content"] or "", row["user_id"] or 0)
+        except Exception:
+            continue
+    return len(rows)
 
 
 def enrich_status(document_id):

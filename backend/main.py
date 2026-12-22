@@ -393,6 +393,13 @@ async def startup():
     if recovered:
         log.info("启动时清理了 %s 个未完成的收录任务", recovered)
     try:
+        from backend import ingest_pipeline as _ingest_pipeline
+        n = _ingest_pipeline.recover_enrich_tasks()
+        if n:
+            log.info("启动时恢复 %s 个未完成的文档分析任务", n)
+    except Exception as exc:
+        log.warning("启动时恢复文档分析任务失败（忽略）：%s", exc)
+    try:
         from backend import agent_approvals
         cleaned = agent_approvals.cleanup_approvals(keep_days=7)
         if cleaned["expired"] or cleaned["deleted"]:
