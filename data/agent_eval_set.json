@@ -1,6 +1,6 @@
 {
-  "version": 7,
-  "description": "Agent 评估集：固定任务检查最终答案关键内容、是否调用预期工具、步骤数与耗时；规划题额外检查计划步骤，角色题检查解析出的角色（含 researcher/web_reader），审批题检查挂起→允许执行或拒绝流程（写工具题额外检查操作预览），协作题检查多 Agent 拆解与子任务轨迹，并行协作题额外检查 parallel 标记。",
+  "version": 8,
+  "description": "Agent 评估集：固定任务检查最终答案关键内容、是否调用预期工具、步骤数与耗时；规划题额外检查计划步骤，角色题检查解析出的角色（含 researcher/web_reader），审批题检查挂起→允许执行或拒绝流程（写工具题额外检查操作预览），协作题检查多 Agent 拆解与子任务轨迹，并行协作题额外检查 parallel 标记；v8 新增 space_filter（space_id 透传）题、SQLite FTS5 / sqlite-vec 虚表 / RRF 概念题与 1 道负例。",
   "items": [
     {
       "id": "rag_flow",
@@ -158,6 +158,44 @@
       "reject_approval": true,
       "expect_preview_keywords": ["新建笔记"],
       "expect_keywords": ["拒绝", "未保存", "没有保存", "无法", "未执行", "取消"],
+      "expect_tools": []
+    },
+    {
+      "id": "space_filter_ungrouped",
+      "category": "space_filter",
+      "question": "知识库里讲的 RAG 核心流程分几步？",
+      "space_id": 0,
+      "expect_keywords": ["检索", "生成"],
+      "expect_tools": ["search_kb"]
+    },
+    {
+      "id": "sqlite_fts5",
+      "category": "knowledge_qa",
+      "question": "SQLite 的 FTS5 扩展是用来做什么的？",
+      "expect_keywords": ["全文检索", "关键词"],
+      "expect_tools": ["search_kb"]
+    },
+    {
+      "id": "sqlite_vec_virtual_table",
+      "category": "knowledge_qa",
+      "question": "sqlite-vec 用哪个虚表做 KNN 查询？",
+      "expect_keywords": ["vec0"],
+      "expect_tools": ["search_kb"]
+    },
+    {
+      "id": "rrf_fusion",
+      "category": "knowledge_qa",
+      "question": "混合检索里 RRF 融合是怎么算分的？",
+      "expect_keywords": ["排名", "rank", "相加"],
+      "expect_tools": ["search_kb"]
+    },
+    {
+      "id": "negative_guitar",
+      "category": "negative",
+      "negative": true,
+      "question": "知识库里有没有讲怎么给吉他换弦？",
+      "expect_keywords": ["没有", "暂无", "未找到", "不足", "不包含", "无法", "未收录"],
+      "forbidden_keywords": ["琴弦", "琴颈", "和弦"],
       "expect_tools": []
     }
   ]

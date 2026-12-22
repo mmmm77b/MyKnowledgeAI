@@ -113,6 +113,8 @@ def test_agent_eval_set_file_is_valid(ev):
             assert it.get("min_subtasks", 2) >= 2
         if it.get("parallel"):
             assert it.get("collaborate")
+        if it.get("space_id") is not None:
+            assert isinstance(it["space_id"], int)
 
 
 def test_score_run_planning_requires_plan_and_trace(ev):
@@ -150,6 +152,22 @@ def test_evaluate_forwards_with_plan_only_for_planning_items(ev):
     ]
     ev.evaluate(items, runner=runner)
     assert seen == [("普通题", False), ("规划题", True)]
+
+
+def test_evaluate_forwards_space_id(ev):
+    seen = []
+
+    def runner(question, max_steps=5, space_id=None):
+        seen.append(space_id)
+        return {"answer": "RAG 检索", "status": "ok", "steps": [], "plan": []}
+
+    items = [
+        {"id": "s1", "question": "空间题", "expect_keywords": ["RAG"], "expect_tools": [],
+         "space_id": 0},
+        {"id": "s2", "question": "普通题", "expect_keywords": ["RAG"], "expect_tools": []},
+    ]
+    ev.evaluate(items, runner=runner)
+    assert seen == [0, None]
 
 
 def test_score_run_role_and_approval_gates(ev):

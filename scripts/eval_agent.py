@@ -118,6 +118,8 @@ def evaluate(items, max_steps=5, runner=None, resumer=None, collab_runner=None):
                 collab_kwargs = {"max_steps": max_steps}
                 if item.get("parallel"):
                     collab_kwargs["parallel"] = True
+                if item.get("space_id") is not None:
+                    collab_kwargs["space_id"] = item["space_id"]
                 result = collab_runner(item["question"], **collab_kwargs) or {}
             else:
                 kwargs = {"max_steps": max_steps}
@@ -125,6 +127,8 @@ def evaluate(items, max_steps=5, runner=None, resumer=None, collab_runner=None):
                     kwargs["with_plan"] = True
                 if item.get("role"):
                     kwargs["role"] = item["role"]
+                if item.get("space_id") is not None:
+                    kwargs["space_id"] = item["space_id"]
                 if item.get("approval_tools"):
                     os.environ["MKAI_AGENT_APPROVAL_TOOLS"] = item["approval_tools"]
                 result = runner(item["question"], **kwargs) or {}
