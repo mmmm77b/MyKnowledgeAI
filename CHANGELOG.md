@@ -7,6 +7,7 @@
 
 ### Improved
 
+- **Agent 评估集 v7（写工具审批与预览）**：新增 `write_notify_reject` 与 `write_save_note_reject` 两题（共 18 题，拒绝执行不产生写入），`scripts/eval_agent.py` 支持 `expect_preview_keywords` 并在审批挂起时捕获操作预览（`_preview` / 轨迹 preview）校验 `preview_hit`；真实 Ollama 实测写工具两题 2/2（平均 3 步、约 12.4 秒，`notify_user` 与 `save_note` 均先挂起审批、预览含“发送站内通知”/“新建笔记”、拒绝后正确回复未执行）
 - **Agent 工具失败自动重试与策略提示**：新增 `_invoke_tool` 统一执行工具，只读且幂等的工具异常自动重试 1 次（写操作/破坏性操作不重试）；重试后仍失败时返回“执行出错（已重试 N 次）…请根据错误调整参数或换用其他工具，不要原样重复调用”，步骤记录 `retries` / `failed` 标记；`_node_run_tool` 与 `resume_agent_with_approval` 共用该逻辑
 - **Agent 评估集 v6 完整真实回归**：真实 Ollama 跑完 16 题全部通过（16/16，平均 2.38 步、平均约 29.7 秒；知识问答 4/4、工具调用 1/1、负例 1/1、规划 1/1、角色路由 5/5、审批 2/2、多 Agent 协作 2/2）
 - **学习报告导出**：新增 `backend/learning.py` 的 `build_report`（汇总掌握度、复习建议、学习提醒与学习计划进度，不调模型）与 `report_markdown`（Markdown 表格/列表报告）；新增 `GET /learn/report?format=json|markdown`（markdown 返回 `text/markdown` 附件下载）；知识库页学习区新增「导出学习报告」按钮，展示 Markdown 预览并支持下载 `.md`（library.js v49）

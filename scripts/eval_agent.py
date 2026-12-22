@@ -10,7 +10,8 @@
 规划题（with_plan: true）额外要求生成至少 min_plan_steps 步计划并写入 steps 轨迹。
 角色题（expect_role）额外要求实际解析出的角色一致。
 审批题（expect_approval: true）会临时把 MKAI_AGENT_APPROVAL_TOOLS 设为 approval_tools，
-要求先挂起为 pending_approval，再由 resume_agent_with_approval 允许执行并最终 ok。
+要求先挂起为 pending_approval，再由 resume_agent_with_approval 允许执行或拒绝；
+配置 expect_preview_keywords 的题额外检查挂起时的操作预览包含任一关键词（写工具预览）。
 协作题（collaborate: true）调用多 Agent 协作入口，要求 role == "multi"、
 轨迹含至少 min_subtasks 个 delegate 步骤且写入协作计划；parallel: true 的题额外要求
 协作结果标记 parallel == True（并行子任务执行）。
@@ -69,9 +70,14 @@ def score_run(item, result):
     )
     expect_parallel = bool(item.get("parallel"))
     parallel_hit = (not expect_parallel) or bool(result.get("parallel"))
+    expect_preview = item.get("expect_preview_keywords") or []
+    preview_text = result.get("_preview") or " ".join(
+        str(s.get("preview") or "") for s in steps)
+    preview_hit = (not expect_preview) or any(
+        k in preview_text for k in expect_preview if k)
     passed = (status == "ok" and keyword_hit and tool_hit and not leaked
               and plan_hit and role_hit and approval_hit and collab_hit
-              and parallel_hit)
+              and parallel_hit and preview_hit)
     return {
         "id": item.get("id"),
         "category": item.get("category") or "uncategorized",
@@ -88,6 +94,7 @@ def score_run(item, result):
         "subtasks": subtasks,
         "collab_hit": collab_hit,
         "parallel_hit": parallel_hit,
+        "preview_hit": preview_hit,
         "tools": sorted(tools),
         "steps": len(steps),
     }
@@ -125,7 +132,11 @@ def evaluate(items, max_steps=5, runner=None, resumer=None, collab_runner=None):
                 checkpoint = result.get("_checkpoint")
                 reject = bool(item.get("reject_approval"))
                 if paused and checkpoint:
+                    pending = result.get("pending") or {}
+                    pending_preview = pending.get("preview") or checkpoint.get("preview") or ""
                     resumed = resumer(checkpoint, not reject) or {}
+                    if pending_preview and not resumed.get("_preview"):
+                        resumed["_preview"] = pending_preview
                     resumed_steps = resumed.get("steps") or []
                     if reject:
                         approval_hit = (
@@ -164,6 +175,7 @@ def evaluate(items, max_steps=5, runner=None, resumer=None, collab_runner=None):
                 "subtasks": 0,
                 "collab_hit": False,
                 "parallel_hit": False,
+                "preview_hit": False,
                 "tools": [],
                 "steps": 0,
                 "elapsed_ms": int((time.perf_counter() - started) * 1000),

@@ -107,6 +107,8 @@ def test_agent_eval_set_file_is_valid(ev):
             assert it.get("approval_tools")
         if it.get("reject_approval"):
             assert it.get("expect_approval")
+        if it.get("expect_preview_keywords"):
+            assert it.get("expect_approval")
         if it.get("collaborate"):
             assert it.get("min_subtasks", 2) >= 2
         if it.get("parallel"):
@@ -165,6 +167,50 @@ def test_score_run_role_and_approval_gates(ev):
     assert ev.score_run(appr_item, no)["approval_hit"] is False
     yes = {"answer": "RAG", "status": "ok", "steps": [], "_approval_hit": True}
     assert ev.score_run(appr_item, yes)["passed"] is True
+
+
+def test_score_run_preview_gate(ev):
+    item = {"id": "w1", "expect_keywords": ["拒绝"], "expect_tools": [],
+            "expect_approval": True,
+            "expect_preview_keywords": ["发送站内通知"]}
+    base = {"answer": "已拒绝执行", "status": "ok", "steps": [],
+            "_approval_hit": True}
+    d = ev.score_run(item, base)
+    assert d["preview_hit"] is False and d["passed"] is False
+    d2 = ev.score_run(item, {**base, "_preview": "发送站内通知：今天的资讯整理已经完成"})
+    assert d2["preview_hit"] is True and d2["passed"] is True
+    # 轨迹 step 里的 preview 也算
+    d3 = ev.score_run(item, {**base, "steps": [
+        {"type": "tool_rejected", "tool": "notify_user", "preview": "发送站内通知：x"}]})
+    assert d3["preview_hit"] is True and d3["passed"] is True
+
+
+def test_evaluate_captures_pending_preview_for_reject(ev):
+    seen = {}
+
+    def runner(question, max_steps=5):
+        return {"answer": "", "status": "pending_approval", "steps": [],
+                "role": "general",
+                "pending": {"tool": "notify_user", "args": {},
+                            "preview": "发送站内通知：今天的资讯整理已经完成"},
+                "_checkpoint": {"action": "notify_user", "q": question}}
+
+    def resumer(checkpoint, approved):
+        seen["approved"] = approved
+        return {"answer": "已拒绝执行该工具，通知未发送。", "status": "ok",
+                "role": "general",
+                "steps": [{"type": "tool_rejected", "tool": "notify_user"},
+                          {"type": "final"}]}
+
+    item = {"id": "w1", "question": "写工具审批题", "approval_tools": "notify_user",
+            "expect_approval": True, "reject_approval": True,
+            "expect_preview_keywords": ["发送站内通知"],
+            "expect_keywords": ["拒绝", "未发送"], "expect_tools": []}
+    details = ev.evaluate([item], runner=runner, resumer=resumer)
+    assert seen["approved"] is False
+    assert details[0]["approval_hit"] is True
+    assert details[0]["preview_hit"] is True
+    assert details[0]["passed"] is True
 
 
 def test_evaluate_role_and_approval_flow(ev, monkeypatch):
