@@ -192,6 +192,17 @@ CREATE TABLE IF NOT EXISTS memories (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS mcp_call_logs (
+    id SERIAL PRIMARY KEY,
+    kind TEXT NOT NULL,
+    name TEXT NOT NULL,
+    args TEXT,
+    ok INTEGER DEFAULT 1,
+    elapsed_ms INTEGER,
+    error TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS schema_migrations (
     version INTEGER PRIMARY KEY,
     name TEXT,
@@ -207,6 +218,7 @@ CREATE INDEX IF NOT EXISTS idx_agent_runs_user ON agent_runs(user_id, id);
 CREATE INDEX IF NOT EXISTS idx_learning_attempts_user ON learning_attempts(user_id, id);
 CREATE INDEX IF NOT EXISTS idx_learning_plans_user ON learning_plans(user_id, id);
 CREATE INDEX IF NOT EXISTS idx_memories_user ON memories(user_id, id);
+CREATE INDEX IF NOT EXISTS idx_mcp_call_logs_kind ON mcp_call_logs(kind, id);
 """
 
 # sqlite MIGRATIONS 的三条（版本、名字）——PG 建完表后写进 schema_migrations
@@ -225,4 +237,5 @@ PG_MIGRATION_ROWS = [
     (15, "learning_plan_progress: learning_plans.completed_steps（完成步骤）"),
     (16, "memories: 用户长期记忆（偏好/背景/学习目标）"),
     (17, "agent_role: agent_runs.agent_role（专业 Agent 角色）"),
+    (18, "mcp_call_logs: MCP Server 调用日志"),
 ]

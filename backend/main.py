@@ -2023,6 +2023,25 @@ def mcp_delete_server(name: str):
     return {"ok": True, "servers": remain}
 
 
+@app.get("/mcp/logs")
+def get_mcp_logs(limit: int = 50, kind: str = ""):
+    """MCP Server 最近调用日志（外部 AI 客户端调用工具/资源/提示词）。"""
+    from backend import mcp_audit
+    if limit < 1 or limit > 200:
+        raise HTTPException(status_code=400, detail="limit 必须在 1 到 200 之间")
+    if kind and kind not in ("tool", "resource", "prompt"):
+        raise HTTPException(status_code=400, detail="kind 必须是 tool / resource / prompt")
+    logs = mcp_audit.list_calls(limit=limit, kind=kind or None)
+    return {"total": len(logs), "logs": logs}
+
+
+@app.get("/mcp/logs/stats")
+def get_mcp_log_stats():
+    """MCP Server 调用统计：总数、成功率、按工具/资源/提示词聚合。"""
+    from backend import mcp_audit
+    return mcp_audit.stats()
+
+
 # ==================== 数据导出 / 备份 ====================
 
 @app.get("/export")

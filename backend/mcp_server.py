@@ -47,14 +47,7 @@ def _ensure_backend_path():
         sys.path.insert(0, str(root))
 
 
-@mcp.tool()
-def search_kb(query: str, top_k: int = 5) -> str:
-    """在 MyKnowledgeAI 知识库中检索相关片段（混合检索：向量 + 关键词 + 重排）。
-
-    参数 query：要检索的问题或关键词
-    参数 top_k：返回几条，默认 5
-    返回：JSON 字符串，包含片段内容、来源文档、相似度分数
-    """
+def _search_kb_impl(query, top_k=5):
     _ensure_backend_path()
     from backend import app_settings
     from backend.hybrid_search import hybrid_search
@@ -77,13 +70,20 @@ def search_kb(query: str, top_k: int = 5) -> str:
 
 
 @mcp.tool()
-def ask_kb(question: str, top_k: int = 3) -> str:
-    """向 MyKnowledgeAI 知识库提问（RAG：检索 + 大模型生成答案 + 引用来源）。
+def search_kb(query: str, top_k: int = 5) -> str:
+    """在 MyKnowledgeAI 知识库中检索相关片段（混合检索：向量 + 关键词 + 重排）。
 
-    参数 question：你的问题
-    参数 top_k：参考片段数，默认 3
-    返回：JSON 字符串，包含 answer 和 sources
+    参数 query：要检索的问题或关键词
+    参数 top_k：返回几条，默认 5
+    返回：JSON 字符串，包含片段内容、来源文档、相似度分数
     """
+    _ensure_backend_path()
+    from backend import mcp_audit
+    return mcp_audit.audited("tool", "search_kb", _search_kb_impl,
+                             query=query, top_k=top_k)
+
+
+def _ask_kb_impl(question, top_k=3):
     _ensure_backend_path()
     from backend.rag_sevice import answer_question
     try:
@@ -104,8 +104,20 @@ def ask_kb(question: str, top_k: int = 3) -> str:
 
 
 @mcp.tool()
-def kb_stats() -> str:
-    """查看 MyKnowledgeAI 知识库的规模：文档数、片段数。"""
+def ask_kb(question: str, top_k: int = 3) -> str:
+    """向 MyKnowledgeAI 知识库提问（RAG：检索 + 大模型生成答案 + 引用来源）。
+
+    参数 question：你的问题
+    参数 top_k：参考片段数，默认 3
+    返回：JSON 字符串，包含 answer 和 sources
+    """
+    _ensure_backend_path()
+    from backend import mcp_audit
+    return mcp_audit.audited("tool", "ask_kb", _ask_kb_impl,
+                             question=question, top_k=top_k)
+
+
+def _kb_stats_impl():
     _ensure_backend_path()
     from backend.database import get_connection
     conn = get_connection()
@@ -117,10 +129,15 @@ def kb_stats() -> str:
     return json.dumps({"documents": docs, "chunks": chunks}, ensure_ascii=False)
 
 
-@mcp.resource("kb://documents", name="documents", mime_type="application/json",
-              description="MyKnowledgeAI 知识库文档列表（最多 200 篇：id / 标题 / 来源 / 状态 / 片段数）")
-def documents_resource() -> str:
-    """列出知识库里的文档（新的在前）。"""
+@mcp.tool()
+def kb_stats() -> str:
+    """查看 MyKnowledgeAI 知识库的规模：文档数、片段数。"""
+    _ensure_backend_path()
+    from backend import mcp_audit
+    return mcp_audit.audited("tool", "kb_stats", _kb_stats_impl)
+
+
+def _documents_impl():
     _ensure_backend_path()
     from backend.database import get_connection
     conn = get_connection()
@@ -151,10 +168,16 @@ def documents_resource() -> str:
     return json.dumps({"count": len(docs), "documents": docs}, ensure_ascii=False)
 
 
-@mcp.resource("kb://documents/{doc_id}", name="document", mime_type="application/json",
-              description="读取知识库单篇文档：标题 / 摘要 / 正文（截断到 8000 字）/ 原始链接")
-def document_resource(doc_id: str) -> str:
-    """读取单篇文档正文。"""
+@mcp.resource("kb://documents", name="documents", mime_type="application/json",
+              description="MyKnowledgeAI 知识库文档列表（最多 200 篇：id / 标题 / 来源 / 状态 / 片段数）")
+def documents_resource() -> str:
+    """列出知识库里的文档（新的在前）。"""
+    _ensure_backend_path()
+    from backend import mcp_audit
+    return mcp_audit.audited("resource", "kb://documents", _documents_impl)
+
+
+def _document_impl(doc_id):
     _ensure_backend_path()
     from backend.database import get_connection
     try:
@@ -188,9 +211,17 @@ def document_resource(doc_id: str) -> str:
     )
 
 
-@mcp.prompt(name="ask_kb", description="让外部 AI 客户端先检索 MyKnowledgeAI 知识库，再基于资料带引用回答")
-def ask_kb_prompt(question: str, top_k: str = "3") -> str:
-    """生成一个 RAG 问答提示词。"""
+@mcp.resource("kb://documents/{doc_id}", name="document", mime_type="application/json",
+              description="读取知识库单篇文档：标题 / 摘要 / 正文（截断到 8000 字）/ 原始链接")
+def document_resource(doc_id: str) -> str:
+    """读取单篇文档正文。"""
+    _ensure_backend_path()
+    from backend import mcp_audit
+    return mcp_audit.audited("resource", "kb://documents/{doc_id}", _document_impl,
+                             doc_id=doc_id)
+
+
+def _ask_kb_prompt_impl(question, top_k="3"):
     try:
         k = max(1, min(int(top_k), 10))
     except (TypeError, ValueError):
@@ -205,9 +236,16 @@ def ask_kb_prompt(question: str, top_k: str = "3") -> str:
     )
 
 
-@mcp.prompt(name="explain_document", description="让外部 AI 客户端基于知识库中某篇文档做分级讲解")
-def explain_document_prompt(document_id: str, level: str = "beginner") -> str:
-    """生成基于指定文档的讲解提示词。"""
+@mcp.prompt(name="ask_kb", description="让外部 AI 客户端先检索 MyKnowledgeAI 知识库，再基于资料带引用回答")
+def ask_kb_prompt(question: str, top_k: str = "3") -> str:
+    """生成一个 RAG 问答提示词。"""
+    _ensure_backend_path()
+    from backend import mcp_audit
+    return mcp_audit.audited("prompt", "ask_kb", _ask_kb_prompt_impl,
+                             question=question, top_k=top_k)
+
+
+def _explain_document_prompt_impl(document_id, level="beginner"):
     level_text = str(level or "beginner").strip()[:20] or "beginner"
     return (
         f"请阅读 MyKnowledgeAI 知识库中的文档 {document_id}，并做一段 {level_text} 难度的中文讲解。\n"
@@ -216,6 +254,15 @@ def explain_document_prompt(document_id: str, level: str = "beginner") -> str:
         "2. 先说明文档解决什么问题，再分点讲清核心概念与关键步骤；\n"
         "3. 讲解只依据文档内容，不确定的地方明确说明。"
     )
+
+
+@mcp.prompt(name="explain_document", description="让外部 AI 客户端基于知识库中某篇文档做分级讲解")
+def explain_document_prompt(document_id: str, level: str = "beginner") -> str:
+    """生成基于指定文档的讲解提示词。"""
+    _ensure_backend_path()
+    from backend import mcp_audit
+    return mcp_audit.audited("prompt", "explain_document", _explain_document_prompt_impl,
+                             document_id=document_id, level=level)
 
 
 def main():

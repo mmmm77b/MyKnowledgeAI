@@ -494,6 +494,25 @@ def _migration_017_agent_role(conn):
     _ensure_column(conn, "agent_runs", "agent_role", "TEXT DEFAULT 'general'")
 
 
+def _migration_018_mcp_call_logs(conn):
+    """MCP Server 调用日志：外部 AI 客户端调用工具/资源/提示词的审计记录。"""
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS mcp_call_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            kind TEXT NOT NULL,
+            name TEXT NOT NULL,
+            args TEXT,
+            ok INTEGER DEFAULT 1,
+            elapsed_ms INTEGER,
+            error TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_mcp_call_logs_kind ON mcp_call_logs(kind, id)"
+    )
+
+
 MIGRATIONS = [
     (1, "baseline: documents/chunks/sources/items/ingest_tasks/sessions/messages/chunk_vec/crawl_lock",
      _migration_001_baseline),
@@ -513,6 +532,7 @@ MIGRATIONS = [
     (15, "learning_plan_progress: learning_plans.completed_steps（完成步骤）", _migration_015_learning_plan_progress),
     (16, "memories: 用户长期记忆（偏好/背景/学习目标）", _migration_016_memories),
     (17, "agent_role: agent_runs.agent_role（专业 Agent 角色）", _migration_017_agent_role),
+    (18, "mcp_call_logs: MCP Server 调用日志", _migration_018_mcp_call_logs),
 ]
 
 

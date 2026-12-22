@@ -232,6 +232,47 @@ async function renderSettings(s) {
             },
         }, null, 2);
     mcpCard.appendChild(code);
+
+    // 外部客户端对 MCP Server 的调用日志
+    const mcpLogBtn = document.createElement("button");
+    mcpLogBtn.className = "btn";
+    mcpLogBtn.textContent = "刷新最近调用";
+    mcpLogBtn.style.cssText = "font-size:12px;padding:4px 10px;border-radius:6px;" +
+        "border:1px solid #d0d7de;background:#fff;cursor:pointer;";
+    const mcpLogBox = document.createElement("div");
+    mcpLogBox.className = "msg";
+    const mcpLogList = document.createElement("div");
+    async function loadMcpLogs() {
+        try {
+            const resp = await fetch(API + "/mcp/logs?limit=10");
+            const data = await resp.json();
+            if (!resp.ok) throw new Error(data.detail || ("HTTP " + resp.status));
+            mcpLogList.innerHTML = "";
+            const logs = data.logs || [];
+            if (!logs.length) {
+                mcpLogBox.textContent = "外部客户端还没有调用过 MCP Server。";
+                return;
+            }
+            mcpLogBox.textContent = "";
+            logs.forEach(function (item) {
+                const line = document.createElement("div");
+                line.style.cssText = "font-size:12px;padding:3px 0;border-bottom:1px solid #eef1f4;";
+                const when = String(item.created_at || "").replace("T", " ").slice(5, 19);
+                line.textContent = (item.ok ? "✓ " : "✗ ") + item.kind + " · " + item.name
+                    + (item.elapsed_ms != null ? " · " + item.elapsed_ms + " ms" : "")
+                    + (when ? " · " + when : "")
+                    + (item.ok ? "" : " · " + (item.error || "失败"));
+                mcpLogList.appendChild(line);
+            });
+        } catch (e) {
+            mcpLogBox.textContent = "加载调用日志失败：" + e.message;
+        }
+    }
+    mcpLogBtn.addEventListener("click", loadMcpLogs);
+    mcpCard.appendChild(mcpLogBtn);
+    mcpCard.appendChild(mcpLogBox);
+    mcpCard.appendChild(mcpLogList);
+    loadMcpLogs();
     sys.appendChild(mcpCard);
 
     // MCP Client 管理（外部 MCP server → Agent 的工具）

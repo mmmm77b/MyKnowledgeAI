@@ -112,7 +112,7 @@ def test_mcp_documents_resource(test_db):
     assert "整数" in bad["error"]
 
 
-def test_mcp_prompts_render_messages():
+def test_mcp_prompts_render_messages(test_db):
     result = asyncio.run(mcp.get_prompt("ask_kb", {"question": "什么是 RAG？", "top_k": "5"}))
     text = result.messages[0].content.text
     assert "什么是 RAG？" in text
