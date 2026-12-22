@@ -32,11 +32,16 @@
 """
 
 import json
+import os
 import sys
+import time
 
 from mcp.server import MCPServer
 
 mcp = MCPServer("myknowledgeai", version="0.1.0")
+
+# MCP Server 对外视角的 user_id 缓存（多用户数据检测结果，60 秒 TTL）
+_mcp_uid_cache = {"value": None, "ts": 0.0}
 
 
 def _ensure_backend_path():
@@ -47,19 +52,66 @@ def _ensure_backend_path():
         sys.path.insert(0, str(root))
 
 
+def _mcp_user_id():
+    """MCP Server 对外提供知识库的 user_id 视角。
+
+    - 设了 MKAI_MCP_USER_ID → 用它（0 = 本地默认用户）
+    - 没设 → 检测库里是否有多个 user_id 的文档：
+        有多个 → 返回 None（要求显式配置，防止多用户数据泄露）
+        只有 0 或无文档 → 返回 0（单机/未开鉴权，兼容原有行为）
+    """
+    raw = os.environ.get("MKAI_MCP_USER_ID", "").strip()
+    if raw:
+        try:
+            return int(raw)
+        except ValueError:
+            return None
+    now = time.time()
+    if now - _mcp_uid_cache["ts"] < 60:
+        return _mcp_uid_cache["value"]
+    _ensure_backend_path()
+    from backend.database import get_connection
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT COUNT(DISTINCT user_id) AS c FROM documents").fetchone()
+        distinct = int(row["c"] or 0) if row else 0
+    finally:
+        conn.close()
+    value = None if distinct > 1 else 0
+    _mcp_uid_cache["value"] = value
+    _mcp_uid_cache["ts"] = now
+    return value
+
+
+def _require_uid():
+    """取 MCP 对外视角 user_id；多用户数据未配置时返回 (None, error_json)。"""
+    uid = _mcp_user_id()
+    if uid is None:
+        return None, json.dumps(
+            {"error": "知识库含多用户数据，请设置 MKAI_MCP_USER_ID 指定对外视角用户"
+                      "（0=本地默认用户）"},
+            ensure_ascii=False)
+    return uid, None
+
+
 def _search_kb_impl(query, top_k=5, space_id=None):
     _ensure_backend_path()
+    uid, err = _require_uid()
+    if err:
+        return err
     from backend import app_settings
     from backend.hybrid_search import hybrid_search
     try:
         if space_id is not None:
             results = hybrid_search(
                 query=query, top_k=top_k, use_rerank=app_settings.use_rerank(),
-                filters={"space_id": str(space_id)},
+                filters={"space_id": str(space_id)}, user_id=uid,
             )
         else:
             results = hybrid_search(
                 query=query, top_k=top_k, use_rerank=app_settings.use_rerank(),
+                user_id=uid,
             )
     except Exception as exc:
         return json.dumps({"error": f"{type(exc).__name__}: {exc}"}, ensure_ascii=False)
@@ -92,13 +144,17 @@ def search_kb(query: str, top_k: int = 5, space_id: int | None = None) -> str:
 
 def _ask_kb_impl(question, top_k=3, space_id=None):
     _ensure_backend_path()
+    uid, err = _require_uid()
+    if err:
+        return err
     from backend.rag_sevice import answer_question
     try:
         if space_id is not None:
             result = answer_question(question, top_k=top_k,
-                                     filters={"space_id": str(space_id)})
+                                     filters={"space_id": str(space_id)},
+                                     user_id=uid)
         else:
-            result = answer_question(question, top_k=top_k)
+            result = answer_question(question, top_k=top_k, user_id=uid)
     except Exception as exc:
         return json.dumps({"error": f"{type(exc).__name__}: {exc}"}, ensure_ascii=False)
     return json.dumps({
@@ -131,11 +187,17 @@ def ask_kb(question: str, top_k: int = 3, space_id: int | None = None) -> str:
 
 def _kb_stats_impl():
     _ensure_backend_path()
+    uid, err = _require_uid()
+    if err:
+        return err
     from backend.database import get_connection
     conn = get_connection()
     try:
-        docs = conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
-        chunks = conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
+        docs = conn.execute(
+            "SELECT COUNT(*) FROM documents WHERE user_id = ?", (uid,)).fetchone()[0]
+        chunks = conn.execute(
+            "SELECT COUNT(*) FROM chunks c JOIN documents d ON d.id = c.document_id "
+            "WHERE d.user_id = ?", (uid,)).fetchone()[0]
     finally:
         conn.close()
     return json.dumps({"documents": docs, "chunks": chunks}, ensure_ascii=False)
@@ -151,6 +213,9 @@ def kb_stats() -> str:
 
 def _documents_impl():
     _ensure_backend_path()
+    uid, err = _require_uid()
+    if err:
+        return err
     from backend.database import get_connection
     conn = get_connection()
     try:
@@ -160,10 +225,11 @@ def _documents_impl():
                    d.created_at,
                    (SELECT COUNT(*) FROM chunks c WHERE c.document_id = d.id) AS chunk_count
             FROM documents d
+            WHERE d.user_id = ?
             ORDER BY d.id DESC
             LIMIT 200
             """
-        ).fetchall()
+        , (uid,)).fetchall()
     finally:
         conn.close()
     docs = [
@@ -191,6 +257,9 @@ def documents_resource() -> str:
 
 def _document_impl(doc_id):
     _ensure_backend_path()
+    uid, err = _require_uid()
+    if err:
+        return err
     from backend.database import get_connection
     try:
         document_id = int(str(doc_id).strip())
@@ -200,8 +269,8 @@ def _document_impl(doc_id):
     try:
         row = conn.execute(
             "SELECT id, title, filename, source_url, status, summary, content, created_at "
-            "FROM documents WHERE id = ?",
-            (document_id,),
+            "FROM documents WHERE id = ? AND user_id = ?",
+            (document_id, uid),
         ).fetchone()
     finally:
         conn.close()

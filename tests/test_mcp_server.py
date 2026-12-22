@@ -3,7 +3,18 @@
 import asyncio
 import json
 
+import pytest
+
 from backend.mcp_server import mcp
+
+
+@pytest.fixture(autouse=True)
+def _reset_mcp_uid_cache():
+    """清 MCP 用户视角缓存，避免测试间污染（缓存是进程级模块变量）。"""
+    from backend import mcp_server
+    mcp_server._mcp_uid_cache.update({"value": None, "ts": 0.0})
+    yield
+    mcp_server._mcp_uid_cache.update({"value": None, "ts": 0.0})
 
 
 def test_mcp_server_registers_three_tools():
@@ -34,7 +45,7 @@ def test_mcp_search_kb_uses_relevance_setting(test_db, monkeypatch):
     from backend import hybrid_search as hs
     captured = {}
 
-    def fake(query, top_k=3, use_rerank=False):
+    def fake(query, top_k=3, use_rerank=False, user_id=None, filters=None):
         captured["use_rerank"] = use_rerank
         return []
 
@@ -122,3 +133,48 @@ def test_mcp_prompts_render_messages(test_db):
     text2 = explained.messages[0].content.text
     assert "kb://documents/12" in text2
     assert "beginner" in text2
+
+
+def test_mcp_user_isolation(test_db, monkeypatch):
+    """MCP Server 按 MKAI_MCP_USER_ID 隔离；多用户数据未配置时拒绝。"""
+    from backend import mcp_server
+    from backend.database import get_connection
+
+    conn = get_connection()
+    try:
+        cur1 = conn.execute(
+            "INSERT INTO documents (filename, content, user_id, space_id) "
+            "VALUES ('a.md', 'content a', 1, 0)")
+        doc1 = cur1.lastrowid
+        cur2 = conn.execute(
+            "INSERT INTO documents (filename, content, user_id, space_id) "
+            "VALUES ('b.md', 'content b', 2, 0)")
+        doc2 = cur2.lastrowid
+        conn.commit()
+    finally:
+        conn.close()
+
+    # 未配置 MKAI_MCP_USER_ID 且库含多用户数据 → 拒绝
+    monkeypatch.delenv("MKAI_MCP_USER_ID", raising=False)
+    mcp_server._mcp_uid_cache.update({"value": None, "ts": 0.0})
+    uid, err = mcp_server._require_uid()
+    assert uid is None
+    assert "MKAI_MCP_USER_ID" in err
+
+    # 配置 user 1 → 只看到 user 1 的文档
+    monkeypatch.setenv("MKAI_MCP_USER_ID", "1")
+    mcp_server._mcp_uid_cache.update({"value": None, "ts": 0.0})
+    assert mcp_server._mcp_user_id() == 1
+
+    docs = json.loads(mcp_server._documents_impl())
+    assert docs["count"] == 1
+    assert docs["documents"][0]["title"] == "a.md"
+
+    stats = json.loads(mcp_server._kb_stats_impl())
+    assert stats["documents"] == 1
+
+    # user 1 读 user 2 的文档 → 不存在
+    detail = json.loads(mcp_server._document_impl(doc2))
+    assert "不存在" in detail["error"]
+    own = json.loads(mcp_server._document_impl(doc1))
+    assert own["title"] == "a.md"
