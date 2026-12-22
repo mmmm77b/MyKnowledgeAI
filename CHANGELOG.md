@@ -7,6 +7,7 @@
 
 ### Improved
 
+- **rerank 缓存 LRU（round 65）**：`hybrid_search._RERANK_CACHE` 改 `OrderedDict`——命中 `move_to_end`；满（`_RERANK_CACHE_MAX`）时 `popitem(last=False)` 淘汰最久未用的一条，不再整表 `clear()`；新增 `test_rerank_cache_lru_evicts_oldest_not_all`
 - **Redis 任务队列可靠性（round 64）**：`backend/task_queue.py` 新增 `PROCESSING_KEY`/`DEAD_KEY`/`MAX_ATTEMPTS=3` 与 `claim()`（BRPOP → 放 processing 未确认）/ `ack()` / `fail()`（`_attempts` <3 重入队，否则进 dead 死信）/ `requeue_processing()`（worker 启动回收上次未确认任务）；`run_worker` 改 claim→dispatch→ack / fail，启动先 requeue；FakeRedis 加 `lrem`/`lrange`；新增 3 项测试
 - **多轮追问检索 query 改写 + 全表扫描回退规模保护（round 63）**：`rag_sevice.build_search_query(question, history)`（轻量规则）：有历史且当前问题 ≤12 字或带指代词（它/这个/那/呢…）→ 拼上上一条用户问题一起检索（answer_question / answer_question_stream 都生效；拼 prompt 仍用原 question）；`retryeval._scan_search` 加 `MKAI_SCAN_MAX_CHUNKS`（默认 5000）规模保护——候选 chunk 超限直接返回 []（0=不限制）；新增 5 项测试
 - **enrich 分析线程池化 + 启动恢复（round 62）**：`backend/ingest_pipeline.py` 用 `ThreadPoolExecutor(max_workers=ENRICH_MAX_WORKERS=2)` 替代每篇一个裸线程（批量导入不再同时打爆 Ollama）；新增 `recover_enrich_tasks()`——启动时把 `enrich IN ('running','pending')` 的文档重置 pending 并重新提交（进程重启后不再永久卡 running）；`main.startup` 调用它；新增 `tests/test_enrich_recovery.py` 3 项
