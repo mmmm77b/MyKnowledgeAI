@@ -157,6 +157,10 @@
             <option value="knowledge">知识管理</option>
             <option value="web_reader">网页阅读</option>
         </select>
+        <select id="agent-space" title="限定检索的知识空间"
+                style="min-height:30px;padding:4px 8px;border:1px solid #d0d7de;border-radius:7px;font-size:13px;background:#fff;">
+            <option value="">检索空间：全部知识</option>
+        </select>
         <label style="cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
             <input type="checkbox" id="agent-with-plan">
             先规划再执行（复杂任务先拆解 2–4 个子步骤）
@@ -225,7 +229,7 @@
 
 <script src="js/shell.js?v=37"></script>
 <script src="js/api.js?v=34"></script>
-<script src="js/agent.js?v=47"></script>
+<script src="js/agent.js?v=48"></script>
 
 </body>
 

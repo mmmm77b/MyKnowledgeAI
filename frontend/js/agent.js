@@ -9,6 +9,7 @@ const AGENT_DELEGATE_STATUS = {
     timeout: "超时", error: "失败", max_steps: "步数用尽",
 };
 const agentRole = document.getElementById("agent-role");
+const agentSpace = document.getElementById("agent-space");
 const AGENT_ROLE_NAMES = {
     general: "通用助手", tutor: "学习导师", researcher: "技术研究",
     coder: "编程开发", knowledge: "知识管理", web_reader: "网页阅读",
@@ -44,6 +45,49 @@ function updateSessionHint() {
 function setAgentMsg(text, kind) {
     agentMsg.textContent = text || "";
     agentMsg.className = "msg" + (kind ? " " + kind : "");
+}
+
+// 知识空间：Agent 的 search_kb 可按空间过滤（"" = 全部，0 = 未分组，N = 空间 id）
+let AGENT_SPACES = [];
+let AGENT_UNGROUPED = 0;
+
+function currentSpaceId() {
+    if (!agentSpace || agentSpace.value === "") return null;
+    return Number(agentSpace.value);
+}
+
+async function loadAgentSpaces() {
+    try {
+        const data = await apiGet("/spaces");
+        AGENT_SPACES = data.spaces || [];
+        AGENT_UNGROUPED = data.ungrouped || 0;
+    } catch (error) {
+        AGENT_SPACES = [];
+        AGENT_UNGROUPED = 0;
+    }
+    if (!agentSpace) return;
+    const prev = agentSpace.value;
+    agentSpace.innerHTML = "";
+    const allOpt = document.createElement("option");
+    allOpt.value = "";
+    allOpt.textContent = "检索空间：全部知识";
+    agentSpace.appendChild(allOpt);
+    const ungroupedOpt = document.createElement("option");
+    ungroupedOpt.value = "0";
+    ungroupedOpt.textContent = "检索空间：未分组 (" + AGENT_UNGROUPED + ")";
+    agentSpace.appendChild(ungroupedOpt);
+    AGENT_SPACES.forEach(function (item) {
+        const opt = document.createElement("option");
+        opt.value = String(item.id);
+        opt.textContent = "检索空间：" + item.name + " (" + (item.document_count || 0) + ")";
+        agentSpace.appendChild(opt);
+    });
+    // 保持之前的选择（若空间已被删除则回退到全部）
+    if (prev && [...agentSpace.options].some(function (o) { return o.value === prev; })) {
+        agentSpace.value = prev;
+    } else {
+        agentSpace.value = "";
+    }
 }
 
 function renderStep(step) {
@@ -419,12 +463,15 @@ async function continueAgentRun(runId) {
 
     try {
         const collabChecked = !!(agentCollab && agentCollab.checked);
-        const data = await apiPost("/agent/runs/" + runId + "/continue", {
+        const body = {
             with_plan: !!(agentWithPlan && agentWithPlan.checked),
             role: agentRole ? agentRole.value : "auto",
             collaborate: collabChecked,
             collab_parallel: !!(collabChecked && agentCollabParallel && agentCollabParallel.checked),
-        });
+        };
+        const spaceId = currentSpaceId();
+        if (spaceId !== null) body.space_id = spaceId;
+        const data = await apiPost("/agent/runs/" + runId + "/continue", body);
         renderSteps(agentSteps, data.steps || []);
         if (showApprovalPrompt(data)) {
             setAgentMsg("等待确认工具调用" + (data.role_label ? " · 角色：" + data.role_label : ""));
@@ -479,6 +526,8 @@ async function runAgent() {
             collaborate: collabChecked,
             collab_parallel: !!(collabChecked && agentCollabParallel && agentCollabParallel.checked),
         };
+        const spaceId = currentSpaceId();
+        if (spaceId !== null) body.space_id = spaceId;
         if (!agentMemory || agentMemory.checked) {
             if (agentSessionId === null) {
                 const created = await apiPost("/sessions", { title: question.slice(0, 40) });
@@ -592,6 +641,7 @@ webQ.addEventListener("keydown", function (e) {
     } catch (e) { /* 不影响主流程 */ }
 })();
 
+loadAgentSpaces();
 loadAgentRuns();
 loadAgentStats();
 loadPendingApprovals();
