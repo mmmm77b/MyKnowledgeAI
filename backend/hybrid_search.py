@@ -239,9 +239,12 @@ def _parse_rerank_selection(raw, n):
 
 
 # rerank 缓存：LLM listwise 每次 +2~3 秒（风险点），同一 (query, 候选 chunk 序列) 命中就复用
-_RERANK_CACHE = {}     # (query, ids) -> (expire_at, order_list)
+_RERANK_CACHE = {}     # (query, ids, prompt_hash) -> (expire_at, order_list)
 _RERANK_CACHE_TTL = 600   # 秒
 _RERANK_CACHE_MAX = 256
+# 缓存键带 prompt 版本哈希：改了提示词后旧缓存自然失效（不会命中旧结果）
+import hashlib as _hashlib
+_RERANK_PROMPT_HASH = _hashlib.md5(_RERANK_PROMPT.encode("utf-8")).hexdigest()[:8]
 
 
 def reset_rerank_cache():
@@ -263,7 +266,7 @@ def rerank(results, query):
 
     import time as _time
     ids = tuple(r.get("chunk_id") for r in results)
-    cache_key = (query, ids)
+    cache_key = (query, ids, _RERANK_PROMPT_HASH)
     hit = _RERANK_CACHE.get(cache_key)
     if hit and hit[0] > _time.time():
         return _apply_rerank_selection(results, list(hit[1]))

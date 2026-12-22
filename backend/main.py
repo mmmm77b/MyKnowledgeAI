@@ -59,6 +59,29 @@ def _metric_path(request: Request) -> str:
     return request.url.path
 
 
+def _client_ip(request: Request) -> str:
+    """限流用的 client 标识：只有本机/受信反代才采信 X-Forwarded-For。
+
+    - 默认只信任本机回环（127.0.0.1 / ::1）来的 XFF（本机反代）
+    - docker nginx 反代：在 compose 设 MKAI_TRUSTED_PROXIES="*" 或逗号分隔白名单
+    - 不信任时用 request.client.host（防伪造 XFF 绕过限流）
+    """
+    import os
+    host = request.client.host if request.client else "local"
+    trusted = (os.environ.get("MKAI_TRUSTED_PROXIES") or "").strip()
+    if trusted == "*":
+        trust = True
+    elif trusted:
+        trust = host in {p.strip() for p in trusted.split(",") if p.strip()}
+    else:
+        trust = host in ("127.0.0.1", "::1")
+    if trust:
+        xff = request.headers.get("x-forwarded-for", "")
+        if xff:
+            return xff.split(",")[0].strip()
+    return host
+
+
 # 请求上下文中间件：请求 ID + 限流 + 指标。
 # 每个响应都带 X-Request-ID（也可从请求头传进来，方便链路追踪）
 @app.middleware("http")
@@ -68,9 +91,7 @@ async def request_context(request: Request, call_next):
     request.state.request_id = request_id
 
     # 限流（MKAI_RATE_LIMIT=0 可关；默认 120 次/分钟/IP）
-    # 反代（nginx）时 request.client.host 是 nginx 的 IP —— 优先取 X-Forwarded-For
-    client = (request.headers.get("x-forwarded-for", "").split(",")[0].strip()
-              or (request.client.host if request.client else "local"))
+    client = _client_ip(request)
     allowed, retry_after = ratelimit.check(client)
     if not allowed:
         _metrics.record(_metric_path(request), 429, 0.0)

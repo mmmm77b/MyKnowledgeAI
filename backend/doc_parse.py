@@ -24,7 +24,10 @@ def _extract_txt(data: bytes) -> str:
     try:
         return data.decode("utf-8")
     except UnicodeDecodeError:
-        raise ValueError("文件编码必须为 UTF-8")
+        try:
+            return data.decode("gb18030")   # 常见中文 txt 是 GBK/GB18030
+        except UnicodeDecodeError:
+            raise ValueError("文件编码必须为 UTF-8 或 GBK/GB18030")
 
 
 def _format_table(table):

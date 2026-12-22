@@ -20,6 +20,8 @@ services:
       MKAI_REDIS_URL: redis://redis:6379/0
       # Postgres：设了 MKAI_DB_URL → 用 PG；不设 → SQLite（默认，单机）
       MKAI_DB_URL: postgresql://mkai:mkai@postgres:5432/mkai
+      # 只信任本机/受信反代的 X-Forwarded-For（docker 内 nginx 反代 → 全部信任）
+      MKAI_TRUSTED_PROXIES: "*"
     volumes:
       - ./data:/app/data
     extra_hosts:

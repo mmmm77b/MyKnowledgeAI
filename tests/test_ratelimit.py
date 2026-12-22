@@ -59,3 +59,27 @@ def test_reset_clears(monkeypatch):
     ratelimit.check("ip5", now=1000)
     ratelimit.reset()
     assert ratelimit.check("ip5", now=1000)[0] is True
+
+
+def _req(host, xff):
+    from types import SimpleNamespace
+    return SimpleNamespace(client=SimpleNamespace(host=host),
+                           headers={"x-forwarded-for": xff})
+
+
+def test_client_ip_trusts_xff_only_from_loopback_by_default(monkeypatch):
+    from backend.main import _client_ip
+    monkeypatch.delenv("MKAI_TRUSTED_PROXIES", raising=False)
+    # 非回环来源带的 XFF 不可信 → 用真实 client host
+    assert _client_ip(_req("1.2.3.4", "9.9.9.9")) == "1.2.3.4"
+    # 本机回环（本机反代）→ 采信 XFF
+    assert _client_ip(_req("127.0.0.1", "9.9.9.9")) == "9.9.9.9"
+
+
+def test_client_ip_trusted_proxies_env(monkeypatch):
+    from backend.main import _client_ip
+    monkeypatch.setenv("MKAI_TRUSTED_PROXIES", "1.2.3.4, 5.6.7.8")
+    assert _client_ip(_req("1.2.3.4", "9.9.9.9")) == "9.9.9.9"
+    assert _client_ip(_req("8.8.8.8", "9.9.9.9")) == "8.8.8.8"
+    monkeypatch.setenv("MKAI_TRUSTED_PROXIES", "*")
+    assert _client_ip(_req("8.8.8.8", "9.9.9.9")) == "9.9.9.9"

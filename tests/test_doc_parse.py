@@ -54,6 +54,12 @@ def test_extract_txt():
     assert out == "你好 AI"
 
 
+def test_extract_txt_gbk_fallback():
+    """GBK/GB18030 中文 txt 也能读（常见中文下载文本）。"""
+    data = "中文 GBK 编码测试".encode("gbk")
+    assert doc_parse.extract_text("a.txt", data) == "中文 GBK 编码测试"
+
+
 def test_extract_md_is_text():
     out = doc_parse.extract_text("a.md", b"# title\nbody")
     assert "title" in out
