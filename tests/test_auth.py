@@ -126,6 +126,29 @@ def test_disabled_by_default(client):
     assert client.get("/documents").status_code == 200
 
 
+def test_query_token_not_accepted(client, monkeypatch):
+    """token 不再接受 ?token= 查询参数（防 URL/日志/Referer 泄露）。"""
+    monkeypatch.setenv("MKAI_AUTH", "1")
+    client.post("/auth/register", json={"username": "u2x", "password": "password123"})
+    token = client.post("/auth/login",
+                        json={"username": "u2x", "password": "password123"}).json()["token"]
+
+    # 用 ?token= 而不是 Authorization 头 → 401
+    assert client.get("/documents", params={"token": token}).status_code == 401
+    # Authorization 头正常
+    assert client.get("/documents",
+                      headers={"Authorization": "Bearer " + token}).status_code == 200
+
+
+def test_auth_responses_no_store(client, monkeypatch):
+    """登录/注册响应带 Cache-Control: no-store，防止含 token 的响应被缓存。"""
+    monkeypatch.setenv("MKAI_AUTH", "1")
+    r = client.post("/auth/register", json={"username": "u3x", "password": "password123"})
+    assert r.headers.get("cache-control") == "no-store"
+    r = client.post("/auth/login", json={"username": "u3x", "password": "password123"})
+    assert r.headers.get("cache-control") == "no-store"
+
+
 def test_register_can_be_disabled(client, monkeypatch):
     """MKAI_ALLOW_REGISTER=0 时公开注册返回 403。"""
     monkeypatch.setenv("MKAI_ALLOW_REGISTER", "0")

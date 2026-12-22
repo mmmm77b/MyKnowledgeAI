@@ -50,6 +50,8 @@
         const _origFetch = window.fetch.bind(window);
         window.fetch = function (input, init) {
             init = Object.assign({}, init || {});
+            // 带上同源 Cookie（为将来 HttpOnly Cookie 鉴权铺路；当前无 Cookie 也不影响）
+            if (init.credentials === undefined) init.credentials = "same-origin";
             const url = typeof input === "string" ? input : (input && input.url) || "";
             const token = window.MKAI.getToken();
             // 只有 login/register/status 是公开的；/auth/users 之类要带 token

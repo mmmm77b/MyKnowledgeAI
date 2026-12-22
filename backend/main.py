@@ -165,11 +165,15 @@ _AUTH_FREE_PATHS = {
 
 
 def _bearer_token(request: Request):
-    """从 Authorization 头（或 ?token=，给 SSE 用）拿 token。"""
+    """从 Authorization 头拿 token。
+
+    不再支持 ?token= 查询参数：token 出现在 URL 里会进浏览器历史、
+    nginx access log 和 Referer，是明确的泄露面（SSE 用 fetch + 头，不需要它）。
+    """
     h = request.headers.get("Authorization") or ""
     if h.lower().startswith("bearer "):
         return h[7:].strip()
-    return request.query_params.get("token") or ""
+    return ""
 
 
 @app.middleware("http")
@@ -206,7 +210,7 @@ class AuthRequest(BaseModel):
 
 
 @app.post("/auth/register")
-def auth_register(payload: AuthRequest):
+def auth_register(payload: AuthRequest, response: Response):
     """注册新用户（用户名 3-32 位，密码至少 8 位 + 拒绝常见弱口令）。
 
     设置 MKAI_ALLOW_REGISTER=0 关闭公开注册（多用户/公网暴露时建议关闭，
@@ -216,6 +220,7 @@ def auth_register(payload: AuthRequest):
     allow = (_os.environ.get("MKAI_ALLOW_REGISTER") or "1").strip().lower()
     if allow in ("0", "false", "no", "off"):
         raise HTTPException(status_code=403, detail="注册已关闭，请联系管理员创建账号")
+    response.headers["Cache-Control"] = "no-store"
 
     username = (payload.username or "").strip()
     password = payload.password or ""
@@ -244,7 +249,7 @@ def auth_register(payload: AuthRequest):
 
 
 @app.post("/auth/login")
-def auth_login(payload: AuthRequest):
+def auth_login(payload: AuthRequest, response: Response):
     """登录 → 返回 bearer token。失败限流：同一用户名 5 次错误锁 10 分钟。"""
     from backend import auth as _auth
     from backend import login_guard
@@ -252,6 +257,7 @@ def auth_login(payload: AuthRequest):
     username = (payload.username or "").strip()
     if not username:
         raise HTTPException(status_code=401, detail="用户名或密码错误")
+    response.headers["Cache-Control"] = "no-store"
 
     if not login_guard.can_attempt(username):
         raise HTTPException(status_code=429, detail="登录尝试次数过多，请 10 分钟后再试")
