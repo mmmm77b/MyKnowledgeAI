@@ -939,6 +939,34 @@ def list_documents(request: Request, limit: int = 0, offset: int = 0):
     }
 
 
+@app.get("/tags")
+def list_tags(request: Request, limit: int = 50):
+    """当前用户知识库的标签统计（按文档数降序，同文档内重复标签只计一次）。"""
+    if limit < 1 or limit > 200:
+        raise HTTPException(status_code=400, detail="limit 必须在 1 到 200 之间")
+    with get_connection() as conn:
+        rows = conn.execute(
+            "SELECT summary FROM documents WHERE user_id = ? "
+            "AND summary IS NOT NULL AND summary != ''",
+            (_uid(request),),
+        ).fetchall()
+    counts = {}
+    for row in rows:
+        note = _parse_note(row["summary"]) or {}
+        seen = set()
+        for raw in note.get("tags") or []:
+            name = str(raw).strip()
+            if not name or name.lower() in seen:
+                continue
+            seen.add(name.lower())
+            counts[name] = counts.get(name, 0) + 1
+    ordered = sorted(counts.items(), key=lambda item: (-item[1], item[0].lower()))
+    return {
+        "total": len(ordered),
+        "tags": [{"tag": tag, "count": count} for tag, count in ordered[:limit]],
+    }
+
+
 # 获取指定文档内容
 @app.get("/documents/{document_id}")
 def get_document(document_id: int, request: Request):

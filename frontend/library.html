@@ -300,6 +300,76 @@
             cursor: pointer;
         }
 
+        .search-filters {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            align-items: center;
+            margin: 0 0 12px;
+        }
+
+        .search-filters input {
+            font-size: 13px;
+            padding: 7px 10px;
+            border: 1px solid #d0d7de;
+            border-radius: 8px;
+            font-family: inherit;
+            min-width: 0;
+        }
+
+        .search-filters input[type="date"] {
+            width: 140px;
+        }
+
+        .search-filters label {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            font-size: 12px;
+            color: #656d76;
+        }
+
+        .search-filters .clear-btn {
+            font-size: 12px;
+            padding: 6px 10px;
+            border-radius: 7px;
+            border: 1px solid #d0d7de;
+            background: #fff;
+            color: #1f2328;
+            cursor: pointer;
+        }
+
+        .search-filters .clear-btn:hover {
+            background: #f6f8fa;
+        }
+
+        .tag-filter-bar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin: 0 0 12px;
+        }
+
+        .tag-filter-chip {
+            font-size: 12px;
+            padding: 4px 10px;
+            border-radius: 999px;
+            border: 1px solid #d0d7de;
+            background: #fff;
+            color: #1f2328;
+            cursor: pointer;
+        }
+
+        .tag-filter-chip:hover {
+            background: #f6f8fa;
+        }
+
+        .tag-filter-chip.active {
+            background: #1f2328;
+            border-color: #1f2328;
+            color: #fff;
+        }
+
         .search-result-item {
             background: #fff;
             border: 1px solid #e5e7eb;
@@ -421,6 +491,7 @@
         <button id="reload">刷新</button>
         <a href="hotspots.html">去热点榜 →</a>
     </div>
+    <div id="tag-filter" class="tag-filter-bar" aria-label="按标签筛选文档"></div>
 
     <!-- 上传 / 网页 / 视频 / 导出 / 语义搜索 -->
     <div class="action-bar">
@@ -455,6 +526,14 @@
         <input id="semantic-q" type="text" placeholder="语义搜索（混合检索 + 重排）…">
         <button id="semantic-btn">语义搜索</button>
     </div>
+    <div class="search-filters" aria-label="语义搜索筛选条件">
+        <input id="semantic-tag" type="text" list="semantic-tag-options" placeholder="标签（可选）">
+        <datalist id="semantic-tag-options"></datalist>
+        <input id="semantic-source" type="text" placeholder="来源域名（可选，如 qbitai.com）">
+        <label>从 <input id="semantic-from" type="date"></label>
+        <label>到 <input id="semantic-to" type="date"></label>
+        <button type="button" class="clear-btn" id="semantic-clear">清空筛选</button>
+    </div>
     <div id="semantic-result"></div>
 
     <!-- 学习讲解（基于知识库生成分级讲解 + 自测题） -->
@@ -484,7 +563,8 @@
 
 <script src="js/shell.js?v=36"></script>
 <script src="js/source-links.js?v=1"></script>
-<script src="js/library.js?v=45"></script>
+<script src="js/search-filters.js?v=1"></script>
+<script src="js/library.js?v=46"></script>
 
 </body>
 

@@ -7,6 +7,7 @@
 
 ### Improved
 
+- **知识库标签统计与语义搜索元数据筛选**：新增 `GET /tags?limit=`（当前用户标签统计，按文档数降序、同文档重复标签只计一次、1–200 校验）；知识库页新增标签筛选条（`/tags` 前 16 个标签可点击切换过滤文档列表）与语义搜索筛选区（标签 datalist、来源域名、开始/结束日期、清空筛选），语义搜索把 `tag/source/date_from/date_to` 传给 `/search` 并展示当前筛选条件与日期范围校验；新增纯函数 `frontend/js/search-filters.js` 与 node:test 单测；`library.js` v46
 - **多 Agent 协作共享上下文与冲突处理**：子 Agent（串行与并行）共享原对话历史（最近 6 条）与本次协作总任务说明（`_subtask_history`），避免子任务脱离上下文；汇总提示词新增冲突处理要求（指出冲突点与各自依据、不强行合并、无法判断时说明需进一步验证）；评估集升 v6（16 题，新增并行协作题 `collab_parallel_analysis`），`scripts/eval_agent.py` 支持 `parallel` 字段并校验 `parallel_hit`；真实 Ollama 实测协作两题 2/2（并行题 3 子任务约 84.7 秒）
 - **Agent 审批记录管理与会话闭环**：`agent_approvals.session_id`（迁移 v23，PG 同步）记录审批所属会话；批准/拒绝后的最终回答自动写回该会话（首轮补充生成标题），连续挂起的新审批继承 `session_id`；新增 `GET /agent/approvals?status=&limit=&offset=`（当前用户审批列表，支持状态筛选与分页，不含内部检查点）与 `POST /agent/approvals/cleanup`（pending 超期标记 `expired`，已处理超期删除，按用户隔离）；启动时自动清理 7 天前审批记录；`GET /agent/approvals/{id}` 返回 `session_id`；Agent 页刷新后自动展示「待确认操作」卡片（工具/预览/参数/会话/批准执行/拒绝），不再因刷新丢失待审批任务（agent.js v45）
 - **通知中心页面与通知 API 增强**：`GET /notifications` 支持 `unread_only` 过滤；新增 `DELETE /notifications/{nid}`（按用户隔离删除单条，404 校验）与 `DELETE /notifications/read`（清空已读、保留未读，返回删除条数）；新增 `frontend/notifications.html` 与 `frontend/js/notifications.js`，支持列表、只看未读、单条标为已读、全部标为已读、清空已读、删除单条与未读统计；侧边栏新增「通知中心」入口（shell.js 新增 bell 图标与导航项，全部页面 shell.js 缓存版本升到 v36）

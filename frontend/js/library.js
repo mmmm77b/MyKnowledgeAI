@@ -6,6 +6,8 @@ const listEl = document.getElementById("list");
 const qEl = document.getElementById("q");
 
 let DOCS = [];
+let TAGS = [];
+let ACTIVE_TAG = "";
 
 
 // ---------------------------------------------------------------- 工具
@@ -70,7 +72,14 @@ async function loadStats() {
 
 // ---------------------------------------------------------------- 列表
 
-function matches(doc, keyword) {
+function matches(doc, keyword, tag) {
+    if (tag) {
+        const want = String(tag).toLowerCase();
+        const hit = (doc.tags || []).some(function (item) {
+            return String(item).toLowerCase() === want;
+        });
+        if (!hit) return false;
+    }
     if (!keyword) return true;
     const blob = (
         (doc.title || "") + " " +
@@ -83,14 +92,17 @@ function matches(doc, keyword) {
 
 function renderList() {
     const keyword = qEl.value.trim();
-    const visible = DOCS.filter(function (doc) { return matches(doc, keyword); });
+    const visible = DOCS.filter(function (doc) {
+        return matches(doc, keyword, ACTIVE_TAG);
+    });
 
     listEl.innerHTML = "";
 
     if (!visible.length) {
-        listEl.innerHTML = '<div class="empty">' +
-            (DOCS.length ? "没有匹配的内容" : "知识库还是空的。去热点榜收录几篇试试。") +
-            "</div>";
+        let emptyText = "没有匹配的内容";
+        if (ACTIVE_TAG) emptyText += "（当前标签：" + ACTIVE_TAG + "）";
+        if (!DOCS.length) emptyText = "知识库还是空的。去热点榜收录几篇试试。";
+        listEl.innerHTML = '<div class="empty">' + emptyText + "</div>";
         return;
     }
 
@@ -502,6 +514,75 @@ async function removeDocument(data, card, button) {
 }
 
 
+// ---------------------------------------------------------------- 标签筛选
+
+function renderTagFilter() {
+    const bar = document.getElementById("tag-filter");
+    if (!bar) return;
+    bar.innerHTML = "";
+    if (!TAGS.length) return;
+    if (ACTIVE_TAG && !TAGS.some(function (item) {
+        return item.tag.toLowerCase() === ACTIVE_TAG.toLowerCase();
+    })) {
+        ACTIVE_TAG = "";
+    }
+    TAGS.slice(0, 16).forEach(function (item) {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        const active = ACTIVE_TAG && item.tag.toLowerCase() === ACTIVE_TAG.toLowerCase();
+        chip.className = "tag-filter-chip" + (active ? " active" : "");
+        chip.textContent = item.tag + " (" + item.count + ")";
+        chip.setAttribute("aria-pressed", active ? "true" : "false");
+        chip.addEventListener("click", function () {
+            ACTIVE_TAG = (ACTIVE_TAG && ACTIVE_TAG.toLowerCase() === item.tag.toLowerCase())
+                ? ""
+                : item.tag;
+            renderTagFilter();
+            renderList();
+        });
+        bar.appendChild(chip);
+    });
+}
+
+
+function renderTagOptions() {
+    const options = document.getElementById("semantic-tag-options");
+    if (!options) return;
+    options.innerHTML = "";
+    TAGS.forEach(function (item) {
+        const option = document.createElement("option");
+        option.value = item.tag;
+        options.appendChild(option);
+    });
+}
+
+
+async function loadTags() {
+    try {
+        const response = await fetch(API + "/tags?limit=100");
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        const data = await response.json();
+        TAGS = data.tags || [];
+    } catch (error) {
+        const counts = {};
+        DOCS.forEach(function (doc) {
+            (doc.tags || []).forEach(function (tag) {
+                const name = String(tag || "").trim();
+                if (!name) return;
+                counts[name] = (counts[name] || 0) + 1;
+            });
+        });
+        TAGS = Object.keys(counts).map(function (tag) {
+            return { tag: tag, count: counts[tag] };
+        }).sort(function (a, b) {
+            return b.count - a.count || a.tag.localeCompare(b.tag);
+        });
+    }
+    renderTagFilter();
+    renderTagOptions();
+}
+
+
 // ---------------------------------------------------------------- 加载
 
 async function load() {
@@ -511,6 +592,7 @@ async function load() {
         if (!response.ok) throw new Error("HTTP " + response.status);
         const data = await response.json();
         DOCS = data.documents || [];
+        await loadTags();
         renderList();
         await openDocumentFromQuery();
     } catch (error) {
@@ -733,13 +815,45 @@ async function semanticSearch() {
     const box = document.getElementById("semantic-result");
     if (!q) { alert("请输入搜索内容"); return; }
 
+    const filters = {
+        query: q,
+        top_k: 5,
+        tag: (document.getElementById("semantic-tag") || {}).value || "",
+        source: (document.getElementById("semantic-source") || {}).value || "",
+        date_from: (document.getElementById("semantic-from") || {}).value || "",
+        date_to: (document.getElementById("semantic-to") || {}).value || "",
+    };
+    const helper = window.MKAI_SEARCH_FILTERS;
+    if (helper) {
+        const dateError = helper.validateDateRange(filters);
+        if (dateError) {
+            box.innerHTML = '<div class="msg">' + dateError + "</div>";
+            return;
+        }
+    }
+    const params = helper
+        ? helper.buildSearchParams(filters)
+        : "query=" + encodeURIComponent(q) + "&top_k=5";
+
     box.innerHTML = '<div class="msg">搜索中（混合检索 + LLM 重排）…</div>';
     try {
-        const response = await fetch(API + "/search?query=" + encodeURIComponent(q) + "&top_k=5");
+        const response = await fetch(API + "/search?" + params);
         const data = await response.json();
         if (!response.ok) throw new Error(data.detail || "HTTP " + response.status);
 
         box.innerHTML = "";
+        if (helper && helper.hasActiveFilters(filters)) {
+            const active = helper.normalizeFilters(filters);
+            const labels = [];
+            if (active.tag) labels.push("标签：" + active.tag);
+            if (active.source) labels.push("来源：" + active.source);
+            if (active.date_from) labels.push("从 " + active.date_from);
+            if (active.date_to) labels.push("到 " + active.date_to);
+            const note = document.createElement("div");
+            note.className = "msg";
+            note.textContent = "筛选条件：" + labels.join(" · ");
+            box.appendChild(note);
+        }
         (data.results || []).forEach(function (item, index) {
             const div = document.createElement("div");
             div.className = "search-result-item";
@@ -785,7 +899,10 @@ async function semanticSearch() {
             box.appendChild(div);
         });
         if (!data.results || !data.results.length) {
-            box.innerHTML = '<div class="msg">没搜到相关内容</div>';
+            const empty = document.createElement("div");
+            empty.className = "msg";
+            empty.textContent = "没搜到相关内容";
+            box.appendChild(empty);
         }
     } catch (error) {
         box.innerHTML = '<div class="msg">搜索失败：' + error.message + "</div>";
@@ -796,6 +913,8 @@ async function semanticSearch() {
 async function openDocumentFromSearch(documentId) {
     // 清除本地筛选，避免搜索结果对应的文档卡片被隐藏。
     qEl.value = "";
+    ACTIVE_TAG = "";
+    renderTagFilter();
     renderList();
     const card = Array.from(listEl.querySelectorAll(".card")).find(function (item) {
         return Number(item.dataset.documentId) === Number(documentId);
@@ -825,6 +944,15 @@ async function openDocumentFromQuery() {
 
 
 document.getElementById("semantic-btn").addEventListener("click", semanticSearch);
+const semanticClearBtn = document.getElementById("semantic-clear");
+if (semanticClearBtn) {
+    semanticClearBtn.addEventListener("click", function () {
+        ["semantic-tag", "semantic-source", "semantic-from", "semantic-to"].forEach(function (id) {
+            const input = document.getElementById(id);
+            if (input) input.value = "";
+        });
+    });
+}
 document.getElementById("semantic-q").addEventListener("keydown", function (event) {
     if (event.key === "Enter") { event.preventDefault(); semanticSearch(); }
 });

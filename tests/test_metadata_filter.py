@@ -43,6 +43,26 @@ def _add_news_item(document_id, external_id, published_at):
         conn.commit()
 
 
+def test_tags_endpoint_counts_and_user_isolation(client):
+    _add_doc("A", summary={"tags": ["RAG", "检索", "RAG"]})
+    _add_doc("B", summary={"tags": ["RAG", "Agent"]})
+    _add_doc("C", summary={"tags": ["RAG"]}, user_id=9)
+    _add_doc("D", summary=None)
+
+    r = client.get("/tags")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["total"] == 3
+    assert body["tags"] == [
+        {"tag": "RAG", "count": 2},
+        {"tag": "Agent", "count": 1},
+        {"tag": "检索", "count": 1},
+    ]
+    assert client.get("/tags?limit=1").json()["tags"] == [{"tag": "RAG", "count": 2}]
+    assert client.get("/tags?limit=0").status_code == 400
+    assert client.get("/tags?limit=201").status_code == 400
+
+
 def test_allowed_by_tag(test_db):
     a = _add_doc("A", summary={"tags": ["RAG", "检索"]})
     _add_doc("B", summary={"tags": ["其他"]})
