@@ -436,6 +436,19 @@
         <a class="mini-link" href="/export" target="_blank">导出 JSON</a>
     </div>
     <div class="msg" id="action-msg"></div>
+    <div id="page-fallback" style="display:none;margin:8px 0 14px;padding:12px 14px;border:1px solid #e5e7eb;border-radius:10px;background:#fff;">
+        <div class="msg" style="margin-bottom:8px;">自动抓取失败（可能是反爬或需要 JS 渲染）。可以手动粘贴网页正文再收录：</div>
+        <input id="page-title" type="text" placeholder="标题（可选，默认取正文首行）"
+               style="width:100%;box-sizing:border-box;font-size:13px;padding:7px 10px;border:1px solid #d0d7de;border-radius:7px;margin-bottom:8px;">
+        <textarea id="page-text" rows="5" placeholder="粘贴网页正文…"
+                  style="width:100%;box-sizing:border-box;font-size:13px;padding:8px 10px;border:1px solid #d0d7de;border-radius:7px;font-family:inherit;"></textarea>
+        <div style="margin-top:8px;display:flex;gap:8px;">
+            <button id="page-fallback-btn" type="button"
+                    style="font-size:13px;padding:7px 14px;border:1px solid #1f2328;border-radius:7px;background:#1f2328;color:#fff;cursor:pointer;">用粘贴正文收录</button>
+            <button id="page-fallback-cancel" type="button"
+                    style="font-size:13px;padding:7px 14px;border:1px solid #d0d7de;border-radius:7px;background:#fff;cursor:pointer;">取消</button>
+        </div>
+    </div>
 
     <!-- 语义搜索（hybrid + 重排） -->
     <div class="search-bar" aria-label="在知识片段中搜索">
@@ -471,7 +484,7 @@
 
 <script src="js/shell.js?v=35"></script>
 <script src="js/source-links.js?v=1"></script>
-<script src="js/library.js?v=43"></script>
+<script src="js/library.js?v=44"></script>
 
 </body>
 

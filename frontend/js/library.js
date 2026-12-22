@@ -564,45 +564,84 @@ document.getElementById("upload-file").addEventListener("change", function (even
 });
 
 
-async function addWebPage() {
-    const input = document.getElementById("page-url");
-    const url = input.value.trim();
-    if (!url) { alert("请输入网页 URL"); return; }
+const pageFallback = document.getElementById("page-fallback");
 
-    const btn = document.getElementById("page-btn");
-    btn.disabled = true;
-    actionMsg.textContent = "抓取网页正文中（可能需要几秒）…";
+function showPageFallback(show) {
+    if (pageFallback) pageFallback.style.display = show ? "" : "none";
+}
+
+async function requestWebPage(body, pendingLabel) {
+    actionMsg.textContent = pendingLabel;
     actionMsg.className = "msg";
-
     try {
         const response = await fetch(API + "/documents/from-url", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ url: url })
+            body: JSON.stringify(body)
         });
         const data = await response.json();
-        if (!response.ok) throw new Error(data.detail || "HTTP " + response.status);
+        if (!response.ok) {
+            const error = new Error(data.detail || "HTTP " + response.status);
+            error.detail = data.detail || "";
+            throw error;
+        }
 
         if (data.duplicate) {
             actionMsg.textContent = "重复内容，已跳过（" + (data.title || "") + "）";
+            showPageFallback(false);
             load();
             loadStats();
-            return;
+            return true;
         }
         actionMsg.textContent = "已收录网页：" + data.title + "（" + data.total_chunks + " 个片段）· 分析中…";
-        input.value = "";
+        showPageFallback(false);
+        document.getElementById("page-url").value = "";
+        document.getElementById("page-title").value = "";
+        document.getElementById("page-text").value = "";
         load();
         loadStats();
         pollEnrich(data.document_id, data.title);
+        return true;
     } catch (error) {
         actionMsg.textContent = "收录失败：" + error.message;
-    } finally {
-        btn.disabled = false;
+        // 正文抓取失败（反爬/需 JS 渲染）→ 展示手动粘贴正文兜底
+        const detail = error.detail || "";
+        if (detail.indexOf("抓取失败") !== -1 || detail.indexOf("没有抓到") !== -1) {
+            showPageFallback(true);
+        }
+        return false;
     }
+}
+
+async function addWebPage() {
+    const url = document.getElementById("page-url").value.trim();
+    if (!url) { alert("请输入网页 URL"); return; }
+
+    const btn = document.getElementById("page-btn");
+    btn.disabled = true;
+    await requestWebPage({ url: url }, "抓取网页正文中（可能需要几秒）…");
+    btn.disabled = false;
+}
+
+async function addWebPageManual() {
+    const url = document.getElementById("page-url").value.trim();
+    const title = document.getElementById("page-title").value.trim();
+    const text = document.getElementById("page-text").value.trim();
+    if (!url) { alert("请先在上方输入网页 URL"); return; }
+    if (!text) { alert("请粘贴网页正文"); return; }
+
+    const btn = document.getElementById("page-fallback-btn");
+    btn.disabled = true;
+    await requestWebPage({ url: url, title: title, text: text }, "正在用粘贴的正文收录…");
+    btn.disabled = false;
 }
 
 
 document.getElementById("page-btn").addEventListener("click", addWebPage);
+document.getElementById("page-fallback-btn").addEventListener("click", addWebPageManual);
+document.getElementById("page-fallback-cancel").addEventListener("click", function () {
+    showPageFallback(false);
+});
 
 
 async function addVideo() {
