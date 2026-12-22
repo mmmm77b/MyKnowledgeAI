@@ -1723,6 +1723,21 @@ def learn_review(request: Request):
     return learning.review_plan(user_id=_uid(request))
 
 
+@app.get("/learn/reminders")
+def learn_reminders(request: Request):
+    """学习提醒：薄弱/样本不足/久未复习主题 + 未完成学习计划（规则驱动）。"""
+    from backend import learning
+    return learning.reminders(user_id=_uid(request))
+
+
+@app.post("/learn/reminders/notify")
+def learn_reminders_notify(request: Request):
+    """把当前用户的学习提醒写入站内通知（同一天不重复发送）。"""
+    from backend import learning
+    created = learning.notify_due_reminders(user_id=_uid(request))
+    return {"notified": created}
+
+
 @app.get("/learn/levels")
 def learn_levels():
     """各难度的讲解策略（面向谁/深度/术语/长度），供前端提示与评测使用。"""

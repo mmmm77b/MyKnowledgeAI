@@ -1167,6 +1167,87 @@ async function loadLearningReview() {
     } catch (e) { /* 忽略 */ }
 }
 
+async function loadLearningReminders() {
+    const box = document.getElementById("learn-reminders");
+    if (!box) return;
+    try {
+        const response = await fetch(API + "/learn/reminders");
+        if (!response.ok) return;
+        const data = await response.json();
+        box.innerHTML = "";
+        const items = data.reminders || [];
+        if (!items.length) return;
+        const title = document.createElement("div");
+        title.className = "msg";
+        title.style.fontWeight = "600";
+        title.textContent = "学习提醒（" + data.total + " 项："
+            + data.review_count + " 个待复习 · " + data.plan_count + " 个计划未完成）";
+        const notifyBtn = document.createElement("button");
+        notifyBtn.type = "button";
+        notifyBtn.className = "note-edit-btn";
+        notifyBtn.style.marginLeft = "8px";
+        notifyBtn.textContent = "发送到通知中心";
+        notifyBtn.addEventListener("click", async function () {
+            try {
+                const resp = await fetch(API + "/learn/reminders/notify", { method: "POST" });
+                const result = await resp.json();
+                const msg = document.getElementById("action-msg");
+                if (msg) {
+                    msg.className = "msg";
+                    msg.textContent = result.notified
+                        ? "已发送学习提醒到通知中心"
+                        : "今天已经发送过学习提醒了";
+                }
+                if (window.MKAI && window.MKAI.refreshNotificationBadge) {
+                    window.MKAI.refreshNotificationBadge();
+                }
+            } catch (e) { /* 忽略 */ }
+        });
+        title.appendChild(notifyBtn);
+        box.appendChild(title);
+
+        const priorityLabel = { high: "优先", medium: "建议", low: "可选" };
+        items.forEach(function (item) {
+            const row = document.createElement("div");
+            row.className = "msg";
+            const text = document.createElement("span");
+            const prefix = item.kind === "plan" ? "学习计划" : "复习";
+            let line = "[" + (priorityLabel[item.priority] || item.priority)
+                + " · " + prefix + "] ";
+            if (item.kind === "plan") {
+                line += (item.title || item.topic) + "：" + item.reason;
+                if (item.next_step) line += " · 下一步：" + item.next_step;
+            } else {
+                line += item.topic + "：" + item.reason
+                    + " · 建议难度：" + item.suggested_level;
+            }
+            text.textContent = line;
+            row.appendChild(text);
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "note-edit-btn";
+            btn.style.marginLeft = "8px";
+            btn.textContent = item.kind === "plan" ? "查看计划" : "重新学习";
+            btn.addEventListener("click", function () {
+                if (item.kind === "plan") {
+                    const history = document.getElementById("learn-plans-history");
+                    if (history) history.scrollIntoView({ behavior: "smooth", block: "start" });
+                } else {
+                    const topicEl = document.getElementById("learn-topic");
+                    const levelEl = document.getElementById("learn-level");
+                    topicEl.value = item.topic;
+                    levelEl.value = item.suggested_level || "beginner";
+                    learnTopic();
+                    const resultBox = document.getElementById("learn-result");
+                    if (resultBox) resultBox.scrollIntoView({ behavior: "smooth", block: "start" });
+                }
+            });
+            row.appendChild(btn);
+            box.appendChild(row);
+        });
+    } catch (e) { /* 忽略 */ }
+}
+
 document.getElementById("learn-btn").addEventListener("click", learnTopic);
 document.getElementById("learn-topic").addEventListener("keydown", function (event) {
     if (event.key === "Enter") { event.preventDefault(); learnTopic(); }
@@ -1388,5 +1469,6 @@ document.querySelectorAll(".mini-link").forEach(function (link) {
 load();
 loadStats();
 loadLearningHistory();
+loadLearningReminders();
 loadLearningReview();
 loadPlanHistory();

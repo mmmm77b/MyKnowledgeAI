@@ -1,9 +1,11 @@
 """学习讲解（POST /learn）的测试：不联网、不调真模型。"""
 
+from datetime import datetime, timedelta, timezone
+
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import learning
+from backend import learning, notifications
 from backend.main import app
 
 
@@ -17,6 +19,82 @@ RESULTS = [
     {"chunk_id": 1, "document_id": 17, "title": "检索增强生成 RAG 入门",
      "content": "RAG 是检索增强生成，先检索资料再生成答案。", "score": 0.9},
 ]
+
+
+def test_reminders_rules_and_user_isolation(test_db):
+    for _ in range(3):
+        learning.record_attempt(0, "薄弱主题", "intermediate", "q", 0, 1, False)
+    learning.record_attempt(0, "新主题", "beginner", "q", 0, 0, True)
+    for _ in range(3):
+        learning.record_attempt(0, "已掌握", "advanced", "q", 0, 0, True)
+    for _ in range(3):
+        learning.record_attempt(0, "久未复习", "beginner", "q", 0, 0, True)
+    plan_id = learning.save_plan(0, "RAG", "beginner", "RAG 学习计划", "目标", [
+        {"title": "第一步", "task": "t1"},
+        {"title": "第二步", "task": "t2"},
+        {"title": "第三步", "task": "t3"},
+    ])
+    learning.set_plan_progress(plan_id, [0], user_id=0)
+    done_id = learning.save_plan(0, "完成主题", "beginner", "完成计划", "",
+                                 [{"title": "唯一", "task": "t"}])
+    learning.set_plan_progress(done_id, [0], user_id=0)
+    for _ in range(3):
+        learning.record_attempt(9, "别人薄弱", "beginner", "q", 0, 1, False)
+
+    conn = test_db.get_connection()
+    try:
+        old = (datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=10)).strftime(
+            "%Y-%m-%d %H:%M:%S")
+        conn.execute("UPDATE learning_attempts SET created_at = ? WHERE topic = ?",
+                     (old, "久未复习"))
+        conn.commit()
+    finally:
+        conn.close()
+
+    out = learning.reminders(user_id=0)
+    by_topic = {r["topic"]: r for r in out["reminders"] if r["kind"] == "review"}
+    assert by_topic["薄弱主题"]["priority"] == "high"
+    assert by_topic["薄弱主题"]["suggested_level"] == "beginner"
+    assert "正确率 0%" in by_topic["薄弱主题"]["reason"]
+    assert by_topic["新主题"]["priority"] == "high"
+    assert "样本不足" in by_topic["新主题"]["reason"]
+    assert "已掌握" not in by_topic
+    assert by_topic["久未复习"]["priority"] == "medium"
+    assert "天前" in by_topic["久未复习"]["reason"]
+    assert "别人薄弱" not in by_topic
+
+    plan_items = [r for r in out["reminders"] if r["kind"] == "plan"]
+    assert len(plan_items) == 1 and plan_items[0]["plan_id"] == plan_id
+    assert plan_items[0]["done"] == 1 and plan_items[0]["total"] == 3
+    assert plan_items[0]["next_step"] == "第二步"
+    assert plan_items[0]["priority"] == "high"
+    assert out["review_count"] == 3 and out["plan_count"] == 1 and out["total"] == 4
+
+    out9 = learning.reminders(user_id=9)
+    assert [r["topic"] for r in out9["reminders"]] == ["别人薄弱"]
+
+
+def test_reminders_endpoint_and_notify_dedupe(client, test_db):
+    for _ in range(3):
+        learning.record_attempt(0, "薄弱主题", "beginner", "q", 0, 1, False)
+    r = client.get("/learn/reminders")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["total"] == 1 and body["review_count"] == 1
+    assert body["reminders"][0]["topic"] == "薄弱主题"
+
+    # 后台 automations 循环可能已经先发过当天提醒，因此首次可能是 0 或 1；结果只能有一条
+    first = client.post("/learn/reminders/notify")
+    assert first.status_code == 200
+    assert first.json()["notified"] in (0, 1)
+    notes = notifications.list_notifications(user_id=0)
+    assert len(notes) == 1 and notes[0]["text"].startswith("学习提醒：")
+    assert "1 个主题待复习" in notes[0]["text"]
+    assert client.post("/learn/reminders/notify").json() == {"notified": 0}
+    assert len(notifications.list_notifications(user_id=0)) == 1
+    # 其他用户没有提醒时不产生通知
+    assert learning.notify_due_reminders(user_id=9) == 0
+    assert learning.notify_due_reminders() == 0
 
 
 def test_extract_json_handles_code_fence():

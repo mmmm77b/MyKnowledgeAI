@@ -7,10 +7,14 @@
 
 import json
 import re
+import threading
+from datetime import datetime, timedelta, timezone
 
 from backend.hybrid_search import hybrid_search
 from backend.llm import chat_with_llm
 from backend import app_settings
+
+_notify_lock = threading.Lock()
 
 LEVELS = ("beginner", "intermediate", "advanced")
 LEVEL_LABELS = {"beginner": "入门", "intermediate": "进阶", "advanced": "高阶"}
@@ -348,6 +352,177 @@ def review_plan(user_id=None):
         "total_topics": len(items),
         "need_review": sum(1 for x in items if x["priority"] in ("review", "practice")),
     }
+
+
+def _parse_utc(value):
+    """解析 SQLite CURRENT_TIMESTAMP / ISO 时间，返回带 UTC 时区的 datetime；失败返回 None。"""
+    if not value:
+        return None
+    try:
+        text = str(value).strip().replace("Z", "+00:00")
+        dt = datetime.fromisoformat(text)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except Exception:
+        return None
+
+
+def reminders(user_id=None, stale_days=3, now=None):
+    """规则驱动的学习提醒：薄弱/样本不足/久未复习的主题 + 未完成的学习计划。
+
+    纯规则不调模型，便于测试；now 可注入（默认当前 UTC 时间）。
+    """
+    from backend.database import get_connection
+    now = now or datetime.now(timezone.utc)
+    conn = get_connection()
+    try:
+        sql = "SELECT topic, level, correct, created_at FROM learning_attempts"
+        args = []
+        if user_id is not None:
+            sql += " WHERE user_id = ?"
+            args.append(user_id)
+        sql += " ORDER BY id"
+        rows = conn.execute(sql, args).fetchall()
+    finally:
+        conn.close()
+
+    topics = {}
+    for r in rows:
+        b = topics.setdefault(r["topic"], {
+            "total": 0, "correct": 0, "level": "beginner", "last_at": None,
+        })
+        b["total"] += 1
+        b["correct"] += 1 if r["correct"] else 0
+        if r["level"] in LEVELS:
+            b["level"] = r["level"]
+        ts = _parse_utc(r["created_at"])
+        if ts and (b["last_at"] is None or ts > b["last_at"]):
+            b["last_at"] = ts
+
+    items = []
+    for topic, b in topics.items():
+        total, correct = b["total"], b["correct"]
+        accuracy = round(correct / total, 4) if total else 0.0
+        level = b["level"]
+        stale = bool(
+            b["last_at"] and (now - b["last_at"]) > timedelta(days=stale_days)
+        )
+        days = max(0, (now - b["last_at"]).days) if b["last_at"] else None
+        if total < 3:
+            priority, suggested = "high", level
+            reason = f"已答 {total} 题，样本不足，建议多练几题"
+        elif accuracy < 0.6:
+            priority, suggested = "high", "beginner"
+            reason = f"正确率 {round(accuracy * 100)}%，建议重新看基础讲解并重做自测"
+        elif stale:
+            priority = "medium" if accuracy >= 0.8 else "high"
+            suggested = level
+            reason = f"上次练习在 {days} 天前，建议复习巩固"
+        else:
+            continue
+        items.append({
+            "kind": "review",
+            "priority": priority,
+            "topic": topic,
+            "suggested_level": suggested,
+            "accuracy": accuracy,
+            "total": total,
+            "correct": correct,
+            "days_since": days,
+            "reason": reason,
+        })
+
+    for plan in list_plans(user_id=user_id, limit=50):
+        steps = plan.get("steps") or []
+        total = len(steps)
+        completed = set(
+            i for i in (plan.get("completed_steps") or [])
+            if isinstance(i, int) and 0 <= i < total
+        )
+        done = len(completed)
+        if not total or done >= total:
+            continue
+        progress = round(done / total, 4)
+        next_index = next((i for i in range(total) if i not in completed), 0)
+        next_step = steps[next_index] if next_index < total else {}
+        next_title = ""
+        if isinstance(next_step, dict):
+            next_title = str(next_step.get("title") or next_step.get("task") or "")[:120]
+        items.append({
+            "kind": "plan",
+            "priority": "high" if progress < 0.5 else "medium",
+            "plan_id": plan.get("id"),
+            "topic": plan.get("topic") or "",
+            "title": plan.get("title") or plan.get("topic") or "",
+            "suggested_level": plan.get("level") or "beginner",
+            "done": done,
+            "total": total,
+            "progress": progress,
+            "next_step": next_title,
+            "reason": f"还有 {total - done} 步未完成（已完成 {done}/{total}）",
+        })
+
+    order = {"high": 0, "medium": 1, "low": 2}
+    items.sort(key=lambda x: (
+        order.get(x.get("priority"), 9),
+        x.get("kind") != "review",
+        x.get("topic") or x.get("title") or "",
+    ))
+    return {
+        "reminders": items,
+        "total": len(items),
+        "review_count": sum(1 for x in items if x["kind"] == "review"),
+        "plan_count": sum(1 for x in items if x["kind"] == "plan"),
+    }
+
+
+def notify_due_reminders(user_id=None, now=None):
+    """把学习提醒写入站内通知（每个用户每天最多一条）；返回新增通知数。"""
+    from backend import notifications
+    from backend.database import get_connection
+    now = now or datetime.now(timezone.utc)
+    if user_id is None:
+        conn = get_connection()
+        try:
+            rows = conn.execute(
+                "SELECT user_id FROM learning_attempts UNION "
+                "SELECT user_id FROM learning_plans"
+            ).fetchall()
+        finally:
+            conn.close()
+        users = [r["user_id"] if r["user_id"] is not None else 0 for r in rows]
+    else:
+        users = [user_id]
+
+    today_start = now.strftime("%Y-%m-%d 00:00:00")
+    created = 0
+    for uid in sorted(set(users)):
+        data = reminders(user_id=uid, now=now)
+        if not data["total"]:
+            continue
+        # 后台循环与手动“发送到通知中心”可能并发，加锁避免同一天重复写入
+        with _notify_lock:
+            conn = get_connection()
+            try:
+                row = conn.execute(
+                    "SELECT COUNT(*) c FROM notifications WHERE user_id = ? "
+                    "AND text LIKE '学习提醒：%' AND created_at >= ?",
+                    (uid, today_start),
+                ).fetchone()
+            finally:
+                conn.close()
+            if row and row["c"]:
+                continue
+            parts = []
+            if data["review_count"]:
+                parts.append(f"{data['review_count']} 个主题待复习")
+            if data["plan_count"]:
+                parts.append(f"{data['plan_count']} 个学习计划未完成")
+            notifications.add(
+                uid, "学习提醒：" + "，".join(parts) + "。打开知识库查看提醒。")
+            created += 1
+    return created
 
 
 PLAN_PROMPT_TEMPLATE = """你是一位耐心的技术老师。请只依据下面给出的知识库资料，为主题制定一个循序渐进的学习计划。

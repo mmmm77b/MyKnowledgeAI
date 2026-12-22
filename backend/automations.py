@@ -314,6 +314,11 @@ async def _loop():
             await asyncio.to_thread(run_due)
         except Exception as exc:
             print(f"[automations] 循环出错：{type(exc).__name__}: {exc}")
+        try:
+            from backend import learning
+            await asyncio.to_thread(learning.notify_due_reminders)
+        except Exception as exc:
+            print(f"[automations] 学习提醒出错：{type(exc).__name__}: {exc}")
         await asyncio.sleep(POLL_SECONDS)
 
 
