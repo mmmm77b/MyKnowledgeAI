@@ -148,68 +148,83 @@ function renderSteps(container, steps) {
     });
 }
 
-async function loadAgentRuns() {
+const AGENT_RUNS_PAGE = 10;
+let agentRunsOffset = 0;
+
+function renderAgentRunItem(run) {
+    const item = document.createElement("div");
+    item.className = "step";
+    item.style.cursor = "pointer";
+    const title = document.createElement("div");
+    title.style.fontWeight = "600";
+    title.textContent = "#" + run.id + " · " + (run.question || "");
+    const meta = document.createElement("div");
+    meta.className = "msg";
+    const time = (run.created_at || "").replace("T", " ").slice(0, 19);
+    meta.textContent = "状态：" + (run.status || "ok")
+        + (run.agent_role ? " · 角色：" + (AGENT_ROLE_NAMES[run.agent_role] || run.agent_role) : "")
+        + " · " + (run.step_count || 0) + " 步"
+        + (run.elapsed_ms != null ? " · " + run.elapsed_ms + " ms" : "")
+        + (time ? " · " + time : "");
+    item.appendChild(title);
+    item.appendChild(meta);
+    const actions = document.createElement("div");
+    actions.style.cssText = "margin-top:6px;";
+    const cont = document.createElement("button");
+    cont.type = "button";
+    cont.textContent = "继续执行";
+    cont.style.cssText = "min-height:28px;padding:3px 10px;font-size:12px;";
+    cont.addEventListener("click", function (event) {
+        event.stopPropagation();
+        continueAgentRun(run.id);
+    });
+    actions.appendChild(cont);
+    item.appendChild(actions);
+    item.addEventListener("click", function () { showAgentRun(run.id); });
+    return item;
+}
+
+async function loadAgentRuns(reset) {
     if (!agentRuns) return;
+    if (reset !== false) agentRunsOffset = 0;
+    const moreBtn = document.getElementById("agent-runs-more");
     try {
         const statusEl = document.getElementById("agent-runs-status");
         const roleEl = document.getElementById("agent-runs-role");
         const status = statusEl ? statusEl.value : "";
         const role = roleEl ? roleEl.value : "";
-        let query = "/agent/runs?limit=10";
+        let query = "/agent/runs?limit=" + AGENT_RUNS_PAGE + "&offset=" + agentRunsOffset;
         if (status) query += "&status=" + encodeURIComponent(status);
         if (role) query += "&role=" + encodeURIComponent(role);
         const data = await apiGet(query);
-        agentRuns.innerHTML = "";
+        if (reset !== false) agentRuns.innerHTML = "";
         const runs = data.runs || [];
-        if (!runs.length) {
+        const total = data.total || 0;
+        if (!runs.length && agentRunsOffset === 0) {
             agentRunsMsg.textContent = (status || role)
                 ? "没有符合筛选条件的运行记录。"
                 : "还没有运行记录。运行一次 Agent 后会出现在这里。";
+            if (moreBtn) moreBtn.hidden = true;
             return;
         }
-        agentRunsMsg.textContent = "共 " + (data.total || runs.length) + " 条，最近 " + runs.length + " 条"
+        runs.forEach(function (run) { agentRuns.appendChild(renderAgentRunItem(run)); });
+        agentRunsOffset += runs.length;
+        agentRunsMsg.textContent = "共 " + total + " 条，已显示 " + agentRunsOffset + " 条"
             + (status || role ? "（已筛选）" : "");
-        runs.forEach(function (run) {
-            const item = document.createElement("div");
-            item.className = "step";
-            item.style.cursor = "pointer";
-            const title = document.createElement("div");
-            title.style.fontWeight = "600";
-            title.textContent = "#" + run.id + " · " + (run.question || "");
-            const meta = document.createElement("div");
-            meta.className = "msg";
-            const time = (run.created_at || "").replace("T", " ").slice(0, 19);
-            meta.textContent = "状态：" + (run.status || "ok")
-                + (run.agent_role ? " · 角色：" + (AGENT_ROLE_NAMES[run.agent_role] || run.agent_role) : "")
-                + " · " + (run.step_count || 0) + " 步"
-                + (run.elapsed_ms != null ? " · " + run.elapsed_ms + " ms" : "")
-                + (time ? " · " + time : "");
-            item.appendChild(title);
-            item.appendChild(meta);
-            const actions = document.createElement("div");
-            actions.style.cssText = "margin-top:6px;";
-            const cont = document.createElement("button");
-            cont.type = "button";
-            cont.textContent = "继续执行";
-            cont.style.cssText = "min-height:28px;padding:3px 10px;font-size:12px;";
-            cont.addEventListener("click", function (event) {
-                event.stopPropagation();
-                continueAgentRun(run.id);
-            });
-            actions.appendChild(cont);
-            item.appendChild(actions);
-            item.addEventListener("click", function () { showAgentRun(run.id); });
-            agentRuns.appendChild(item);
-        });
+        if (moreBtn) moreBtn.hidden = agentRunsOffset >= total;
+        return;
     } catch (error) {
         agentRunsMsg.textContent = "加载运行历史失败：" + error.message;
+        if (moreBtn) moreBtn.hidden = true;
     }
 }
 
 ["agent-runs-status", "agent-runs-role"].forEach(function (id) {
     const el = document.getElementById(id);
-    if (el) el.addEventListener("change", loadAgentRuns);
+    if (el) el.addEventListener("change", function () { loadAgentRuns(true); });
 });
+const agentRunsMore = document.getElementById("agent-runs-more");
+if (agentRunsMore) agentRunsMore.addEventListener("click", function () { loadAgentRuns(false); });
 
 async function loadAgentStats() {
     if (!agentStats) return;
