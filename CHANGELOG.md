@@ -7,6 +7,7 @@
 
 ### Improved
 
+- **Agent 评估集 v3**：新增 3 道角色路由题（tutor / coder / knowledge）与 1 道审批流程题（search_kb 挂起→允许→执行）；`scripts/eval_agent.py` 支持 `expect_role` / `expect_approval` 评分、按题传 `role` 与临时 `MKAI_AGENT_APPROVAL_TOOLS`，输出显示角色
 - **Agent 工具权限确认**：命中 `agent_approval_tools` 模式（默认 `mcp__*`，逗号分隔支持 `*` 通配）的工具调用会挂起为 `pending_approval` 并落 `agent_approvals`（迁移 v19，PG 同步）；新增 `POST /agent/approvals/{id}`（允许/拒绝后从检查点继续，已处理 409、不存在 404）；设置页“系统”可配置需确认工具（settings.js v40）；Agent 页显示待确认工具与允许/拒绝按钮，轨迹显示 `approval_required` / `tool_rejected`（agent.js v41）
 - **MCP 调用日志**：新增 `backend/mcp_audit.py` 与 `mcp_call_logs` 表（迁移 v18，PG 同步）；MCP Server 的工具/资源/提示词调用均记录 kind/name/args（截断 500 字）/ok/耗时/错误（写日志失败不影响调用）；新增 `GET /mcp/logs?limit=&kind=` 与 `GET /mcp/logs/stats`；设置页 MCP Server 卡片显示最近 10 条外部调用（settings.js v39）
 - **专业 Agent 角色**：Agent 支持 `role`（auto/general/tutor/researcher/coder/knowledge/web_reader），按问题关键词自动路由或手动选择；不同角色注入不同提示词并限制可用工具子集（remember 全角色可用，MCP 工具始终可用）；`agent_runs` 新增 `agent_role`（迁移 v17，PG 同步）；`POST /agent` 与 `/agent/runs/{id}/continue` 支持 role 并校验；Agent 页新增角色下拉框、结果显示角色、历史记录展示角色（agent.js v40）

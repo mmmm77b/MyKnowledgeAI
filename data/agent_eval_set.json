@@ -1,6 +1,6 @@
 {
-  "version": 2,
-  "description": "Agent 评估集：固定任务检查最终答案关键内容、是否调用预期工具、步骤数与耗时；规划题额外检查计划步骤。",
+  "version": 3,
+  "description": "Agent 评估集：固定任务检查最终答案关键内容、是否调用预期工具、步骤数与耗时；规划题额外检查计划步骤，角色题检查解析出的角色，审批题检查挂起→允许→执行流程。",
   "items": [
     {
       "id": "rag_flow",
@@ -54,6 +54,42 @@
       "min_plan_steps": 2,
       "expect_keywords": ["RAG", "微调"],
       "expect_tools": []
+    },
+    {
+      "id": "role_tutor_explain",
+      "category": "role_routing",
+      "question": "请讲解一下 RAG 的原理，适合入门学习。",
+      "role": "auto",
+      "expect_role": "tutor",
+      "expect_keywords": ["RAG", "检索", "生成"],
+      "expect_tools": []
+    },
+    {
+      "id": "role_coder_debug",
+      "category": "role_routing",
+      "question": "这段 Python 代码报错了，帮我分析原因并给出修改建议：result = 1 / 0",
+      "role": "auto",
+      "expect_role": "coder",
+      "expect_keywords": ["ZeroDivisionError", "除以", "除零", "0"],
+      "expect_tools": []
+    },
+    {
+      "id": "role_knowledge_organize",
+      "category": "role_routing",
+      "question": "帮我把这篇关于 RAG 的文章整理进知识库，并给出标题和标签建议。",
+      "role": "auto",
+      "expect_role": "knowledge",
+      "expect_keywords": ["RAG", "标题", "标签"],
+      "expect_tools": []
+    },
+    {
+      "id": "approval_search_kb",
+      "category": "approval",
+      "question": "知识库里讲的 RAG 核心流程分几步？",
+      "approval_tools": "search_kb",
+      "expect_approval": true,
+      "expect_keywords": ["检索", "生成"],
+      "expect_tools": ["search_kb"]
     }
   ]
 }

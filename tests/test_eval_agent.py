@@ -1,6 +1,7 @@
 """Agent 评估脚本的纯逻辑测试（不联网、不调模型）。"""
 
 import importlib.util
+import os
 from pathlib import Path
 
 import pytest
@@ -99,6 +100,11 @@ def test_agent_eval_set_file_is_valid(ev):
             assert it.get("forbidden_keywords")
         if it.get("with_plan"):
             assert it.get("min_plan_steps", 2) >= 2
+        if it.get("expect_role"):
+            assert it.get("role") in ("auto", "general", "tutor", "researcher",
+                                      "coder", "knowledge", "web_reader")
+        if it.get("expect_approval"):
+            assert it.get("approval_tools")
 
 
 def test_score_run_planning_requires_plan_and_trace(ev):
@@ -136,3 +142,53 @@ def test_evaluate_forwards_with_plan_only_for_planning_items(ev):
     ]
     ev.evaluate(items, runner=runner)
     assert seen == [("普通题", False), ("规划题", True)]
+
+
+def test_score_run_role_and_approval_gates(ev):
+    item = {"id": "r1", "expect_keywords": ["RAG"], "expect_tools": [],
+            "expect_role": "tutor"}
+    ok = {"answer": "RAG 检索", "status": "ok", "role": "tutor", "steps": []}
+    assert ev.score_run(item, ok)["passed"] is True
+    wrong = {"answer": "RAG 检索", "status": "ok", "role": "coder", "steps": []}
+    d = ev.score_run(item, wrong)
+    assert d["role_hit"] is False and d["passed"] is False
+
+    appr_item = {"id": "a1", "expect_keywords": ["RAG"], "expect_tools": [],
+                 "expect_approval": True}
+    no = {"answer": "RAG", "status": "ok", "steps": []}
+    assert ev.score_run(appr_item, no)["approval_hit"] is False
+    yes = {"answer": "RAG", "status": "ok", "steps": [], "_approval_hit": True}
+    assert ev.score_run(appr_item, yes)["passed"] is True
+
+
+def test_evaluate_role_and_approval_flow(ev, monkeypatch):
+    monkeypatch.delenv("MKAI_AGENT_APPROVAL_TOOLS", raising=False)
+    seen = {}
+
+    def runner(question, max_steps=5, with_plan=False, role="auto"):
+        seen.setdefault("calls", []).append((question, role))
+        seen["env"] = os.environ.get("MKAI_AGENT_APPROVAL_TOOLS")
+        if "审批题" in question:
+            return {"answer": "", "status": "pending_approval", "steps": [],
+                    "_checkpoint": {"q": question}, "role": "general"}
+        return {"answer": "RAG 检索", "status": "ok", "steps": [], "role": "tutor"}
+
+    def resumer(checkpoint, approved):
+        seen["resumed"] = (checkpoint, approved)
+        return {"answer": "RAG 检索生成", "status": "ok", "role": "general",
+                "steps": [{"type": "tool", "tool": "search_kb", "approved": True},
+                          {"type": "final"}]}
+
+    items = [
+        {"id": "r1", "question": "角色题", "role": "auto", "expect_role": "tutor",
+         "expect_keywords": ["RAG"], "expect_tools": []},
+        {"id": "a1", "question": "审批题", "approval_tools": "search_kb",
+         "expect_approval": True, "expect_keywords": ["检索"],
+         "expect_tools": ["search_kb"]},
+    ]
+    details = ev.evaluate(items, runner=runner, resumer=resumer)
+    assert details[0]["passed"] is True and details[0]["role"] == "tutor"
+    assert details[1]["passed"] is True and details[1]["approval_hit"] is True
+    assert seen["resumed"] == ({"q": "审批题"}, True)
+    assert seen["env"] == "search_kb"
+    assert "MKAI_AGENT_APPROVAL_TOOLS" not in os.environ

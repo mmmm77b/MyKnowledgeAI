@@ -8,11 +8,15 @@
 评分口径：最终答案包含任一 expect_keywords，且调用了任一 expect_tools（若配置），
 且 status == "ok"；负例题要求不包含任何 forbidden_keywords。
 规划题（with_plan: true）额外要求生成至少 min_plan_steps 步计划并写入 steps 轨迹。
+角色题（expect_role）额外要求实际解析出的角色一致。
+审批题（expect_approval: true）会临时把 MKAI_AGENT_APPROVAL_TOOLS 设为 approval_tools，
+要求先挂起为 pending_approval，再由 resume_agent_with_approval 允许执行并最终 ok。
 注意：需要 Ollama 在跑（Agent 会真实调用模型与工具）。
 """
 
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -49,7 +53,13 @@ def score_run(item, result):
     min_plan = item.get("min_plan_steps", 2)
     plan_in_trace = any(s.get("type") == "plan" for s in steps)
     plan_hit = (len(plan) >= min_plan and plan_in_trace) if expect_plan else True
-    passed = status == "ok" and keyword_hit and tool_hit and not leaked and plan_hit
+    expect_role = item.get("expect_role")
+    role = result.get("role") or ""
+    role_hit = (not expect_role) or role == expect_role
+    expect_approval = bool(item.get("expect_approval"))
+    approval_hit = (not expect_approval) or bool(result.get("_approval_hit"))
+    passed = (status == "ok" and keyword_hit and tool_hit and not leaked
+              and plan_hit and role_hit and approval_hit)
     return {
         "id": item.get("id"),
         "category": item.get("category") or "uncategorized",
@@ -60,25 +70,49 @@ def score_run(item, result):
         "leaked": leaked,
         "plan_hit": plan_hit,
         "plan_steps": len(plan),
+        "role": role,
+        "role_hit": role_hit,
+        "approval_hit": approval_hit,
         "tools": sorted(tools),
         "steps": len(steps),
     }
 
 
-def evaluate(items, max_steps=5, runner=None):
-    """逐题运行 Agent。runner 可注入（测试用）。"""
+def evaluate(items, max_steps=5, runner=None, resumer=None):
+    """逐题运行 Agent。runner / resumer 可注入（测试用）。"""
     if runner is None:
         from backend.agent import run_agent as runner
+    if resumer is None:
+        from backend.agent import resume_agent_with_approval as resumer
     details = []
     for item in items:
         started = time.perf_counter()
+        prev_approval_env = os.environ.get("MKAI_AGENT_APPROVAL_TOOLS")
         try:
             kwargs = {"max_steps": max_steps}
             if item.get("with_plan"):
                 kwargs["with_plan"] = True
-            result = runner(item["question"], **kwargs)
+            if item.get("role"):
+                kwargs["role"] = item["role"]
+            if item.get("approval_tools"):
+                os.environ["MKAI_AGENT_APPROVAL_TOOLS"] = item["approval_tools"]
+            result = runner(item["question"], **kwargs) or {}
+            if item.get("expect_approval"):
+                paused = result.get("status") == "pending_approval"
+                checkpoint = result.get("_checkpoint")
+                if paused and checkpoint:
+                    resumed = resumer(checkpoint, True) or {}
+                    approval_hit = (
+                        resumed.get("status") == "ok"
+                        and any(s.get("type") == "tool" and s.get("approved")
+                                for s in (resumed.get("steps") or []))
+                    )
+                    resumed["_approval_hit"] = approval_hit
+                    result = resumed
+                else:
+                    result["_approval_hit"] = False
             elapsed_ms = int((time.perf_counter() - started) * 1000)
-            detail = score_run(item, result or {})
+            detail = score_run(item, result)
             detail["elapsed_ms"] = elapsed_ms
         except Exception as exc:
             detail = {
@@ -91,11 +125,19 @@ def evaluate(items, max_steps=5, runner=None):
                 "leaked": False,
                 "plan_hit": False,
                 "plan_steps": 0,
+                "role": "",
+                "role_hit": False,
+                "approval_hit": False,
                 "tools": [],
                 "steps": 0,
                 "elapsed_ms": int((time.perf_counter() - started) * 1000),
                 "error": f"{type(exc).__name__}: {exc}",
             }
+        finally:
+            if prev_approval_env is None:
+                os.environ.pop("MKAI_AGENT_APPROVAL_TOOLS", None)
+            else:
+                os.environ["MKAI_AGENT_APPROVAL_TOOLS"] = prev_approval_env
         details.append(detail)
     return details
 
@@ -147,6 +189,7 @@ def main():
     for d in details:
         mark = "✓" if d.get("passed") else "✗"
         print(f"{mark} [{d.get('id')}] status={d.get('status')} "
+              f"role={d.get('role') or '-'} "
               f"tools={','.join(d.get('tools') or []) or '-'} "
               f"steps={d.get('steps')} plan={d.get('plan_steps', 0)} "
               f"elapsed={d.get('elapsed_ms')}ms")
