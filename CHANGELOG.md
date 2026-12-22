@@ -7,6 +7,7 @@
 
 ### Improved
 
+- **enrich 分析线程池化 + 启动恢复（round 62）**：`backend/ingest_pipeline.py` 用 `ThreadPoolExecutor(max_workers=ENRICH_MAX_WORKERS=2)` 替代每篇一个裸线程（批量导入不再同时打爆 Ollama）；新增 `recover_enrich_tasks()`——启动时把 `enrich IN ('running','pending')` 的文档重置 pending 并重新提交（进程重启后不再永久卡 running）；`main.startup` 调用它；新增 `tests/test_enrich_recovery.py` 3 项
 - **健壮性小修（round 61）**：`doc_parse._extract_txt` utf-8 失败后再试 gb18030（中文 txt 常见编码）；`_client_ip` 限流 client 只在「本机回环或 `MKAI_TRUSTED_PROXIES` 白名单（docker compose 设 `*`）」时才采信 `X-Forwarded-For`（防伪造 XFF 绕过限流）；rerank 缓存键加 `_RERANK_PROMPT_HASH`（改提示词后旧缓存自然失效）；新增 3 项测试
 - **Agent 评估集 v8（round 60）**：`data/agent_eval_set.json` 升 v8（18 → 23 题）——新增 `space_filter_ungrouped`（`space_id: 0` 透传）、`sqlite_fts5`、`sqlite_vec_virtual_table`、`rrf_fusion` 4 道 knowledge/space 题与 1 道负例 `negative_guitar`；`scripts/eval_agent.py` 的 `evaluate` 支持 `item.space_id` 透传给 runner / collab_runner；新增 `test_evaluate_forwards_space_id` 与 space_id 类型校验。**v8 尚未用真实 Ollama 完整回归**（v7 的 18 题基线 18/18 保持）
 - **token 迁 HttpOnly Cookie（round 59）**：`POST /auth/login` 成功后 `Set-Cookie: mkai_token=…; HttpOnly; SameSite=Lax; Path=/; Max-Age=7天`；`_bearer_token` 先看 `Authorization: Bearer` 头、再兜底读 Cookie；`/auth/logout` 清 Cookie；CORS `allow_credentials=True`（本地回环来源）；前端 `shell.js` fetch 默认 `credentials: include`，`getToken/setToken` 不再读写 localStorage（`clearToken` 清旧遗留），侧栏用户名条件不再依赖 token；`login.js` 不再 `setToken`；新增 cookie 登录测试；顺手修 `search-filters.dateRangePreset` 的 vm 跨 realm `instanceof Date` 失效（跨天后暴露）
