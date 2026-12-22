@@ -12,7 +12,8 @@
 审批题（expect_approval: true）会临时把 MKAI_AGENT_APPROVAL_TOOLS 设为 approval_tools，
 要求先挂起为 pending_approval，再由 resume_agent_with_approval 允许执行并最终 ok。
 协作题（collaborate: true）调用多 Agent 协作入口，要求 role == "multi"、
-轨迹含至少 min_subtasks 个 delegate 步骤且写入协作计划。
+轨迹含至少 min_subtasks 个 delegate 步骤且写入协作计划；parallel: true 的题额外要求
+协作结果标记 parallel == True（并行子任务执行）。
 注意：需要 Ollama 在跑（Agent 会真实调用模型与工具）。
 """
 
@@ -66,8 +67,11 @@ def score_run(item, result):
     collab_hit = (not expect_collab) or (
         role == "multi" and subtasks >= min_subtasks and plan_in_trace
     )
+    expect_parallel = bool(item.get("parallel"))
+    parallel_hit = (not expect_parallel) or bool(result.get("parallel"))
     passed = (status == "ok" and keyword_hit and tool_hit and not leaked
-              and plan_hit and role_hit and approval_hit and collab_hit)
+              and plan_hit and role_hit and approval_hit and collab_hit
+              and parallel_hit)
     return {
         "id": item.get("id"),
         "category": item.get("category") or "uncategorized",
@@ -83,6 +87,7 @@ def score_run(item, result):
         "approval_hit": approval_hit,
         "subtasks": subtasks,
         "collab_hit": collab_hit,
+        "parallel_hit": parallel_hit,
         "tools": sorted(tools),
         "steps": len(steps),
     }
@@ -102,7 +107,10 @@ def evaluate(items, max_steps=5, runner=None, resumer=None, collab_runner=None):
         prev_approval_env = os.environ.get("MKAI_AGENT_APPROVAL_TOOLS")
         try:
             if item.get("collaborate"):
-                result = collab_runner(item["question"], max_steps=max_steps) or {}
+                collab_kwargs = {"max_steps": max_steps}
+                if item.get("parallel"):
+                    collab_kwargs["parallel"] = True
+                result = collab_runner(item["question"], **collab_kwargs) or {}
             else:
                 kwargs = {"max_steps": max_steps}
                 if item.get("with_plan"):
@@ -155,6 +163,7 @@ def evaluate(items, max_steps=5, runner=None, resumer=None, collab_runner=None):
                 "approval_hit": False,
                 "subtasks": 0,
                 "collab_hit": False,
+                "parallel_hit": False,
                 "tools": [],
                 "steps": 0,
                 "elapsed_ms": int((time.perf_counter() - started) * 1000),

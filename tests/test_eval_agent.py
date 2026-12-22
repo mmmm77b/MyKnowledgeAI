@@ -109,6 +109,8 @@ def test_agent_eval_set_file_is_valid(ev):
             assert it.get("expect_approval")
         if it.get("collaborate"):
             assert it.get("min_subtasks", 2) >= 2
+        if it.get("parallel"):
+            assert it.get("collaborate")
 
 
 def test_score_run_planning_requires_plan_and_trace(ev):
@@ -219,6 +221,36 @@ def test_score_run_collab_gate(ev):
     wrong_role = {"answer": "检索生成", "status": "ok", "role": "general",
                   "steps": good["steps"]}
     assert ev.score_run(item, wrong_role)["collab_hit"] is False
+
+
+def test_score_run_parallel_gate(ev):
+    item = {"id": "p1", "collaborate": True, "parallel": True, "min_subtasks": 2,
+            "expect_keywords": ["检索"], "expect_tools": []}
+    base = {"answer": "检索生成", "status": "ok", "role": "multi",
+            "steps": [{"type": "plan", "mode": "collab", "steps": ["a", "b"]},
+                      {"type": "delegate"}, {"type": "delegate"},
+                      {"type": "final"}]}
+    d = ev.score_run(item, base)
+    assert d["parallel_hit"] is False and d["passed"] is False
+    d2 = ev.score_run(item, {**base, "parallel": True})
+    assert d2["parallel_hit"] is True and d2["passed"] is True
+
+
+def test_evaluate_collab_parallel_dispatch(ev):
+    seen = {}
+
+    def collab_runner(question, max_steps=3, parallel=False):
+        seen.update({"question": question, "max_steps": max_steps, "parallel": parallel})
+        return {"answer": "检索生成", "status": "ok", "role": "multi", "parallel": parallel,
+                "steps": [{"type": "plan", "mode": "collab", "steps": ["a", "b"]},
+                          {"type": "delegate"}, {"type": "delegate"},
+                          {"type": "final"}]}
+
+    items = [{"id": "p1", "question": "并行协作题", "collaborate": True, "parallel": True,
+              "min_subtasks": 2, "expect_keywords": ["检索"], "expect_tools": []}]
+    details = ev.evaluate(items, collab_runner=collab_runner)
+    assert seen == {"question": "并行协作题", "max_steps": 5, "parallel": True}
+    assert details[0]["parallel_hit"] is True and details[0]["passed"] is True
 
 
 def test_evaluate_collab_dispatch(ev):

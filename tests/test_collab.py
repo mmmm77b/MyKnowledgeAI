@@ -220,6 +220,70 @@ def test_collab_chained_pending_approval(no_mcp, monkeypatch):
     assert paused2["_checkpoint"]["index"] == 0
 
 
+def test_subtask_history_shares_conversation_and_total_task(no_mcp, monkeypatch):
+    def fake_llm(prompt, think=False):
+        if "任务调度器" in prompt:
+            return _tasks_json([
+                {"role": "researcher", "task": "任务一"},
+                {"role": "coder", "task": "任务二"},
+            ])
+        return "汇总答案"
+
+    histories = {}
+
+    def fake_run_agent(question, max_steps=5, history=None, user_id=None,
+                       with_plan=False, role="auto"):
+        histories[question] = history
+        return {"answer": "ok", "steps": [], "status": "ok", "role": role}
+
+    monkeypatch.setattr(collab, "chat_with_llm", fake_llm)
+    monkeypatch.setattr(agent, "run_agent", fake_run_agent)
+    conv = [{"role": "user", "content": "之前讨论过 RAG"},
+            {"role": "assistant", "content": "是的"}]
+
+    collab.run_collab("继续研究 RAG", history=conv)
+    for task in ("任务一", "任务二"):
+        h = histories[task]
+        assert h[0] == {"role": "user", "content": "之前讨论过 RAG"}
+        assert h[1] == {"role": "assistant", "content": "是的"}
+        assert any("多 Agent 协作总任务：继续研究 RAG" in m["content"] for m in h)
+        assert h[-1]["role"] == "assistant"
+
+    # 无历史时也注入总任务上下文；并行模式同样共享
+    histories.clear()
+    collab.run_collab("并行研究 RAG", parallel=True, timeout=5)
+    for task in ("任务一", "任务二"):
+        h = histories[task]
+        assert len(h) == 2
+        assert "多 Agent 协作总任务：并行研究 RAG" in h[0]["content"]
+
+
+def test_synthesize_prompt_asks_to_handle_conflicts(no_mcp, monkeypatch):
+    prompts = []
+
+    def fake_llm(prompt, think=False):
+        prompts.append(prompt)
+        if "任务调度器" in prompt:
+            return _tasks_json([
+                {"role": "researcher", "task": "观点A"},
+                {"role": "coder", "task": "观点B"},
+            ])
+        return "存在冲突：A 认为快，B 认为慢，需进一步验证。"
+
+    def fake_run_agent(question, max_steps=5, history=None, user_id=None,
+                       with_plan=False, role="auto"):
+        return {"answer": f"{question} 的结果", "steps": [], "status": "ok",
+                "role": role}
+
+    monkeypatch.setattr(collab, "chat_with_llm", fake_llm)
+    monkeypatch.setattr(agent, "run_agent", fake_run_agent)
+
+    out = collab.run_collab("对比两种观点")
+    synth_prompt = prompts[-1]
+    assert "冲突" in synth_prompt and "不要强行合并" in synth_prompt
+    assert "冲突" in out["answer"]
+
+
 def test_resolve_timeout_param_env_and_invalid(monkeypatch):
     monkeypatch.delenv("MKAI_COLLAB_TIMEOUT", raising=False)
     assert collab.resolve_timeout() == collab.DEFAULT_SUBTASK_TIMEOUT

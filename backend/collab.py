@@ -51,8 +51,22 @@ SYNTH_PROMPT_TEMPLATE = """你是多 Agent 协作的汇总者。下面是各专�
 请综合以上结果，给出完整、结构清晰的中文最终答案：
 - 只依据子任务结果，不要编造没有出现的信息。
 - 如果某个子任务没有完成或失败，明确说明缺口。
+- 如果不同子任务的结果存在冲突或矛盾，请单独指出冲突点并列出各自依据，
+  不要强行合并或编造结论；无法判断时说明需要进一步验证。
 - 合并重复内容，突出结论与依据。
 """
+
+
+def _subtask_history(question, history):
+    """子 Agent 共享上下文：原对话历史 + 本次多 Agent 协作总任务说明。"""
+    context = [
+        {"role": "user", "content": f"多 Agent 协作总任务：{question}"},
+        {"role": "assistant",
+         "content": "收到。我会聚焦分配给我的子任务，并结合总任务上下文作答。"},
+    ]
+    if history:
+        return list(history[-6:]) + context
+    return context
 
 
 def _history_text(history):
@@ -239,11 +253,12 @@ def _finish(question, tasks, results, steps, history):
 
 def _execute(question, tasks, results, steps, index, max_steps, history, user_id):
     """从 index 开始顺序执行子任务；子 Agent 挂起审批时返回 pending 检查点。"""
+    sub_history = _subtask_history(question, history)
     while index < len(tasks):
         current = tasks[index]
         role = current["role"]
         sub = agent.run_agent(current["task"], max_steps=max_steps,
-                              user_id=user_id, role=role)
+                              user_id=user_id, role=role, history=sub_history)
         if sub.get("status") == "pending_approval":
             pending = sub.get("pending") or {}
             steps = steps + [{
@@ -307,12 +322,12 @@ def resolve_timeout(timeout=None):
     return value if value > 0 else None
 
 
-def _run_subtask(current, max_steps, user_id):
+def _run_subtask(current, max_steps, user_id, history=None):
     """在独立线程里跑一个子 Agent；异常转成 error 结果，不影响其他子任务。"""
     role = current["role"]
     try:
         return agent.run_agent(current["task"], max_steps=max_steps,
-                               user_id=user_id, role=role)
+                               user_id=user_id, role=role, history=history)
     except Exception as exc:
         log.warning("子任务执行失败（%s）：%s", role, exc)
         return {"answer": f"子任务执行失败：{exc}", "steps": [],
@@ -327,7 +342,7 @@ def _timeout_result(current, timeout):
             "role": current["role"]}
 
 
-def _run_parallel_batch(tasks, indices, max_steps, user_id, timeout):
+def _run_parallel_batch(tasks, indices, max_steps, user_id, timeout, history=None):
     """并发跑一批子任务，返回 {index: result}；超时的任务标记为 timeout。"""
     results = {}
     if not indices:
@@ -338,7 +353,7 @@ def _run_parallel_batch(tasks, indices, max_steps, user_id, timeout):
     )
     try:
         futures = {
-            pool.submit(_run_subtask, tasks[i], max_steps, user_id): i
+            pool.submit(_run_subtask, tasks[i], max_steps, user_id, history): i
             for i in indices
         }
         done, not_done = concurrent.futures.wait(futures, timeout=timeout)
@@ -424,7 +439,8 @@ def _start_parallel(question, tasks, steps, max_steps, history, user_id, timeout
     slots = [None] * len(tasks)
     pending_list = []
     batch = _run_parallel_batch(
-        tasks, list(range(len(tasks))), max_steps, user_id, timeout)
+        tasks, list(range(len(tasks))), max_steps, user_id, timeout,
+        history=_subtask_history(question, history))
     for index, current in enumerate(tasks):
         sub = batch.get(index)
         if sub is None:
