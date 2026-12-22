@@ -7,6 +7,7 @@
 
 ### Improved
 
+- **Agent 多轮会话记忆**：`POST /agent` 带 `session_id` 时把用户问题与成功回答写入会话（复用 `sessions/messages`，与问答页共享同一套会话）；下一轮自动携带最近历史，首轮后台生成会话标题；`status != ok` 的兜底答案不写回；不带 `session_id` 保持无状态。Agent 页新增“多轮对话（记住上下文）”复选框、“新对话”按钮与会话提示（agent.js v38）
 - **Agent 任务规划**：`POST /agent` 新增 `with_plan` 开关（默认关闭，行为不变）；开启后先调用模型把问题拆解为 2–4 个子步骤（`plan_task` / `_parse_plan` 支持 JSON 与编号列表回退），把计划写入上下文并作为 `{"type": "plan"}` 步骤存入轨迹与运行历史；规划失败自动回退直接执行；Agent 页新增“先规划再执行”复选框并渲染执行计划列表（agent.js v37）
 - **按知识水平的难度讲解策略**：新增 `LEVEL_GUIDES`（入门/进阶/高阶各自的面向对象、讲解重点、术语要求、篇幅要求）并注入讲解提示；新增 `GET /learn/levels`；知识库页选择难度时显示对应策略提示（library.js v42）；实测三档讲解风格与篇幅有区分
 - **学习计划进度跟踪**：`learning_plans` 增加 `completed_steps`（migration v15，SQLite/Postgres 同步）；新增 `GET /learn/plans/{id}`、`PUT /learn/plans/{id}/progress`（去重、过滤越界步骤）、`DELETE /learn/plans/{id}`；计划返回 `progress` 百分比；知识库页计划每步可勾选“已完成”并实时保存进度，页面下方列出“我的学习计划”，可查看、继续或删除（library.js v41）

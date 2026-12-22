@@ -1612,13 +1612,19 @@ def run_agent(payload: AgentRequest, request: Request):
     import time as _time
 
     uid = _uid(request)
-    if payload.session_id:
-        sess = session_store.get_session(payload.session_id)
+    session_id = payload.session_id
+    is_first_turn = False
+    if session_id:
+        sess = session_store.get_session(session_id)
         if sess is None or sess.get("user_id") != uid:
             raise HTTPException(status_code=404, detail="会话不存在")
-
-    history = session_store.get_history(payload.session_id) if payload.session_id else None
-    # 历史转成 messages 格式
+        history = session_store.get_history(session_id)
+        is_first_turn = not any(m["role"] == "assistant" for m in history)
+        # 先存用户问题，再取历史会把它也算进去；所以顺序是：取历史 → 存问题
+        session_store.add_message(session_id, "user", payload.question)
+    else:
+        history = None
+    # 历史转成 messages 格式（不含本轮问题）
     messages = (
         [{"role": m["role"], "content": m["content"]} for m in history]
         if history else None
@@ -1649,6 +1655,15 @@ def run_agent(payload: AgentRequest, request: Request):
         max_steps=payload.max_steps,
         elapsed_ms=elapsed_ms,
     )
+    # 多轮记忆：只有正常完成的回答才写回会话，避免失败兜底文案污染后续上下文
+    if session_id and result.get("status", "ok") == "ok" and result.get("answer"):
+        session_store.add_message(session_id, "assistant", result["answer"])
+        if is_first_turn:
+            threading.Thread(
+                target=_generate_title,
+                args=(session_id, payload.question, result["answer"]),
+                daemon=True,
+            ).start()
     result["run_id"] = run_id
     return result
 

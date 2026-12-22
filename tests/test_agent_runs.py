@@ -211,3 +211,64 @@ def test_agent_endpoint_forwards_with_plan_and_saves_plan_step(client, monkeypat
     rid = r.json()["run_id"]
     saved = client.get(f"/agent/runs/{rid}").json()
     assert saved["steps"][0] == {"type": "plan", "steps": ["先搜", "后答"]}
+
+
+def test_agent_session_memory_persists_and_passes_history(client, monkeypatch):
+    """带 session_id 时：问题与回答写入会话，下一轮把历史传给 Agent。"""
+    from backend import agent, main as main_module, session_store
+
+    monkeypatch.setattr(main_module, "_generate_title", lambda *a, **k: None)
+    seen = []
+
+    def fake_run(q, max_steps=5, history=None, user_id=None, with_plan=False):
+        seen.append(history)
+        return {"answer": "回答-" + q, "steps": [{"type": "final", "text": "ok"}],
+                "status": "ok"}
+
+    monkeypatch.setattr(agent, "run_agent", fake_run)
+    sid = session_store.create_session(title="多轮", user_id=0)
+
+    assert client.post("/agent", json={"question": "第一问", "session_id": sid}).status_code == 200
+    assert seen[0] is None
+
+    assert client.post("/agent", json={"question": "第二问", "session_id": sid}).status_code == 200
+    assert seen[1] == [
+        {"role": "user", "content": "第一问"},
+        {"role": "assistant", "content": "回答-第一问"},
+    ]
+    msgs = session_store.get_history(sid)
+    assert [m["role"] for m in msgs] == ["user", "assistant", "user", "assistant"]
+    assert msgs[-1]["content"] == "回答-第二问"
+
+
+def test_agent_session_skips_failed_answer(client, monkeypatch):
+    """非 ok 状态的兜底答案不写回会话，避免污染后续上下文。"""
+    from backend import agent, main as main_module, session_store
+
+    monkeypatch.setattr(main_module, "_generate_title", lambda *a, **k: None)
+    monkeypatch.setattr(agent, "run_agent", lambda *a, **k: {
+        "answer": "调用模型失败", "steps": [], "status": "error", "error": "model_error"})
+
+    sid = session_store.create_session(title="失败", user_id=0)
+    r = client.post("/agent", json={"question": "失败问题", "session_id": sid})
+    assert r.status_code == 200
+    assert session_store.get_history(sid) == [
+        {"role": "user", "content": "失败问题", "sources": None}
+    ]
+
+
+def test_agent_session_rejects_other_users_session(client):
+    from backend import session_store
+
+    sid = session_store.create_session(title="别人的", user_id=99)
+    r = client.post("/agent", json={"question": "q", "session_id": sid})
+    assert r.status_code == 404
+
+
+def test_agent_without_session_id_stays_stateless(client, monkeypatch):
+    from backend import agent, session_store
+
+    monkeypatch.setattr(agent, "run_agent",
+                        lambda *a, **k: {"answer": "a", "steps": [], "status": "ok"})
+    assert client.post("/agent", json={"question": "q"}).status_code == 200
+    assert session_store.count_sessions() == 0

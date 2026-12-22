@@ -3,12 +3,29 @@
 const agentQ = document.getElementById("agent-q");
 const agentRun = document.getElementById("agent-run");
 const agentWithPlan = document.getElementById("agent-with-plan");
+const agentMemory = document.getElementById("agent-memory");
+const agentNewSession = document.getElementById("agent-new-session");
+const agentSessionMsg = document.getElementById("agent-session-msg");
 const agentMsg = document.getElementById("agent-msg");
 const agentAnswer = document.getElementById("agent-answer");
 const agentSteps = document.getElementById("agent-steps");
 const agentRuns = document.getElementById("agent-runs");
 const agentRunsMsg = document.getElementById("agent-runs-msg");
 const agentStats = document.getElementById("agent-stats");
+
+// 多轮对话：Agent 页复用 /sessions 存储上下文；首次提问自动创建会话
+let agentSessionId = null;
+
+function updateSessionHint() {
+    if (!agentSessionMsg) return;
+    if (agentMemory && !agentMemory.checked) {
+        agentSessionMsg.textContent = "当前：独立提问（不带上下文，也不保存）";
+    } else if (agentSessionId !== null) {
+        agentSessionMsg.textContent = "当前会话 #" + agentSessionId + "（下一条会带上之前的问答）";
+    } else {
+        agentSessionMsg.textContent = "当前：新对话（下一条会自动创建会话）";
+    }
+}
 
 function setAgentMsg(text, kind) {
     agentMsg.textContent = text || "";
@@ -147,10 +164,19 @@ async function runAgent() {
     agentSteps.innerHTML = "";
 
     try {
-        const data = await apiPost("/agent", {
+        const body = {
             question: question,
             with_plan: !!(agentWithPlan && agentWithPlan.checked),
-        });
+        };
+        if (!agentMemory || agentMemory.checked) {
+            if (agentSessionId === null) {
+                const created = await apiPost("/sessions", { title: question.slice(0, 40) });
+                agentSessionId = created.id;
+                updateSessionHint();
+            }
+            body.session_id = agentSessionId;
+        }
+        const data = await apiPost("/agent", body);
         agentAnswer.style.display = "";
         agentAnswer.textContent = data.answer || "（没有答案）";
 
@@ -171,6 +197,19 @@ agentRun.addEventListener("click", runAgent);
 agentQ.addEventListener("keydown", function (event) {
     if (event.key === "Enter") { event.preventDefault(); runAgent(); }
 });
+if (agentMemory) {
+    agentMemory.addEventListener("change", updateSessionHint);
+}
+if (agentNewSession) {
+    agentNewSession.addEventListener("click", function () {
+        agentSessionId = null;
+        agentAnswer.style.display = "none";
+        agentSteps.innerHTML = "";
+        setAgentMsg("已开始新对话。");
+        updateSessionHint();
+    });
+}
+updateSessionHint();
 
 // ===== 联网搜索（GET /web/search）=====
 const webQ = document.getElementById("web-q");

@@ -145,11 +145,17 @@
         <input id="agent-q" type="text" placeholder="问一个问题，比如：知识库里讲了什么 RAG 相关内容？">
         <button id="agent-run">运行</button>
     </div>
-    <div class="msg" style="margin:-10px 0 14px;">
+    <div class="msg" style="margin:-10px 0 14px;display:flex;flex-wrap:wrap;gap:14px;align-items:center;">
         <label style="cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
             <input type="checkbox" id="agent-with-plan">
             先规划再执行（复杂任务先拆解 2–4 个子步骤）
         </label>
+        <label style="cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
+            <input type="checkbox" id="agent-memory" checked>
+            多轮对话（记住上下文）
+        </label>
+        <button id="agent-new-session" type="button" style="min-height:30px;padding:4px 10px;">新对话</button>
+        <span id="agent-session-msg"></span>
     </div>
 
     <div id="agent-msg" class="msg"></div>
@@ -176,7 +182,7 @@
 
 <script src="js/shell.js?v=35"></script>
 <script src="js/api.js?v=34"></script>
-<script src="js/agent.js?v=37"></script>
+<script src="js/agent.js?v=38"></script>
 
 </body>
 
