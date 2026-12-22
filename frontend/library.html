@@ -343,6 +343,32 @@
             background: #f6f8fa;
         }
 
+        .date-presets {
+            display: inline-flex;
+            gap: 6px;
+            align-items: center;
+        }
+
+        .preset-btn {
+            font-size: 12px;
+            padding: 5px 9px;
+            border-radius: 7px;
+            border: 1px solid #d0d7de;
+            background: #fff;
+            color: #1f2328;
+            cursor: pointer;
+        }
+
+        .preset-btn:hover {
+            background: #f6f8fa;
+        }
+
+        .preset-btn.active {
+            background: #1f2328;
+            border-color: #1f2328;
+            color: #fff;
+        }
+
         .tag-filter-bar {
             display: flex;
             flex-wrap: wrap;
@@ -529,9 +555,15 @@
     <div class="search-filters" aria-label="语义搜索筛选条件">
         <input id="semantic-tag" type="text" list="semantic-tag-options" placeholder="标签（可选）">
         <datalist id="semantic-tag-options"></datalist>
-        <input id="semantic-source" type="text" placeholder="来源域名（可选，如 qbitai.com）">
+        <input id="semantic-source" type="text" list="semantic-source-options" placeholder="来源域名（可选，如 qbitai.com）">
+        <datalist id="semantic-source-options"></datalist>
         <label>从 <input id="semantic-from" type="date"></label>
         <label>到 <input id="semantic-to" type="date"></label>
+        <span class="date-presets" aria-label="快捷日期范围">
+            <button type="button" class="preset-btn" data-days="7">近 7 天</button>
+            <button type="button" class="preset-btn" data-days="30">近 30 天</button>
+            <button type="button" class="preset-btn" data-days="0">不限时间</button>
+        </span>
         <button type="button" class="clear-btn" id="semantic-clear">清空筛选</button>
     </div>
     <div id="semantic-result"></div>
@@ -569,7 +601,7 @@
 <script src="js/shell.js?v=37"></script>
 <script src="js/source-links.js?v=1"></script>
 <script src="js/search-filters.js?v=1"></script>
-<script src="js/library.js?v=49"></script>
+<script src="js/library.js?v=50"></script>
 
 </body>
 

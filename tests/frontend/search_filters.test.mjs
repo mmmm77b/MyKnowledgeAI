@@ -11,7 +11,7 @@ const SRC = fs.readFileSync(
     path.join(ROOT, "frontend", "js", "search-filters.js"), "utf8");
 
 function load() {
-    const ctx = { window: {}, URLSearchParams, console };
+    const ctx = { window: {}, URLSearchParams, URL, console };
     vm.createContext(ctx);
     vm.runInContext(SRC, ctx);
     return ctx.window.MKAI_SEARCH_FILTERS;
@@ -45,6 +45,34 @@ test("search-filters: 标签/来源/日期筛选全部拼进参数并去空格",
     assert.equal(api.hasActiveFilters({ tag: "RAG" }), true);
     assert.deepEqual({ ...api.normalizeFilters({ tag: " RAG ", source: "", date_to: "2026-12-22" }) },
         { tag: "RAG", date_to: "2026-12-22" });
+});
+
+test("search-filters: 快捷日期预设", () => {
+    const api = load();
+    const now = new Date(2026, 11, 22);  // 2026-12-22（本地时间）
+    assert.deepEqual({ ...api.dateRangePreset(7, now) },
+        { date_from: "2026-12-16", date_to: "2026-12-22" });
+    assert.deepEqual({ ...api.dateRangePreset(30, now) },
+        { date_from: "2026-11-23", date_to: "2026-12-22" });
+    assert.deepEqual({ ...api.dateRangePreset(0, now) },
+        { date_from: "", date_to: "" });
+    assert.deepEqual({ ...api.dateRangePreset(-3, now) },
+        { date_from: "", date_to: "" });
+});
+
+test("search-filters: 来源域名去重排序并忽略非法 URL", () => {
+    const api = load();
+    const docs = [
+        { source_url: "https://www.qbitai.com/post/1" },
+        { source_url: "https://qbitai.com/post/2" },
+        { source_url: "http://arxiv.org/abs/1" },
+        { source_url: "not a url" },
+        { source_url: "" },
+        { source_url: null },
+        { source_url: "https://QbitAI.com/post/3" },
+    ];
+    assert.deepEqual([...api.sourceDomains(docs)], ["arxiv.org", "qbitai.com"]);
+    assert.deepEqual([...api.sourceDomains(null)], []);
 });
 
 test("search-filters: 日期范围校验", () => {

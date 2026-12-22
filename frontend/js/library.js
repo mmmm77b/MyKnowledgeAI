@@ -545,6 +545,20 @@ function renderTagFilter() {
 }
 
 
+function renderSourceOptions() {
+    const options = document.getElementById("semantic-source-options");
+    if (!options) return;
+    const helper = window.MKAI_SEARCH_FILTERS;
+    if (!helper) return;
+    options.innerHTML = "";
+    helper.sourceDomains(DOCS).forEach(function (domain) {
+        const option = document.createElement("option");
+        option.value = domain;
+        options.appendChild(option);
+    });
+}
+
+
 function renderTagOptions() {
     const options = document.getElementById("semantic-tag-options");
     if (!options) return;
@@ -593,6 +607,7 @@ async function load() {
         const data = await response.json();
         DOCS = data.documents || [];
         await loadTags();
+        renderSourceOptions();
         renderList();
         await openDocumentFromQuery();
     } catch (error) {
@@ -951,8 +966,26 @@ if (semanticClearBtn) {
             const input = document.getElementById(id);
             if (input) input.value = "";
         });
+        document.querySelectorAll(".preset-btn").forEach(function (btn) {
+            btn.classList.remove("active");
+        });
     });
 }
+document.querySelectorAll(".preset-btn").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+        const helper = window.MKAI_SEARCH_FILTERS;
+        if (!helper) return;
+        const range = helper.dateRangePreset(Number(btn.getAttribute("data-days") || 0));
+        const fromInput = document.getElementById("semantic-from");
+        const toInput = document.getElementById("semantic-to");
+        if (fromInput) fromInput.value = range.date_from;
+        if (toInput) toInput.value = range.date_to;
+        document.querySelectorAll(".preset-btn").forEach(function (other) {
+            other.classList.remove("active");
+        });
+        btn.classList.add("active");
+    });
+});
 document.getElementById("semantic-q").addEventListener("keydown", function (event) {
     if (event.key === "Enter") { event.preventDefault(); semanticSearch(); }
 });
