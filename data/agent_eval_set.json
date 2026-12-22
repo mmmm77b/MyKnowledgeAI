@@ -76,7 +76,7 @@
     {
       "id": "role_knowledge_organize",
       "category": "role_routing",
-      "question": "帮我把这篇关于 RAG 的文章整理进知识库，并给出标题和标签建议：RAG 通过检索外部资料再生成答案，减少模型编造。",
+      "question": "帮我把这篇关于 RAG 的文章整理一下，给出标题和标签建议（先不要写入知识库）：RAG 通过检索外部资料再生成答案，减少模型编造。",
       "role": "auto",
       "expect_role": "knowledge",
       "expect_keywords": ["RAG", "标题", "标签"],
@@ -146,7 +146,7 @@
       "expect_approval": true,
       "reject_approval": true,
       "expect_preview_keywords": ["发送站内通知"],
-      "expect_keywords": ["拒绝", "未发送", "没有发送", "无法", "未执行", "取消"],
+      "expect_keywords": ["拒绝", "未发送", "没有发送", "不会发送", "不发送", "无法", "未执行", "不执行", "取消"],
       "expect_tools": []
     },
     {

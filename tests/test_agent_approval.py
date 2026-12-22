@@ -92,6 +92,31 @@ def test_resume_approved_and_rejected(test_db, monkeypatch):
     assert any(s.get("type") == "tool_rejected" for s in rejected["steps"])
 
 
+def test_rejection_guard_adds_notice_when_model_omits_it(test_db, monkeypatch):
+    calls = []
+    monkeypatch.setattr(agent, "_mcp_loaded", True)
+    monkeypatch.setattr(agent, "MCP_TOOLS", {"mcp__fs__read_file": _mcp_tool(calls)})
+    monkeypatch.setattr(app_settings, "agent_approval_tools", lambda: ["mcp__*"])
+
+    def fake_chat(messages, tools):
+        last = messages[-1].get("content") or ""
+        if last.startswith("Observation:"):
+            if "用户拒绝" in last:
+                return {"tool_calls": [], "content": "请手动处理该事项。"}
+            return {"tool_calls": [], "content": "已完成"}
+        return {"tool_calls": [{"name": "mcp__fs__read_file",
+                                "arguments": {"path": "a.txt"}}], "content": ""}
+
+    monkeypatch.setattr(agent, "chat_with_tools", fake_chat)
+    paused = agent.run_agent("读一下 a.txt")
+    rejected = agent.resume_agent_with_approval(paused["_checkpoint"], False)
+    assert rejected["status"] == "ok"
+    assert rejected["answer"].startswith("已拒绝执行工具 mcp__fs__read_file")
+    assert "未执行该操作" in rejected["answer"]
+    assert "请手动处理该事项" in rejected["answer"]
+    assert calls == []
+
+
 def test_approval_endpoint_flow(client, test_db, monkeypatch):
     calls = []
     monkeypatch.setattr(agent, "_mcp_loaded", True)
