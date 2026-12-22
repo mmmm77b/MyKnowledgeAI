@@ -565,6 +565,11 @@ def _migration_022_agent_approval_preview(conn):
     _ensure_column(conn, "agent_approvals", "preview", "TEXT")
 
 
+def _migration_023_agent_approval_session(conn):
+    """Agent 审批记录关联会话：agent_approvals.session_id（批准后答案写回该会话）。"""
+    _ensure_column(conn, "agent_approvals", "session_id", "INTEGER DEFAULT 0")
+
+
 MIGRATIONS = [
     (1, "baseline: documents/chunks/sources/items/ingest_tasks/sessions/messages/chunk_vec/crawl_lock",
      _migration_001_baseline),
@@ -590,6 +595,8 @@ MIGRATIONS = [
     (21, "automation_runs: 自动化执行历史", _migration_021_automation_runs),
     (22, "agent_approval_preview: agent_approvals.preview（操作预览）",
      _migration_022_agent_approval_preview),
+    (23, "agent_approval_session: agent_approvals.session_id（审批关联会话）",
+     _migration_023_agent_approval_session),
 ]
 
 

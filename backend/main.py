@@ -326,6 +326,14 @@ async def startup():
     recovered = hotspot.recover_ingest_tasks()
     if recovered:
         log.info("启动时清理了 %s 个未完成的收录任务", recovered)
+    try:
+        from backend import agent_approvals
+        cleaned = agent_approvals.cleanup_approvals(keep_days=7)
+        if cleaned["expired"] or cleaned["deleted"]:
+            log.info("启动时清理审批记录：过期 %s 条，删除 %s 条",
+                     cleaned["expired"], cleaned["deleted"])
+    except Exception as exc:
+        log.warning("启动时清理审批记录失败（忽略）：%s", exc)
     scheduler.start()
     from backend import automations
     automations.start()
@@ -1867,7 +1875,7 @@ def run_agent(payload: AgentRequest, request: Request):
         pending = result.get("pending") or {}
         result["approval_id"] = agent_approvals.create_approval(
             uid, pending.get("tool", ""), pending.get("args") or {}, checkpoint,
-            preview=pending.get("preview") or "")
+            preview=pending.get("preview") or "", session_id=session_id)
     return result
 
 
@@ -1984,6 +1992,37 @@ def continue_agent_run(run_id: int, payload: AgentContinueRequest, request: Requ
     return result
 
 
+class AgentApprovalCleanupIn(BaseModel):
+    keep_days: int = 7
+
+
+@app.get("/agent/approvals")
+def list_agent_approvals(request: Request, status: str = "", limit: int = 20,
+                         offset: int = 0):
+    """当前用户的审批记录列表（新的在前，不含内部检查点）；可按状态筛选。"""
+    from backend import agent_approvals
+    status = (status or "").strip()
+    if status and status not in agent_approvals.APPROVAL_STATUSES:
+        raise HTTPException(status_code=400, detail="status 只能是 pending/approved/rejected/expired")
+    if limit < 1 or limit > 100:
+        raise HTTPException(status_code=400, detail="limit 必须在 1 到 100 之间")
+    if offset < 0:
+        raise HTTPException(status_code=400, detail="offset 不能为负")
+    items, total = agent_approvals.list_approvals(
+        user_id=_uid(request), status=status or None, limit=limit, offset=offset)
+    return {"total": total, "approvals": items}
+
+
+@app.post("/agent/approvals/cleanup")
+def cleanup_agent_approvals(payload: AgentApprovalCleanupIn, request: Request):
+    """清理当前用户过期审批：pending 超期标记 expired，已处理超期删除。"""
+    from backend import agent_approvals
+    if payload.keep_days < 1 or payload.keep_days > 365:
+        raise HTTPException(status_code=400, detail="keep_days 必须在 1 到 365 之间")
+    return agent_approvals.cleanup_approvals(
+        keep_days=payload.keep_days, user_id=_uid(request))
+
+
 class AgentApprovalIn(BaseModel):
     approved: bool
 
@@ -1996,7 +2035,8 @@ def get_agent_approval(approval_id: int, request: Request):
     if approval is None:
         raise HTTPException(status_code=404, detail="待确认记录不存在")
     return {key: approval.get(key) for key in
-            ("id", "tool", "args", "preview", "status", "created_at", "decided_at")}
+            ("id", "tool", "args", "preview", "session_id", "status",
+             "created_at", "decided_at")}
 
 
 @app.post("/agent/approvals/{approval_id}")
@@ -2055,12 +2095,26 @@ def decide_agent_approval(approval_id: int, payload: AgentApprovalIn, request: R
         "preview": approval.get("preview", ""),
         "approved": bool(payload.approved),
     }
+    # 会话闭环：原请求带 session_id 时，把批准/拒绝后得到的最终回答写回会话
+    session_id = int(approval.get("session_id") or 0)
+    if session_id and result.get("status", "ok") == "ok" and result.get("answer"):
+        sess = session_store.get_session(session_id)
+        if sess is not None and sess.get("user_id") == uid:
+            history = session_store.get_history(session_id)
+            is_first_turn = not any(m["role"] == "assistant" for m in history)
+            session_store.add_message(session_id, "assistant", result["answer"])
+            if is_first_turn:
+                threading.Thread(
+                    target=_generate_title,
+                    args=(session_id, checkpoint.get("question") or "", result["answer"]),
+                    daemon=True,
+                ).start()
     checkpoint_new = result.pop("_checkpoint", None)
     if result.get("status") == "pending_approval" and checkpoint_new is not None:
         pending = result.get("pending") or {}
         result["approval_id"] = agent_approvals.create_approval(
             uid, pending.get("tool", ""), pending.get("args") or {}, checkpoint_new,
-            preview=pending.get("preview") or "")
+            preview=pending.get("preview") or "", session_id=session_id)
     return result
 
 

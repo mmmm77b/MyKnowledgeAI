@@ -20,12 +20,15 @@ const agentSessionMsg = document.getElementById("agent-session-msg");
 const agentMsg = document.getElementById("agent-msg");
 const agentAnswer = document.getElementById("agent-answer");
 const agentSteps = document.getElementById("agent-steps");
+const agentPending = document.getElementById("agent-pending");
 const agentRuns = document.getElementById("agent-runs");
 const agentRunsMsg = document.getElementById("agent-runs-msg");
 const agentStats = document.getElementById("agent-stats");
 
 // 多轮对话：Agent 页复用 /sessions 存储上下文；首次提问自动创建会话
 let agentSessionId = null;
+// 当前已在步骤区展示的待确认审批 id（待确认列表里避免重复显示）
+let agentActiveApprovalId = null;
 
 function updateSessionHint() {
     if (!agentSessionMsg) return;
@@ -207,8 +210,88 @@ async function loadAgentStats() {
     }
 }
 
+function renderPendingApprovals(items) {
+    if (!agentPending) return;
+    agentPending.innerHTML = "";
+    if (!items.length) return;
+    const title = document.createElement("div");
+    title.className = "steps-title";
+    title.style.marginTop = "24px";
+    title.textContent = "待确认操作（" + items.length + " 条）";
+    agentPending.appendChild(title);
+    items.forEach(function (item) {
+        const card = document.createElement("div");
+        card.className = "step approval-card";
+        card.style.cssText = "border-color:#f59e0b;background:#fffbeb;";
+
+        const tag = document.createElement("span");
+        tag.className = "tag";
+        tag.textContent = "待确认 · #" + item.id;
+        card.appendChild(tag);
+
+        const head = document.createElement("div");
+        head.style.cssText = "font-weight:600;margin-top:6px;";
+        head.textContent = "Agent 想执行：" + (item.tool || "");
+        card.appendChild(head);
+
+        if (item.preview) {
+            const preview = document.createElement("div");
+            preview.style.cssText = "margin-top:6px;";
+            preview.innerHTML = '<span class="k">操作预览：</span>';
+            preview.appendChild(document.createTextNode(item.preview));
+            card.appendChild(preview);
+        }
+
+        const meta = document.createElement("div");
+        meta.className = "msg";
+        meta.textContent = "创建时间：" + ((item.created_at || "").replace("T", " ").slice(0, 19) || "—")
+            + (item.session_id ? " · 会话 #" + item.session_id : "");
+        card.appendChild(meta);
+
+        const details = document.createElement("details");
+        details.style.cssText = "margin-top:6px;";
+        const summary = document.createElement("summary");
+        summary.className = "k";
+        summary.textContent = "查看参数";
+        details.appendChild(summary);
+        const pre = document.createElement("pre");
+        pre.textContent = JSON.stringify(item.args || {}, null, 2);
+        details.appendChild(pre);
+        card.appendChild(details);
+
+        const actions = document.createElement("div");
+        actions.style.cssText = "margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;";
+        const allow = document.createElement("button");
+        allow.type = "button";
+        allow.textContent = "批准执行";
+        allow.style.cssText = "min-height:30px;padding:4px 12px;font-size:13px;";
+        const deny = document.createElement("button");
+        deny.type = "button";
+        deny.textContent = "拒绝";
+        deny.style.cssText = "min-height:30px;padding:4px 12px;font-size:13px;";
+        allow.addEventListener("click", function () { decideApproval(item.id, true); });
+        deny.addEventListener("click", function () { decideApproval(item.id, false); });
+        actions.appendChild(allow);
+        actions.appendChild(deny);
+        card.appendChild(actions);
+        agentPending.appendChild(card);
+    });
+}
+
+async function loadPendingApprovals() {
+    if (!agentPending) return;
+    try {
+        const data = await apiGet("/agent/approvals?status=pending&limit=5");
+        const items = (data.approvals || []).filter(function (item) {
+            return item.id !== agentActiveApprovalId;
+        });
+        renderPendingApprovals(items);
+    } catch (error) { /* 待确认列表加载失败不影响主流程 */ }
+}
+
 function showApprovalPrompt(data) {
     if (!data || data.status !== "pending_approval" || !data.approval_id) return false;
+    agentActiveApprovalId = data.approval_id;
     const pending = data.pending || {};
     agentAnswer.style.display = "none";
 
@@ -280,6 +363,7 @@ async function decideApproval(approvalId, approved) {
             setAgentMsg("仍需确认另一个工具调用"
                 + (data.role_label ? " · 角色：" + data.role_label : ""));
         } else {
+            agentActiveApprovalId = null;
             agentAnswer.style.display = "";
             agentAnswer.textContent = data.answer || "（没有答案）";
             setAgentMsg((approved ? "已允许执行" : "已拒绝执行")
@@ -287,6 +371,7 @@ async function decideApproval(approvalId, approved) {
         }
         loadAgentRuns();
         loadAgentStats();
+        loadPendingApprovals();
     } catch (error) {
         setAgentMsg("确认操作失败：" + error.message, "err");
     } finally {
@@ -314,6 +399,7 @@ async function continueAgentRun(runId) {
         if (showApprovalPrompt(data)) {
             setAgentMsg("等待确认工具调用" + (data.role_label ? " · 角色：" + data.role_label : ""));
         } else {
+            agentActiveApprovalId = null;
             agentAnswer.style.display = "";
             agentAnswer.textContent = data.answer || "（没有答案）";
             setAgentMsg("已从运行 #" + runId + " 继续执行，新记录 #" + data.run_id
@@ -321,6 +407,7 @@ async function continueAgentRun(runId) {
         }
         loadAgentRuns();
         loadAgentStats();
+        loadPendingApprovals();
     } catch (error) {
         setAgentMsg("继续执行失败：" + error.message, "err");
     } finally {
@@ -375,12 +462,14 @@ async function runAgent() {
         if (showApprovalPrompt(data)) {
             setAgentMsg("等待确认工具调用" + (data.role_label ? " · 角色：" + data.role_label : ""));
         } else {
+            agentActiveApprovalId = null;
             agentAnswer.style.display = "";
             agentAnswer.textContent = data.answer || "（没有答案）";
             setAgentMsg(data.role_label ? "本次角色：" + data.role_label : "");
         }
         loadAgentRuns();
         loadAgentStats();
+        loadPendingApprovals();
     } catch (error) {
         setAgentMsg("失败：" + error.message, "err");
     } finally {
@@ -475,3 +564,4 @@ webQ.addEventListener("keydown", function (e) {
 
 loadAgentRuns();
 loadAgentStats();
+loadPendingApprovals();

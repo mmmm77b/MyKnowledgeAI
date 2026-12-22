@@ -225,6 +225,7 @@ CREATE TABLE IF NOT EXISTS agent_approvals (
     args TEXT,
     state TEXT NOT NULL,
     preview TEXT,
+    session_id INTEGER DEFAULT 0,
     status TEXT DEFAULT 'pending',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     decided_at TIMESTAMP
@@ -270,4 +271,5 @@ PG_MIGRATION_ROWS = [
     (20, "automation_briefing: automations.kind/hours/save_to_kb"),
     (21, "automation_runs: 自动化执行历史"),
     (22, "agent_approval_preview: agent_approvals.preview（操作预览）"),
+    (23, "agent_approval_session: agent_approvals.session_id（审批关联会话）"),
 ]

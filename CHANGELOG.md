@@ -7,6 +7,7 @@
 
 ### Improved
 
+- **Agent 审批记录管理与会话闭环**：`agent_approvals.session_id`（迁移 v23，PG 同步）记录审批所属会话；批准/拒绝后的最终回答自动写回该会话（首轮补充生成标题），连续挂起的新审批继承 `session_id`；新增 `GET /agent/approvals?status=&limit=&offset=`（当前用户审批列表，支持状态筛选与分页，不含内部检查点）与 `POST /agent/approvals/cleanup`（pending 超期标记 `expired`，已处理超期删除，按用户隔离）；启动时自动清理 7 天前审批记录；`GET /agent/approvals/{id}` 返回 `session_id`；Agent 页刷新后自动展示「待确认操作」卡片（工具/预览/参数/会话/批准执行/拒绝），不再因刷新丢失待审批任务（agent.js v45）
 - **通知中心页面与通知 API 增强**：`GET /notifications` 支持 `unread_only` 过滤；新增 `DELETE /notifications/{nid}`（按用户隔离删除单条，404 校验）与 `DELETE /notifications/read`（清空已读、保留未读，返回删除条数）；新增 `frontend/notifications.html` 与 `frontend/js/notifications.js`，支持列表、只看未读、单条标为已读、全部标为已读、清空已读、删除单条与未读统计；侧边栏新增「通知中心」入口（shell.js 新增 bell 图标与导航项，全部页面 shell.js 缓存版本升到 v36）
 - **多 Agent 协作并行执行与超时控制**：`collab.run_collab(..., parallel=True, timeout=...)` 用线程池并发执行子任务（结果仍按子任务顺序排列，单个子任务异常/超时不影响其他子任务）；子任务超时默认 180 秒（`MKAI_COLLAB_TIMEOUT` 或参数覆盖，<=0 不限时），超时记为 `status=timeout` 并写入 `delegate` 步骤与汇总提示；并行模式下多个子任务同时挂起审批时按子任务顺序逐个确认，检查点保存已完成结果与挂起列表，不重跑已完成子任务；`POST /agent` 与 `/agent/runs/{id}/continue` 新增 `collab_parallel` / `collab_timeout`（1–600 秒校验）；Agent 页新增“并行执行子任务”开关，协作计划标注（并行），子 Agent 轨迹显示超时/失败/步数用尽状态（agent.js v44）
 - **自动化历史清理**：删除定时任务时级联清理 `automation_runs` 中该任务的执行历史，避免孤儿记录；每个任务执行历史只保留最近 100 条（`MAX_RUNS_PER_AUTOMATION`），防止长期运行无限增长

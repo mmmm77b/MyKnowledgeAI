@@ -314,3 +314,119 @@ def test_save_note_approve_executes_and_reject_does_not(client, test_db, monkeyp
     assert client.post(f"/agent/approvals/{other}",
                        json={"approved": True}).status_code == 404
     assert doc_count() == 1
+
+
+def test_approval_list_api_and_isolation(client, test_db):
+    from backend import agent_approvals
+
+    a = agent_approvals.create_approval(0, "save_note", {"title": "A"}, {"secret": 1},
+                                        preview="预览A", session_id=12)
+    b = agent_approvals.create_approval(0, "notify_user", {"text": "B"}, {},
+                                        preview="预览B")
+    other = agent_approvals.create_approval(5, "save_note", {}, {}, preview="他人")
+
+    r = client.get("/agent/approvals")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["total"] == 2
+    assert [item["id"] for item in body["approvals"]] == [b, a]
+    first = body["approvals"][1]
+    assert first["preview"] == "预览A"
+    assert first["args"] == {"title": "A"}
+    assert first["session_id"] == 12
+    assert first["status"] == "pending"
+    assert "state" not in first
+    assert all(item["id"] != other for item in body["approvals"])
+
+    assert agent_approvals.decide_approval(b, "approved") is True
+    approved = client.get("/agent/approvals?status=approved").json()
+    assert approved["total"] == 1 and approved["approvals"][0]["id"] == b
+    pending = client.get("/agent/approvals?status=pending").json()
+    assert [item["id"] for item in pending["approvals"]] == [a]
+
+    assert client.get(f"/agent/approvals/{a}").json()["session_id"] == 12
+    assert client.get("/agent/approvals?status=unknown").status_code == 400
+    assert client.get("/agent/approvals?limit=0").status_code == 400
+    assert client.get("/agent/approvals?limit=101").status_code == 400
+    assert client.get("/agent/approvals?offset=-1").status_code == 400
+    assert client.get("/agent/approvals?limit=1&offset=1").json()["approvals"][0]["id"] == a
+
+
+def test_cleanup_approvals_expires_pending_and_deletes_old(client, test_db):
+    from backend import agent_approvals
+
+    old_pending = agent_approvals.create_approval(0, "save_note", {}, {})
+    recent_pending = agent_approvals.create_approval(0, "save_note", {}, {})
+    old_approved = agent_approvals.create_approval(0, "save_note", {}, {})
+    recent_approved = agent_approvals.create_approval(0, "save_note", {}, {})
+    other_old = agent_approvals.create_approval(5, "save_note", {}, {})
+    for aid in (old_approved, recent_approved, other_old):
+        agent_approvals.decide_approval(aid, "approved")
+    conn = test_db.get_connection()
+    try:
+        for aid in (old_pending, old_approved, other_old):
+            conn.execute(
+                "UPDATE agent_approvals SET created_at = '2020-01-01 00:00:00' WHERE id = ?",
+                (aid,),
+            )
+        for aid in (old_approved, other_old):
+            conn.execute(
+                "UPDATE agent_approvals SET decided_at = '2020-01-01T00:00:00' WHERE id = ?",
+                (aid,),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+    r = client.post("/agent/approvals/cleanup", json={"keep_days": 7})
+    assert r.status_code == 200
+    assert r.json() == {"expired": 1, "deleted": 1}
+
+    assert agent_approvals.get_approval(old_pending, user_id=0)["status"] == "expired"
+    assert agent_approvals.get_approval(recent_pending, user_id=0)["status"] == "pending"
+    assert agent_approvals.get_approval(old_approved, user_id=0) is None
+    assert agent_approvals.get_approval(recent_approved, user_id=0)["status"] == "approved"
+    # 其他用户的记录不受当前用户清理影响
+    assert agent_approvals.get_approval(other_old, user_id=5)["status"] == "approved"
+    # 已过期记录不能再批准
+    assert client.post(f"/agent/approvals/{old_pending}",
+                       json={"approved": True}).status_code == 409
+
+    assert client.post("/agent/approvals/cleanup", json={"keep_days": 0}).status_code == 400
+    assert client.post("/agent/approvals/cleanup", json={"keep_days": 366}).status_code == 400
+    assert agent_approvals.cleanup_approvals(keep_days=7, user_id=0) == {
+        "expired": 0, "deleted": 0}
+    # 全局清理会连同其他用户的超期已处理记录一起删掉
+    assert agent_approvals.cleanup_approvals(keep_days=7) == {"expired": 0, "deleted": 1}
+    assert agent_approvals.get_approval(other_old, user_id=5) is None
+
+
+def test_approval_decision_writes_answer_back_to_session(client, test_db, monkeypatch):
+    from backend import main as main_module
+
+    calls = []
+    monkeypatch.setattr(agent, "_mcp_loaded", True)
+    monkeypatch.setattr(agent, "MCP_TOOLS", {"mcp__fs__read_file": _mcp_tool(calls)})
+    monkeypatch.setattr(app_settings, "agent_approval_tools", lambda: ["mcp__*"])
+    _fake_chat_sequence(monkeypatch)
+    title_calls = []
+    monkeypatch.setattr(main_module, "_generate_title",
+                        lambda sid, q, a: title_calls.append((sid, q, a)))
+
+    sid = client.post("/sessions", json={"title": "审批会话"}).json()["id"]
+    r = client.post("/agent", json={"question": "读一下 a.txt", "session_id": sid})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["status"] == "pending_approval"
+    aid = body["approval_id"]
+    assert client.get(f"/agent/approvals/{aid}").json()["session_id"] == sid
+
+    msgs = client.get(f"/sessions/{sid}/messages").json()["messages"]
+    assert [m["role"] for m in msgs] == ["user"]
+
+    done = client.post(f"/agent/approvals/{aid}", json={"approved": True}).json()
+    assert done["status"] == "ok" and done["answer"] == "读完了"
+    msgs = client.get(f"/sessions/{sid}/messages").json()["messages"]
+    assert [m["role"] for m in msgs] == ["user", "assistant"]
+    assert msgs[1]["content"] == "读完了"
+    assert calls == [{"path": "a.txt"}]
