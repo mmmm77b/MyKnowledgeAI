@@ -489,6 +489,11 @@ def _migration_016_memories(conn):
     )
 
 
+def _migration_017_agent_role(conn):
+    """Agent 专业角色：agent_runs.agent_role 记录本次运行使用的角色。"""
+    _ensure_column(conn, "agent_runs", "agent_role", "TEXT DEFAULT 'general'")
+
+
 MIGRATIONS = [
     (1, "baseline: documents/chunks/sources/items/ingest_tasks/sessions/messages/chunk_vec/crawl_lock",
      _migration_001_baseline),
@@ -507,6 +512,7 @@ MIGRATIONS = [
     (14, "learning_plans: 学习计划（主题/难度/标题/目标/步骤）", _migration_014_learning_plans),
     (15, "learning_plan_progress: learning_plans.completed_steps（完成步骤）", _migration_015_learning_plan_progress),
     (16, "memories: 用户长期记忆（偏好/背景/学习目标）", _migration_016_memories),
+    (17, "agent_role: agent_runs.agent_role（专业 Agent 角色）", _migration_017_agent_role),
 ]
 
 

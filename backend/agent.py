@@ -45,6 +45,73 @@ PLAN_PROMPT_TEMPLATE = """你是一个任务规划助手。请把用户的问题
 # 当前 agent 调用的 user_id（多用户数据隔离用）—— run_agent 里 set
 _CURRENT_USER = contextvars.ContextVar("agent_user_id", default=None)
 
+# ---------------------------------------------------------------- 专业角色
+# 不同角色用不同的提示词与工具子集（专业 Agent 分工），"auto" 按问题关键词路由。
+ROLE_LABELS = {
+    "general": "通用助手",
+    "tutor": "学习导师",
+    "researcher": "技术研究",
+    "coder": "编程开发",
+    "knowledge": "知识管理",
+    "web_reader": "网页阅读",
+}
+
+ROLE_PROMPTS = {
+    "general": "",
+    "tutor": "你的当前角色是【学习导师】：讲解要循序渐进，先讲清解决什么问题再讲原理，"
+             "必要时举例子或出 1-2 道小问题检查理解，不要只给结论。",
+    "researcher": "你的当前角色是【技术研究】：回答要区分事实与推测，尽量多来源交叉验证，"
+                  "给出引用来源（文档标题或链接），不确定的地方明确说明。",
+    "coder": "你的当前角色是【编程开发】：先定位原因再给最小可行修改，解释为什么这样改，"
+             "必要时给出可运行的示例代码或测试思路。",
+    "knowledge": "你的当前角色是【知识管理】：帮用户把信息整理成结构化的要点/笔记，"
+                 "给出标题、标签或收录建议；涉及写入长期记忆时先确认用户意图。",
+    "web_reader": "你的当前角色是【网页阅读】：优先用 fetch_url 读取网页正文，"
+                  "提炼标题、核心观点和关键细节，并保留原始链接。",
+}
+
+ROLE_TOOLS = {
+    "general": None,   # None = 全部内置工具
+    "tutor": ["search_kb", "summarize", "remember"],
+    "researcher": ["search_kb", "web_search", "fetch_url", "summarize", "remember"],
+    "coder": ["search_kb", "summarize", "remember"],
+    "knowledge": ["search_kb", "fetch_url", "summarize", "remember"],
+    "web_reader": ["fetch_url", "summarize", "search_kb", "remember"],
+}
+
+ROLE_KEYWORDS = {
+    "coder": ["代码", "报错", "bug", "异常", "函数", "重构", "编译", "堆栈", "traceback",
+              "python", "java", "sql", "接口", "调试", "单元测试", "脚本"],
+    "tutor": ["讲解", "教我", "学习", "入门", "不懂", "复习", "练习题", "概念",
+              "面试", "怎么理解", "为什么"],
+    "researcher": ["研究", "论文", "对比", "趋势", "方案", "评测", "区别", "最新",
+                   "进展", "行业", "选型"],
+    "web_reader": ["网页", "链接", "这篇文章", "http://", "https://", "这个页面", "总结一下这"],
+    "knowledge": ["知识库", "收录", "整理", "保存", "记住", "分类", "标签", "笔记", "入库"],
+}
+
+# 当前 agent 的专业角色（工具过滤 / 提示词用）—— run_agent 里 set
+_CURRENT_ROLE = contextvars.ContextVar("agent_role", default="general")
+
+
+def select_role(question):
+    """按问题关键词粗分专业角色；命中数最高者胜出，全不中回退 general。"""
+    text = (question or "").lower()
+    best_role, best_score = "general", 0
+    for role, words in ROLE_KEYWORDS.items():
+        score = sum(1 for word in words if word.lower() in text)
+        if score > best_score:
+            best_role, best_score = role, score
+    return best_role
+
+
+def resolve_role(role, question):
+    """显式 role 优先（auto/空 → 自动路由）；未知 role 回退 general。"""
+    role = (role or "auto").strip()
+    if not role or role == "auto":
+        return select_role(question)
+    return role if role in ROLE_LABELS else "general"
+
 # ---------------------------------------------------------------- 工具
 
 def _tool_search_kb(query):
@@ -167,14 +234,17 @@ def refresh_mcp_tools():
 
 
 def _all_tools():
-    """内置 + MCP 全部工具（name -> Tool）。"""
-    out = dict(TOOLS)
+    """当前角色可用的内置 + MCP 工具（name -> Tool）。"""
+    allowed = ROLE_TOOLS.get(_CURRENT_ROLE.get() or "general")
+    out = dict(TOOLS) if allowed is None else {
+        name: tool for name, tool in TOOLS.items() if name in allowed
+    }
     out.update(MCP_TOOLS)
     return out
 
 
 def _all_tool_names():
-    return list(TOOLS) + list(MCP_TOOLS)
+    return list(_all_tools())
 
 
 def _tools_for_fc():
@@ -199,11 +269,12 @@ def _tools_for_fc():
 
 def _tools_help():
     lines = []
-    for name, tool in TOOLS.items():
-        lines.append(f"- {name}: {tool.desc}（参数：JSON 对象 {json.dumps(tool.schema, ensure_ascii=False)[:200]}）")
-    for name, tool in MCP_TOOLS.items():
-        schema = json.dumps(tool.schema or {}, ensure_ascii=False)[:300]
-        lines.append(f"- {name}: {tool.desc}（参数：JSON 对象，schema {schema}）")
+    for name, tool in _all_tools().items():
+        if name in MCP_TOOLS:
+            schema = json.dumps(tool.schema or {}, ensure_ascii=False)[:300]
+            lines.append(f"- {name}: {tool.desc}（参数：JSON 对象，schema {schema}）")
+        else:
+            lines.append(f"- {name}: {tool.desc}（参数：JSON 对象 {json.dumps(tool.schema, ensure_ascii=False)[:200]}）")
     return "\n".join(lines)
 
 
@@ -541,15 +612,19 @@ def build_graph(max_steps=MAX_STEPS):
 
 # ---------------------------------------------------------------- 入口
 
-def run_agent(question, max_steps=MAX_STEPS, history=None, user_id=None, with_plan=False):
-    """运行 ReAct agent（LangGraph StateGraph），返回 dict：{answer, steps}。
+def run_agent(question, max_steps=MAX_STEPS, history=None, user_id=None, with_plan=False, role="auto"):
+    """运行 ReAct agent（LangGraph StateGraph），返回 dict：{answer, steps, role, role_label}。
 
     steps 记录每一步（thought/action/observation），方便调试和前端展示。
     user_id 给了 → search_kb 工具只搜该用户的文档。
     with_plan=True 时先生成 2–4 步执行计划，写入上下文与 steps。
+    role="auto" 按问题关键词选专业角色（tutor/researcher/coder/knowledge/web_reader），
+    角色决定系统提示与可用工具子集。
     对外形状与之前的手写循环完全一致。
     """
     _CURRENT_USER.set(user_id)
+    resolved_role = resolve_role(role, question)
+    _CURRENT_ROLE.set(resolved_role)
 
     # 每次跑之前拉一次 MCP 工具表（没配置 MCP → 空，几乎零成本）
     if not _mcp_loaded:
@@ -559,6 +634,9 @@ def run_agent(question, max_steps=MAX_STEPS, history=None, user_id=None, with_pl
     plan = plan_task(question, tools_help=tools_help) if with_plan else []
 
     system_content = SYSTEM_PROMPT.format(tools=tools_help)
+    role_prompt = ROLE_PROMPTS.get(resolved_role)
+    if role_prompt:
+        system_content += "\n\n" + role_prompt
     try:
         from backend import memory
         mem_text = memory.memory_prompt(user_id)
@@ -600,7 +678,8 @@ def run_agent(question, max_steps=MAX_STEPS, history=None, user_id=None, with_pl
     except Exception as exc:  # 图执行异常 → 给兜底答案（不抛）
         log.error("LangGraph 执行失败：%s", exc)
         return {"answer": f"调用模型失败：{exc}", "steps": initial["steps"],
-                "status": "error", "error": str(exc), "plan": plan}
+                "status": "error", "error": str(exc), "plan": plan,
+                "role": resolved_role, "role_label": ROLE_LABELS[resolved_role]}
 
     answer = final_state.get("answer") or "抱歉，我在限定步骤内没能得出答案，请换个问法或补充信息。"
     error = final_state.get("error")
@@ -610,7 +689,8 @@ def run_agent(question, max_steps=MAX_STEPS, history=None, user_id=None, with_pl
     elif error:
         status = "error"
     return {"answer": answer, "steps": final_state.get("steps") or [],
-            "status": status, "error": error or "", "plan": plan}
+            "status": status, "error": error or "", "plan": plan,
+            "role": resolved_role, "role_label": ROLE_LABELS[resolved_role]}
 
 
 def build_resume_history(run):

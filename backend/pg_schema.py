@@ -154,6 +154,7 @@ CREATE TABLE IF NOT EXISTS agent_runs (
     answer TEXT,
     steps TEXT,
     status TEXT DEFAULT 'ok',
+    agent_role TEXT DEFAULT 'general',
     error TEXT,
     max_steps INTEGER DEFAULT 5,
     elapsed_ms INTEGER,
@@ -223,4 +224,5 @@ PG_MIGRATION_ROWS = [
     (14, "learning_plans: 学习计划（主题/难度/标题/目标/步骤）"),
     (15, "learning_plan_progress: learning_plans.completed_steps（完成步骤）"),
     (16, "memories: 用户长期记忆（偏好/背景/学习目标）"),
+    (17, "agent_role: agent_runs.agent_role（专业 Agent 角色）"),
 ]

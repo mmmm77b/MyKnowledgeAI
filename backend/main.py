@@ -1757,6 +1757,7 @@ class AgentRequest(BaseModel):
     session_id: int = None
     max_steps: int = 5
     with_plan: bool = False
+    role: str = "auto"
 
 
 @app.post("/agent")
@@ -1772,6 +1773,10 @@ def run_agent(payload: AgentRequest, request: Request):
 
     from backend import agent, agent_runs
     import time as _time
+
+    if payload.role not in ("auto", *agent.ROLE_LABELS):
+        raise HTTPException(status_code=400, detail="未知的 Agent 角色")
+    role_hint = agent.resolve_role(payload.role, payload.question)
 
     uid = _uid(request)
     session_id = payload.session_id
@@ -1794,7 +1799,8 @@ def run_agent(payload: AgentRequest, request: Request):
 
     started = _time.perf_counter()
     try:
-        kwargs = {"max_steps": payload.max_steps, "history": messages, "user_id": uid}
+        kwargs = {"max_steps": payload.max_steps, "history": messages, "user_id": uid,
+                  "role": payload.role}
         if payload.with_plan:
             kwargs["with_plan"] = True
         result = agent.run_agent(payload.question, **kwargs)
@@ -1803,7 +1809,7 @@ def run_agent(payload: AgentRequest, request: Request):
         agent_runs.record_run(
             user_id=uid, question=payload.question, answer="", steps=[],
             status="error", error=f"{type(exc).__name__}: {exc}",
-            max_steps=payload.max_steps, elapsed_ms=elapsed_ms,
+            max_steps=payload.max_steps, elapsed_ms=elapsed_ms, role=role_hint,
         )
         raise HTTPException(status_code=500, detail=f"Agent 运行失败：{exc}")
     elapsed_ms = int((_time.perf_counter() - started) * 1000)
@@ -1816,6 +1822,7 @@ def run_agent(payload: AgentRequest, request: Request):
         error=result.get("error", ""),
         max_steps=payload.max_steps,
         elapsed_ms=elapsed_ms,
+        role=result.get("role", role_hint),
     )
     # 多轮记忆：只有正常完成的回答才写回会话，避免失败兜底文案污染后续上下文
     if session_id and result.get("status", "ok") == "ok" and result.get("answer"):
@@ -1863,6 +1870,7 @@ class AgentContinueRequest(BaseModel):
     question: str = ""
     max_steps: int = 5
     with_plan: bool = False
+    role: str = "auto"
 
 
 @app.post("/agent/runs/{run_id}/continue")
@@ -1874,6 +1882,10 @@ def continue_agent_run(run_id: int, payload: AgentContinueRequest, request: Requ
     from backend import agent, agent_runs
     import time as _time
 
+    if payload.role not in ("auto", *agent.ROLE_LABELS):
+        raise HTTPException(status_code=400, detail="未知的 Agent 角色")
+    role_hint = agent.resolve_role(payload.role, payload.question or "")
+
     uid = _uid(request)
     run = agent_runs.get_run(run_id, user_id=uid)
     if run is None:
@@ -1884,7 +1896,8 @@ def continue_agent_run(run_id: int, payload: AgentContinueRequest, request: Requ
 
     started = _time.perf_counter()
     try:
-        kwargs = {"max_steps": payload.max_steps, "history": history, "user_id": uid}
+        kwargs = {"max_steps": payload.max_steps, "history": history, "user_id": uid,
+                  "role": payload.role}
         if payload.with_plan:
             kwargs["with_plan"] = True
         result = agent.run_agent(question, **kwargs)
@@ -1893,7 +1906,7 @@ def continue_agent_run(run_id: int, payload: AgentContinueRequest, request: Requ
         agent_runs.record_run(
             user_id=uid, question=question, answer="", steps=[],
             status="error", error=f"{type(exc).__name__}: {exc}",
-            max_steps=payload.max_steps, elapsed_ms=elapsed_ms,
+            max_steps=payload.max_steps, elapsed_ms=elapsed_ms, role=role_hint,
         )
         raise HTTPException(status_code=500, detail=f"Agent 运行失败：{exc}")
 
@@ -1907,6 +1920,7 @@ def continue_agent_run(run_id: int, payload: AgentContinueRequest, request: Requ
         error=result.get("error", ""),
         max_steps=payload.max_steps,
         elapsed_ms=elapsed_ms,
+        role=result.get("role", role_hint),
     )
     result["run_id"] = new_id
     result["resumed_from"] = run_id

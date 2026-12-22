@@ -7,6 +7,7 @@
 
 ### Improved
 
+- **专业 Agent 角色**：Agent 支持 `role`（auto/general/tutor/researcher/coder/knowledge/web_reader），按问题关键词自动路由或手动选择；不同角色注入不同提示词并限制可用工具子集（remember 全角色可用，MCP 工具始终可用）；`agent_runs` 新增 `agent_role`（迁移 v17，PG 同步）；`POST /agent` 与 `/agent/runs/{id}/continue` 支持 role 并校验；Agent 页新增角色下拉框、结果显示角色、历史记录展示角色（agent.js v40）
 - **MCP Resources 与 Prompts**：MCP Server 新增资源 `kb://documents`（文档列表）与 `kb://documents/{doc_id}`（单篇正文/摘要，截断 8000 字），以及提示词 `ask_kb(question, top_k)`、`explain_document(document_id, level)`；设置页 MCP Server 说明同步更新（settings.js v38）
 - **AI 行业简报**：新增 `backend/briefing.py` 与 `GET /briefing/daily`、`POST /briefing/save`：聚合近期热点（多源聚类 + 打分），可选 LLM 生成 headline/overview/key_points（失败退回规则摘要），输出 Markdown；保存到知识库时作为文档入库并切片向量（同用户同名/同内容去重）；热点页新增“生成今日简报”按钮、简报卡片与“保存到知识库”（hotspots.js v41）
 - **用户长期记忆**：新增 `backend/memory.py`、`memories` 表（迁移 v16，SQLite/PostgreSQL 同步）与 `GET/POST/DELETE /memories`；Agent 系统提示与学习讲解自动注入用户长期记忆（偏好/背景/学习目标）；Agent 新增 `remember` 工具（仅用户明确要求记住时写入）；设置页“账户”新增长期记忆卡片，可添加与删除（settings.js v37）

@@ -49,7 +49,7 @@ def test_list_runs_respects_user_scope(test_db):
 def test_post_agent_records_run_and_returns_run_id(client, monkeypatch):
     from backend import agent
 
-    def fake_run(question, max_steps=5, history=None, user_id=None):
+    def fake_run(question, max_steps=5, history=None, user_id=None, role="auto"):
         return {"answer": "模拟答案", "steps": [{"type": "final", "text": "模拟答案"}]}
 
     monkeypatch.setattr(agent, "run_agent", fake_run)
@@ -195,7 +195,7 @@ def test_agent_endpoint_forwards_with_plan_and_saves_plan_step(client, monkeypat
     from backend import agent
     seen = {}
 
-    def fake_run(q, max_steps=5, history=None, user_id=None, with_plan=False):
+    def fake_run(q, max_steps=5, history=None, user_id=None, with_plan=False, role="auto"):
         seen["with_plan"] = with_plan
         return {
             "answer": "完成",
@@ -220,7 +220,7 @@ def test_agent_session_memory_persists_and_passes_history(client, monkeypatch):
     monkeypatch.setattr(main_module, "_generate_title", lambda *a, **k: None)
     seen = []
 
-    def fake_run(q, max_steps=5, history=None, user_id=None, with_plan=False):
+    def fake_run(q, max_steps=5, history=None, user_id=None, with_plan=False, role="auto"):
         seen.append(history)
         return {"answer": "回答-" + q, "steps": [{"type": "final", "text": "ok"}],
                 "status": "ok"}
@@ -284,7 +284,7 @@ def test_continue_run_passes_history_and_records_new_run(client, monkeypatch):
     )
     seen = {}
 
-    def fake_run(q, max_steps=5, history=None, user_id=None, with_plan=False):
+    def fake_run(q, max_steps=5, history=None, user_id=None, with_plan=False, role="auto"):
         seen.update({"q": q, "history": history, "with_plan": with_plan})
         return {"answer": "新答案", "steps": [{"type": "final", "text": "新答案"}], "status": "ok"}
 

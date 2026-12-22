@@ -135,8 +135,8 @@
     <div class="page-head">
         <h1>ReAct Agent</h1>
         <p class="sub">
-            模型自己决定要不要调工具（search_kb / fetch_url / summarize / web_search，外加可选的外部 MCP 工具），
-            多步推理后给最终答案。下面是它的思考轨迹。
+            模型自己决定要不要调工具（search_kb / fetch_url / summarize / web_search / remember，外加可选的外部 MCP 工具），
+            多步推理后给最终答案。可选择专业角色（学习导师 / 技术研究 / 编程开发 / 知识管理 / 网页阅读），不同角色用不同的提示词与工具。下面是它的思考轨迹。
         </p>
         <p id="agent-mode" class="sub" style="margin-top:4px;"></p>
     </div>
@@ -146,6 +146,16 @@
         <button id="agent-run">运行</button>
     </div>
     <div class="msg" style="margin:-10px 0 14px;display:flex;flex-wrap:wrap;gap:14px;align-items:center;">
+        <select id="agent-role" title="选择专业 Agent 角色"
+                style="min-height:30px;padding:4px 8px;border:1px solid #d0d7de;border-radius:7px;font-size:13px;background:#fff;">
+            <option value="auto">角色：自动选择</option>
+            <option value="general">通用助手</option>
+            <option value="tutor">学习导师</option>
+            <option value="researcher">技术研究</option>
+            <option value="coder">编程开发</option>
+            <option value="knowledge">知识管理</option>
+            <option value="web_reader">网页阅读</option>
+        </select>
         <label style="cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
             <input type="checkbox" id="agent-with-plan">
             先规划再执行（复杂任务先拆解 2–4 个子步骤）
@@ -182,7 +192,7 @@
 
 <script src="js/shell.js?v=35"></script>
 <script src="js/api.js?v=34"></script>
-<script src="js/agent.js?v=39"></script>
+<script src="js/agent.js?v=40"></script>
 
 </body>
 

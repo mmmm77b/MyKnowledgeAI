@@ -10,17 +10,17 @@ from backend.database import get_connection
 
 
 def record_run(user_id, question, answer, steps=None, status="ok",
-               error="", max_steps=5, elapsed_ms=None):
+               error="", max_steps=5, elapsed_ms=None, role="general"):
     """写入一条 Agent 运行记录，返回 run_id。"""
     conn = get_connection()
     try:
         cur = conn.execute(
             """INSERT INTO agent_runs
-               (user_id, question, answer, steps, status, error, max_steps, elapsed_ms)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+               (user_id, question, answer, steps, status, error, max_steps, elapsed_ms, agent_role)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (user_id, question, answer or "",
              json.dumps(steps or [], ensure_ascii=False),
-             status or "ok", error or "", max_steps, elapsed_ms),
+             status or "ok", error or "", max_steps, elapsed_ms, role or "general"),
         )
         conn.commit()
         return cur.lastrowid
@@ -33,7 +33,7 @@ def list_runs(user_id=None, limit=20, offset=0):
     conn = get_connection()
     try:
         sql = """SELECT id, user_id, question, answer, steps, status, error,
-                        max_steps, elapsed_ms, created_at
+                        max_steps, elapsed_ms, agent_role, created_at
                  FROM agent_runs"""
         args = []
         if user_id is not None:
@@ -81,7 +81,7 @@ def get_run(run_id, user_id=None):
     conn = get_connection()
     try:
         sql = """SELECT id, user_id, question, answer, steps, status, error,
-                        max_steps, elapsed_ms, created_at
+                        max_steps, elapsed_ms, agent_role, created_at
                  FROM agent_runs WHERE id = ?"""
         args = [run_id]
         if user_id is not None:

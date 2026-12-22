@@ -3,6 +3,11 @@
 const agentQ = document.getElementById("agent-q");
 const agentRun = document.getElementById("agent-run");
 const agentWithPlan = document.getElementById("agent-with-plan");
+const agentRole = document.getElementById("agent-role");
+const AGENT_ROLE_NAMES = {
+    general: "通用助手", tutor: "学习导师", researcher: "技术研究",
+    coder: "编程开发", knowledge: "知识管理", web_reader: "网页阅读",
+};
 const agentMemory = document.getElementById("agent-memory");
 const agentNewSession = document.getElementById("agent-new-session");
 const agentSessionMsg = document.getElementById("agent-session-msg");
@@ -113,6 +118,7 @@ async function loadAgentRuns() {
             meta.className = "msg";
             const time = (run.created_at || "").replace("T", " ").slice(0, 19);
             meta.textContent = "状态：" + (run.status || "ok")
+                + (run.agent_role ? " · 角色：" + (AGENT_ROLE_NAMES[run.agent_role] || run.agent_role) : "")
                 + " · " + (run.step_count || 0) + " 步"
                 + (run.elapsed_ms != null ? " · " + run.elapsed_ms + " ms" : "")
                 + (time ? " · " + time : "");
@@ -162,11 +168,13 @@ async function continueAgentRun(runId) {
     try {
         const data = await apiPost("/agent/runs/" + runId + "/continue", {
             with_plan: !!(agentWithPlan && agentWithPlan.checked),
+            role: agentRole ? agentRole.value : "auto",
         });
         agentAnswer.style.display = "";
         agentAnswer.textContent = data.answer || "（没有答案）";
         renderSteps(agentSteps, data.steps || []);
-        setAgentMsg("已从运行 #" + runId + " 继续执行，新记录 #" + data.run_id);
+        setAgentMsg("已从运行 #" + runId + " 继续执行，新记录 #" + data.run_id
+            + (data.role_label ? " · 角色：" + data.role_label : ""));
         loadAgentRuns();
         loadAgentStats();
     } catch (error) {
@@ -184,7 +192,8 @@ async function showAgentRun(runId) {
         agentAnswer.textContent = run.answer || "（没有答案）";
         agentSteps.innerHTML = "";
         renderSteps(agentSteps, run.steps || []);
-        setAgentMsg("正在查看历史记录 #" + run.id + "：" + (run.question || ""));
+        setAgentMsg("正在查看历史记录 #" + run.id + "：" + (run.question || "")
+            + (run.agent_role ? " · 角色：" + (AGENT_ROLE_NAMES[run.agent_role] || run.agent_role) : ""));
     } catch (error) {
         setAgentMsg("加载运行记录失败：" + error.message, "err");
     }
@@ -204,6 +213,7 @@ async function runAgent() {
         const body = {
             question: question,
             with_plan: !!(agentWithPlan && agentWithPlan.checked),
+            role: agentRole ? agentRole.value : "auto",
         };
         if (!agentMemory || agentMemory.checked) {
             if (agentSessionId === null) {
@@ -219,7 +229,7 @@ async function runAgent() {
 
         renderSteps(agentSteps, data.steps || []);
 
-        setAgentMsg("");
+        setAgentMsg(data.role_label ? "本次角色：" + data.role_label : "");
         loadAgentRuns();
         loadAgentStats();
     } catch (error) {
