@@ -46,6 +46,9 @@ PLAN_PROMPT_TEMPLATE = """你是一个任务规划助手。请把用户的问题
 # 当前 agent 调用的 user_id（多用户数据隔离用）—— run_agent 里 set
 _CURRENT_USER = contextvars.ContextVar("agent_user_id", default=None)
 
+# 当前 agent 检索的知识空间（space_id，None=全部，0=未分组）—— run_agent 里 set
+_CURRENT_SPACE = contextvars.ContextVar("agent_space_id", default=None)
+
 # ---------------------------------------------------------------- 专业角色
 # 不同角色用不同的提示词与工具子集（专业 Agent 分工），"auto" 按问题关键词路由。
 ROLE_LABELS = {
@@ -118,10 +121,18 @@ def resolve_role(role, question):
 
 def _tool_search_kb(query):
     """工具：检索本地知识库。"""
-    results = hybrid_search(
-        query, top_k=3, user_id=_CURRENT_USER.get(),
-        use_rerank=app_settings.use_rerank(),
-    )
+    space_id = _CURRENT_SPACE.get()
+    if space_id is not None:
+        results = hybrid_search(
+            query, top_k=3, user_id=_CURRENT_USER.get(),
+            use_rerank=app_settings.use_rerank(),
+            filters={"space_id": str(space_id)},
+        )
+    else:
+        results = hybrid_search(
+            query, top_k=3, user_id=_CURRENT_USER.get(),
+            use_rerank=app_settings.use_rerank(),
+        )
     if not results:
         return "知识库里没有找到相关内容。"
     lines = [f"[{i + 1}] {r['content'][:200]}" for i, r in enumerate(results)]
@@ -675,17 +686,19 @@ def build_graph(max_steps=MAX_STEPS):
 
 # ---------------------------------------------------------------- 入口
 
-def run_agent(question, max_steps=MAX_STEPS, history=None, user_id=None, with_plan=False, role="auto"):
+def run_agent(question, max_steps=MAX_STEPS, history=None, user_id=None, with_plan=False, role="auto", space_id=None):
     """运行 ReAct agent（LangGraph StateGraph），返回 dict：{answer, steps, role, role_label}。
 
     steps 记录每一步（thought/action/observation），方便调试和前端展示。
     user_id 给了 → search_kb 工具只搜该用户的文档。
+    space_id 给了 → search_kb 工具只搜该知识空间（None=全部，0=未分组）。
     with_plan=True 时先生成 2–4 步执行计划，写入上下文与 steps。
     role="auto" 按问题关键词选专业角色（tutor/researcher/coder/knowledge/web_reader），
     角色决定系统提示与可用工具子集。
     对外形状与之前的手写循环完全一致。
     """
     _CURRENT_USER.set(user_id)
+    _CURRENT_SPACE.set(space_id)
     resolved_role = resolve_role(role, question)
     _CURRENT_ROLE.set(resolved_role)
 
@@ -751,6 +764,7 @@ def run_agent(question, max_steps=MAX_STEPS, history=None, user_id=None, with_pl
             "question": question,
             "role": resolved_role,
             "max_steps": max_steps,
+            "space_id": space_id,
             "plan": plan,
             "messages": final_state.get("messages") or messages,
             "steps": final_state.get("steps") or initial["steps"],
@@ -795,6 +809,7 @@ def resume_agent_with_approval(checkpoint, approved, user_id=None):
     if not _mcp_loaded:
         refresh_mcp_tools()
     _CURRENT_USER.set(user_id)
+    _CURRENT_SPACE.set(checkpoint.get("space_id"))
     role = checkpoint.get("role") or "general"
     if role not in ROLE_LABELS:
         role = "general"
@@ -862,6 +877,7 @@ def resume_agent_with_approval(checkpoint, approved, user_id=None):
             "question": checkpoint.get("question") or "",
             "role": role,
             "max_steps": max_steps,
+            "space_id": checkpoint.get("space_id"),
             "plan": plan,
             "messages": final_state.get("messages") or messages,
             "steps": final_state.get("steps") or steps,

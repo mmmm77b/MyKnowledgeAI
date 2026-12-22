@@ -231,3 +231,85 @@ def test_chat_routes_forward_space_filter(client, monkeypatch):
     assert captured["chat"]["published_from"]
 
     assert client.post("/chat", json={"question": "q", "space_id": -1}).status_code == 400
+
+
+def test_agent_search_kb_forwards_space(monkeypatch):
+    """Agent 的 search_kb 在 _CURRENT_SPACE 有值时按空间过滤。"""
+    from backend import agent
+
+    captured = {}
+
+    def fake(query, top_k=3, user_id=None, use_rerank=False, filters=None):
+        captured["filters"] = filters
+        return [{"content": "片段", "score": 0.9}]
+
+    monkeypatch.setattr(agent, "hybrid_search", fake)
+    # 直接设置 _CURRENT_SPACE 来验证 _tool_search_kb 的过滤逻辑
+    token = agent._CURRENT_SPACE.set(7)
+    try:
+        agent._tool_search_kb("知识库里讲了 RAG 吗")
+        assert captured["filters"] == {"space_id": "7"}
+    finally:
+        agent._CURRENT_SPACE.reset(token)
+
+    captured.clear()
+    agent._tool_search_kb("知识库里讲了 RAG 吗")
+    assert "filters" not in captured or captured["filters"] is None
+
+
+def test_agent_request_forwards_space(client, monkeypatch):
+    """POST /agent 的 space_id 透传到 run_agent。"""
+    import backend.agent as agent_module
+
+    captured = {}
+
+    def fake_run_agent(question, **kwargs):
+        captured["space_id"] = kwargs.get("space_id")
+        return {"answer": "ok", "steps": [], "status": "ok", "role": "general",
+                "role_label": "通用助手"}
+
+    monkeypatch.setattr(agent_module, "run_agent", fake_run_agent)
+    r = client.post("/agent", json={"question": "q", "space_id": 5})
+    assert r.status_code == 200
+    assert captured["space_id"] == 5
+    assert client.post("/agent", json={"question": "q", "space_id": -1}).status_code == 400
+
+
+def test_export_forwards_space(client):
+    """GET /export 与 /export/markdown 按 space_id 过滤文档。"""
+    a = _add_doc("A", space_id=0)
+    b = _add_doc("B", space_id=7)
+    c = _add_doc("C", space_id=7)
+
+    all_json = client.get("/export").json()
+    assert len(all_json["documents"]) == 3
+
+    space_json = client.get("/export", params={"space_id": 7}).json()
+    assert {d["id"] for d in space_json["documents"]} == {b, c}
+
+    ungrouped_json = client.get("/export", params={"space_id": 0}).json()
+    assert {d["id"] for d in ungrouped_json["documents"]} == {a}
+
+    assert client.get("/export", params={"space_id": -1}).status_code == 400
+    assert client.get("/export/markdown", params={"space_id": 7}).status_code == 200
+
+
+def test_mcp_search_kb_forwards_space(monkeypatch):
+    """MCP search_kb/ask_kb 的 space_id 透传到检索。"""
+    from backend import hybrid_search as hs
+
+    captured = {}
+
+    def fake_search(query, top_k=3, use_rerank=False, user_id=None, filters=None):
+        captured["search"] = filters
+        return []
+
+    monkeypatch.setattr(hs, "hybrid_search", fake_search)
+
+    import backend.mcp_server as mcp_server
+    mcp_server._search_kb_impl("q", top_k=5, space_id=7)
+    assert captured["search"] == {"space_id": "7"}
+
+    captured.clear()
+    mcp_server._search_kb_impl("q", top_k=5)
+    assert captured["search"] is None

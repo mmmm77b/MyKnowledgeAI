@@ -21,16 +21,27 @@ _DOC_SQL = ("SELECT id, filename, title, source_url, summary, content, created_a
             "FROM documents")
 
 
-def export_json(user_id=None):
-    """把知识库导成一个 dict（JSON 结构）。user_id=None 导全部。"""
+def export_json(user_id=None, space_id=None):
+    """把知识库导成一个 dict（JSON 结构）。user_id=None 导全部。
+
+    space_id=None 导全部；space_id 给了只导该知识空间的文档（0 = 未分组）。
+    """
     conn = get_connection()
     try:
         if user_id is None:
-            documents = _rows(conn, _DOC_SQL + " ORDER BY id")
+            if space_id is None:
+                documents = _rows(conn, _DOC_SQL + " ORDER BY id")
+            else:
+                documents = _rows(conn, _DOC_SQL + " WHERE COALESCE(space_id,0)=? ORDER BY id",
+                                  (space_id,))
             sessions = _rows(conn, "SELECT * FROM sessions ORDER BY id")
             messages = _rows(conn, "SELECT * FROM messages ORDER BY id")
         else:
-            documents = _rows(conn, _DOC_SQL + " WHERE user_id = ? ORDER BY id", (user_id,))
+            if space_id is None:
+                documents = _rows(conn, _DOC_SQL + " WHERE user_id = ? ORDER BY id", (user_id,))
+            else:
+                documents = _rows(conn, _DOC_SQL + " WHERE user_id = ? AND COALESCE(space_id,0)=? ORDER BY id",
+                                  (user_id, space_id))
             sessions = _rows(conn, "SELECT * FROM sessions WHERE user_id = ? ORDER BY id", (user_id,))
             messages = _rows(
                 conn,
@@ -56,11 +67,11 @@ def export_json(user_id=None):
     }
 
 
-def export_markdown(user_id=None):
-    """把知识库导成一份 Markdown（人看得懂的那种）。"""
+def export_markdown(user_id=None, space_id=None):
+    """把知识库导成一份 Markdown（人看得懂的那种）。space_id 可选过滤空间。"""
     import json as _json
 
-    data = export_json(user_id=user_id)
+    data = export_json(user_id=user_id, space_id=space_id)
     lines = [
         "# MyKnowledgeAI 知识库导出",
         "",

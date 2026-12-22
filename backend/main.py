@@ -1954,6 +1954,7 @@ class AgentRequest(BaseModel):
     collaborate: bool = False
     collab_parallel: bool = False
     collab_timeout: int | None = None
+    space_id: int | None = None  # 可选：只在指定知识空间检索（0 = 未分组，None = 全部）
 
 
 @app.post("/agent")
@@ -1969,6 +1970,8 @@ def run_agent(payload: AgentRequest, request: Request):
     if payload.collab_timeout is not None and (
             payload.collab_timeout < 1 or payload.collab_timeout > 600):
         raise HTTPException(status_code=400, detail="collab_timeout 必须在 1 到 600 秒之间")
+    if payload.space_id is not None and payload.space_id < 0:
+        raise HTTPException(status_code=400, detail="space_id 不能为负")
 
     from backend import agent, agent_runs
     import time as _time
@@ -2006,12 +2009,16 @@ def run_agent(payload: AgentRequest, request: Request):
                 collab_kwargs["parallel"] = True
             if payload.collab_timeout is not None:
                 collab_kwargs["timeout"] = payload.collab_timeout
+            if payload.space_id is not None:
+                collab_kwargs["space_id"] = payload.space_id
             result = collab.run_collab(payload.question, **collab_kwargs)
         else:
             kwargs = {"max_steps": payload.max_steps, "history": messages, "user_id": uid,
                       "role": payload.role}
             if payload.with_plan:
                 kwargs["with_plan"] = True
+            if payload.space_id is not None:
+                kwargs["space_id"] = payload.space_id
             result = agent.run_agent(payload.question, **kwargs)
     except Exception as exc:
         elapsed_ms = int((_time.perf_counter() - started) * 1000)
@@ -2100,6 +2107,7 @@ class AgentContinueRequest(BaseModel):
     collaborate: bool = False
     collab_parallel: bool = False
     collab_timeout: int | None = None
+    space_id: int | None = None
 
 
 @app.post("/agent/runs/{run_id}/continue")
@@ -2110,6 +2118,8 @@ def continue_agent_run(run_id: int, payload: AgentContinueRequest, request: Requ
     if payload.collab_timeout is not None and (
             payload.collab_timeout < 1 or payload.collab_timeout > 600):
         raise HTTPException(status_code=400, detail="collab_timeout 必须在 1 到 600 秒之间")
+    if payload.space_id is not None and payload.space_id < 0:
+        raise HTTPException(status_code=400, detail="space_id 不能为负")
 
     from backend import agent, agent_runs
     import time as _time
@@ -2136,12 +2146,16 @@ def continue_agent_run(run_id: int, payload: AgentContinueRequest, request: Requ
                 collab_kwargs["parallel"] = True
             if payload.collab_timeout is not None:
                 collab_kwargs["timeout"] = payload.collab_timeout
+            if payload.space_id is not None:
+                collab_kwargs["space_id"] = payload.space_id
             result = collab.run_collab(question, **collab_kwargs)
         else:
             kwargs = {"max_steps": payload.max_steps, "history": history, "user_id": uid,
                       "role": payload.role}
             if payload.with_plan:
                 kwargs["with_plan"] = True
+            if payload.space_id is not None:
+                kwargs["space_id"] = payload.space_id
             result = agent.run_agent(question, **kwargs)
     except Exception as exc:
         elapsed_ms = int((_time.perf_counter() - started) * 1000)
@@ -2420,19 +2434,23 @@ def get_mcp_log_stats():
 # ==================== 数据导出 / 备份 ====================
 
 @app.get("/export")
-def export_all(request: Request):
-    """导出当前用户的知识库为 JSON（备份 / 迁移用）。"""
+def export_all(request: Request, space_id: int | None = None):
+    """导出当前用户的知识库为 JSON（备份 / 迁移用）。space_id 可选：只导某空间（0=未分组）。"""
     from backend import export_data
-    return export_data.export_json(user_id=_uid(request))
+    if space_id is not None and space_id < 0:
+        raise HTTPException(status_code=400, detail="space_id 不能为负")
+    return export_data.export_json(user_id=_uid(request), space_id=space_id)
 
 
 @app.get("/export/markdown")
-def export_markdown(request: Request):
-    """导出当前用户的知识库为 Markdown。"""
+def export_markdown(request: Request, space_id: int | None = None):
+    """导出当前用户的知识库为 Markdown。space_id 可选：只导某空间（0=未分组）。"""
     from fastapi.responses import PlainTextResponse
     from backend import export_data
 
-    md = export_data.export_markdown(user_id=_uid(request))
+    if space_id is not None and space_id < 0:
+        raise HTTPException(status_code=400, detail="space_id 不能为负")
+    md = export_data.export_markdown(user_id=_uid(request), space_id=space_id)
     return PlainTextResponse(
         md,
         media_type="text/markdown; charset=utf-8",

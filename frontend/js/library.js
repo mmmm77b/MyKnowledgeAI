@@ -563,6 +563,7 @@ async function loadSpaces() {
 function renderSpaceFilter() {
     const select = document.getElementById("space-filter");
     const delBtn = document.getElementById("space-delete");
+    const renameBtn = document.getElementById("space-rename");
     if (!select) return;
     select.innerHTML = "";
     const allOpt = document.createElement("option");
@@ -580,7 +581,9 @@ function renderSpaceFilter() {
         select.appendChild(opt);
     });
     select.value = ACTIVE_SPACE === null ? "" : String(ACTIVE_SPACE);
-    if (delBtn) delBtn.hidden = !(ACTIVE_SPACE !== null && ACTIVE_SPACE > 0);
+    const hasSpace = ACTIVE_SPACE !== null && ACTIVE_SPACE > 0;
+    if (delBtn) delBtn.hidden = !hasSpace;
+    if (renameBtn) renameBtn.hidden = !hasSpace;
 }
 
 
@@ -608,6 +611,35 @@ async function createSpace() {
         renderSpaceFilter();
     } catch (error) {
         msg.textContent = "创建失败：" + error.message;
+    }
+}
+
+
+async function renameActiveSpace() {
+    if (ACTIVE_SPACE === null || ACTIVE_SPACE <= 0) return;
+    const current = spaceName(ACTIVE_SPACE);
+    const name = prompt("把知识空间「" + current + "」改成：", current);
+    if (name === null) return; // 用户取消
+    const trimmed = (name || "").trim();
+    if (!trimmed) {
+        alert("知识空间名称不能为空");
+        return;
+    }
+    const msg = document.getElementById("space-msg");
+    if (msg) msg.textContent = "改名中…";
+    try {
+        const response = await fetch(API + "/spaces/" + ACTIVE_SPACE, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name: trimmed }),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || ("HTTP " + response.status));
+        if (msg) msg.textContent = "已改名为「" + data.name + "」";
+        await loadSpaces();
+        renderSpaceFilter();
+    } catch (error) {
+        if (msg) msg.textContent = "改名失败：" + error.message;
     }
 }
 
@@ -803,6 +835,8 @@ if (spaceFilterEl) {
 }
 const spaceCreateBtn = document.getElementById("space-create");
 if (spaceCreateBtn) spaceCreateBtn.addEventListener("click", createSpace);
+const spaceRenameBtn = document.getElementById("space-rename");
+if (spaceRenameBtn) spaceRenameBtn.addEventListener("click", renameActiveSpace);
 const spaceNameInput = document.getElementById("space-name");
 if (spaceNameInput) {
     spaceNameInput.addEventListener("keydown", function (event) {

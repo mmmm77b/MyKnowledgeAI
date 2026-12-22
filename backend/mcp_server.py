@@ -47,14 +47,20 @@ def _ensure_backend_path():
         sys.path.insert(0, str(root))
 
 
-def _search_kb_impl(query, top_k=5):
+def _search_kb_impl(query, top_k=5, space_id=None):
     _ensure_backend_path()
     from backend import app_settings
     from backend.hybrid_search import hybrid_search
     try:
-        results = hybrid_search(
-            query=query, top_k=top_k, use_rerank=app_settings.use_rerank()
-        )
+        if space_id is not None:
+            results = hybrid_search(
+                query=query, top_k=top_k, use_rerank=app_settings.use_rerank(),
+                filters={"space_id": str(space_id)},
+            )
+        else:
+            results = hybrid_search(
+                query=query, top_k=top_k, use_rerank=app_settings.use_rerank(),
+            )
     except Exception as exc:
         return json.dumps({"error": f"{type(exc).__name__}: {exc}"}, ensure_ascii=False)
     items = []
@@ -70,24 +76,29 @@ def _search_kb_impl(query, top_k=5):
 
 
 @mcp.tool()
-def search_kb(query: str, top_k: int = 5) -> str:
+def search_kb(query: str, top_k: int = 5, space_id: int | None = None) -> str:
     """在 MyKnowledgeAI 知识库中检索相关片段（混合检索：向量 + 关键词 + 重排）。
 
     参数 query：要检索的问题或关键词
     参数 top_k：返回几条，默认 5
+    参数 space_id：可选，只在指定知识空间检索（0 = 未分组，不传 = 全部）
     返回：JSON 字符串，包含片段内容、来源文档、相似度分数
     """
     _ensure_backend_path()
     from backend import mcp_audit
     return mcp_audit.audited("tool", "search_kb", _search_kb_impl,
-                             query=query, top_k=top_k)
+                             query=query, top_k=top_k, space_id=space_id)
 
 
-def _ask_kb_impl(question, top_k=3):
+def _ask_kb_impl(question, top_k=3, space_id=None):
     _ensure_backend_path()
     from backend.rag_sevice import answer_question
     try:
-        result = answer_question(question, top_k=top_k)
+        if space_id is not None:
+            result = answer_question(question, top_k=top_k,
+                                     filters={"space_id": str(space_id)})
+        else:
+            result = answer_question(question, top_k=top_k)
     except Exception as exc:
         return json.dumps({"error": f"{type(exc).__name__}: {exc}"}, ensure_ascii=False)
     return json.dumps({
@@ -104,17 +115,18 @@ def _ask_kb_impl(question, top_k=3):
 
 
 @mcp.tool()
-def ask_kb(question: str, top_k: int = 3) -> str:
+def ask_kb(question: str, top_k: int = 3, space_id: int | None = None) -> str:
     """向 MyKnowledgeAI 知识库提问（RAG：检索 + 大模型生成答案 + 引用来源）。
 
     参数 question：你的问题
     参数 top_k：参考片段数，默认 3
+    参数 space_id：可选，只在指定知识空间回答（0 = 未分组，不传 = 全部）
     返回：JSON 字符串，包含 answer 和 sources
     """
     _ensure_backend_path()
     from backend import mcp_audit
     return mcp_audit.audited("tool", "ask_kb", _ask_kb_impl,
-                             question=question, top_k=top_k)
+                             question=question, top_k=top_k, space_id=space_id)
 
 
 def _kb_stats_impl():

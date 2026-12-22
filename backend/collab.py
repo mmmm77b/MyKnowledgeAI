@@ -251,14 +251,17 @@ def _finish(question, tasks, results, steps, history):
     }
 
 
-def _execute(question, tasks, results, steps, index, max_steps, history, user_id):
+def _execute(question, tasks, results, steps, index, max_steps, history, user_id, space_id=None):
     """从 index 开始顺序执行子任务；子 Agent 挂起审批时返回 pending 检查点。"""
     sub_history = _subtask_history(question, history)
     while index < len(tasks):
         current = tasks[index]
         role = current["role"]
-        sub = agent.run_agent(current["task"], max_steps=max_steps,
-                              user_id=user_id, role=role, history=sub_history)
+        kwargs = {"max_steps": max_steps, "user_id": user_id, "role": role,
+                  "history": sub_history}
+        if space_id is not None:
+            kwargs["space_id"] = space_id
+        sub = agent.run_agent(current["task"], **kwargs)
         if sub.get("status") == "pending_approval":
             pending = sub.get("pending") or {}
             steps = steps + [{
@@ -322,12 +325,15 @@ def resolve_timeout(timeout=None):
     return value if value > 0 else None
 
 
-def _run_subtask(current, max_steps, user_id, history=None):
+def _run_subtask(current, max_steps, user_id, history=None, space_id=None):
     """在独立线程里跑一个子 Agent；异常转成 error 结果，不影响其他子任务。"""
     role = current["role"]
     try:
-        return agent.run_agent(current["task"], max_steps=max_steps,
-                               user_id=user_id, role=role, history=history)
+        kwargs = {"max_steps": max_steps, "user_id": user_id, "role": role,
+                  "history": history}
+        if space_id is not None:
+            kwargs["space_id"] = space_id
+        return agent.run_agent(current["task"], **kwargs)
     except Exception as exc:
         log.warning("子任务执行失败（%s）：%s", role, exc)
         return {"answer": f"子任务执行失败：{exc}", "steps": [],
@@ -342,7 +348,7 @@ def _timeout_result(current, timeout):
             "role": current["role"]}
 
 
-def _run_parallel_batch(tasks, indices, max_steps, user_id, timeout, history=None):
+def _run_parallel_batch(tasks, indices, max_steps, user_id, timeout, history=None, space_id=None):
     """并发跑一批子任务，返回 {index: result}；超时的任务标记为 timeout。"""
     results = {}
     if not indices:
@@ -353,7 +359,7 @@ def _run_parallel_batch(tasks, indices, max_steps, user_id, timeout, history=Non
     )
     try:
         futures = {
-            pool.submit(_run_subtask, tasks[i], max_steps, user_id, history): i
+            pool.submit(_run_subtask, tasks[i], max_steps, user_id, history, space_id): i
             for i in indices
         }
         done, not_done = concurrent.futures.wait(futures, timeout=timeout)
@@ -434,13 +440,13 @@ def _finish_parallel(question, tasks, slots, steps, history):
     return out
 
 
-def _start_parallel(question, tasks, steps, max_steps, history, user_id, timeout):
+def _start_parallel(question, tasks, steps, max_steps, history, user_id, timeout, space_id=None):
     """并行执行全部子任务：先收集结果/超时/挂起审批，再决定汇总或挂起。"""
     slots = [None] * len(tasks)
     pending_list = []
     batch = _run_parallel_batch(
         tasks, list(range(len(tasks))), max_steps, user_id, timeout,
-        history=_subtask_history(question, history))
+        history=_subtask_history(question, history), space_id=space_id)
     for index, current in enumerate(tasks):
         sub = batch.get(index)
         if sub is None:
@@ -510,7 +516,7 @@ def _resume_parallel(checkpoint, approved, user_id):
 
 
 def run_collab(question, user_id=None, max_steps=3, history=None,
-               parallel=False, timeout=None):
+               parallel=False, timeout=None, space_id=None):
     """多 Agent 协作入口：拆解 → 子 Agent 执行（可并行）→ 汇总。"""
     if not agent._mcp_loaded:
         agent.refresh_mcp_tools()
@@ -523,8 +529,9 @@ def run_collab(question, user_id=None, max_steps=3, history=None,
         if resolved_timeout:
             plan_step["timeout_seconds"] = resolved_timeout
         return _start_parallel(question, tasks, steps, max_steps, history,
-                               user_id, resolved_timeout)
-    return _execute(question, tasks, [], steps, 0, max_steps, history, user_id)
+                               user_id, resolved_timeout, space_id=space_id)
+    return _execute(question, tasks, [], steps, 0, max_steps, history, user_id,
+                    space_id=space_id)
 
 
 def resume_collab_with_approval(checkpoint, approved, user_id=None):
