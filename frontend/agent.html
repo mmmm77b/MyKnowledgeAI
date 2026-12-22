@@ -136,7 +136,8 @@
         <h1>ReAct Agent</h1>
         <p class="sub">
             模型自己决定要不要调工具（search_kb / fetch_url / summarize / web_search / remember，外加可选的外部 MCP 工具），
-            多步推理后给最终答案。可选择专业角色（学习导师 / 技术研究 / 编程开发 / 知识管理 / 网页阅读），不同角色用不同的提示词与工具。下面是它的思考轨迹。
+            多步推理后给最终答案。可选择专业角色（学习导师 / 技术研究 / 编程开发 / 知识管理 / 网页阅读），不同角色用不同的提示词与工具。
+            勾选“多 Agent 协作”后，会自动把任务拆解并分派给不同专业子 Agent，最后统一汇总。下面是它的思考轨迹。
         </p>
         <p id="agent-mode" class="sub" style="margin-top:4px;"></p>
     </div>
@@ -159,6 +160,10 @@
         <label style="cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
             <input type="checkbox" id="agent-with-plan">
             先规划再执行（复杂任务先拆解 2–4 个子步骤）
+        </label>
+        <label style="cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
+            <input type="checkbox" id="agent-collab">
+            多 Agent 协作（自动拆解并分派专业子 Agent 后汇总）
         </label>
         <label style="cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
             <input type="checkbox" id="agent-memory" checked>
@@ -192,7 +197,7 @@
 
 <script src="js/shell.js?v=35"></script>
 <script src="js/api.js?v=34"></script>
-<script src="js/agent.js?v=41"></script>
+<script src="js/agent.js?v=42"></script>
 
 </body>
 

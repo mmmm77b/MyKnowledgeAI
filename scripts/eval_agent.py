@@ -11,6 +11,8 @@
 角色题（expect_role）额外要求实际解析出的角色一致。
 审批题（expect_approval: true）会临时把 MKAI_AGENT_APPROVAL_TOOLS 设为 approval_tools，
 要求先挂起为 pending_approval，再由 resume_agent_with_approval 允许执行并最终 ok。
+协作题（collaborate: true）调用多 Agent 协作入口，要求 role == "multi"、
+轨迹含至少 min_subtasks 个 delegate 步骤且写入协作计划。
 注意：需要 Ollama 在跑（Agent 会真实调用模型与工具）。
 """
 
@@ -58,8 +60,14 @@ def score_run(item, result):
     role_hit = (not expect_role) or role == expect_role
     expect_approval = bool(item.get("expect_approval"))
     approval_hit = (not expect_approval) or bool(result.get("_approval_hit"))
+    expect_collab = bool(item.get("collaborate"))
+    min_subtasks = item.get("min_subtasks", 2)
+    subtasks = sum(1 for s in steps if s.get("type") == "delegate")
+    collab_hit = (not expect_collab) or (
+        role == "multi" and subtasks >= min_subtasks and plan_in_trace
+    )
     passed = (status == "ok" and keyword_hit and tool_hit and not leaked
-              and plan_hit and role_hit and approval_hit)
+              and plan_hit and role_hit and approval_hit and collab_hit)
     return {
         "id": item.get("id"),
         "category": item.get("category") or "uncategorized",
@@ -73,30 +81,37 @@ def score_run(item, result):
         "role": role,
         "role_hit": role_hit,
         "approval_hit": approval_hit,
+        "subtasks": subtasks,
+        "collab_hit": collab_hit,
         "tools": sorted(tools),
         "steps": len(steps),
     }
 
 
-def evaluate(items, max_steps=5, runner=None, resumer=None):
-    """逐题运行 Agent。runner / resumer 可注入（测试用）。"""
+def evaluate(items, max_steps=5, runner=None, resumer=None, collab_runner=None):
+    """逐题运行 Agent。runner / resumer / collab_runner 可注入（测试用）。"""
     if runner is None:
         from backend.agent import run_agent as runner
     if resumer is None:
         from backend.agent import resume_agent_with_approval as resumer
+    if collab_runner is None:
+        from backend.collab import run_collab as collab_runner
     details = []
     for item in items:
         started = time.perf_counter()
         prev_approval_env = os.environ.get("MKAI_AGENT_APPROVAL_TOOLS")
         try:
-            kwargs = {"max_steps": max_steps}
-            if item.get("with_plan"):
-                kwargs["with_plan"] = True
-            if item.get("role"):
-                kwargs["role"] = item["role"]
-            if item.get("approval_tools"):
-                os.environ["MKAI_AGENT_APPROVAL_TOOLS"] = item["approval_tools"]
-            result = runner(item["question"], **kwargs) or {}
+            if item.get("collaborate"):
+                result = collab_runner(item["question"], max_steps=max_steps) or {}
+            else:
+                kwargs = {"max_steps": max_steps}
+                if item.get("with_plan"):
+                    kwargs["with_plan"] = True
+                if item.get("role"):
+                    kwargs["role"] = item["role"]
+                if item.get("approval_tools"):
+                    os.environ["MKAI_AGENT_APPROVAL_TOOLS"] = item["approval_tools"]
+                result = runner(item["question"], **kwargs) or {}
             if item.get("expect_approval"):
                 paused = result.get("status") == "pending_approval"
                 checkpoint = result.get("_checkpoint")
@@ -128,6 +143,8 @@ def evaluate(items, max_steps=5, runner=None, resumer=None):
                 "role": "",
                 "role_hit": False,
                 "approval_hit": False,
+                "subtasks": 0,
+                "collab_hit": False,
                 "tools": [],
                 "steps": 0,
                 "elapsed_ms": int((time.perf_counter() - started) * 1000),
@@ -192,6 +209,7 @@ def main():
               f"role={d.get('role') or '-'} "
               f"tools={','.join(d.get('tools') or []) or '-'} "
               f"steps={d.get('steps')} plan={d.get('plan_steps', 0)} "
+              f"subtasks={d.get('subtasks', 0)} "
               f"elapsed={d.get('elapsed_ms')}ms")
         if d.get("error"):
             print("    error:", d["error"])

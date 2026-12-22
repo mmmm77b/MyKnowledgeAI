@@ -3,10 +3,12 @@
 const agentQ = document.getElementById("agent-q");
 const agentRun = document.getElementById("agent-run");
 const agentWithPlan = document.getElementById("agent-with-plan");
+const agentCollab = document.getElementById("agent-collab");
 const agentRole = document.getElementById("agent-role");
 const AGENT_ROLE_NAMES = {
     general: "通用助手", tutor: "学习导师", researcher: "技术研究",
     coder: "编程开发", knowledge: "知识管理", web_reader: "网页阅读",
+    multi: "多 Agent 协作",
 };
 const agentMemory = document.getElementById("agent-memory");
 const agentNewSession = document.getElementById("agent-new-session");
@@ -57,7 +59,7 @@ function renderStep(step) {
         obs.textContent = "观察：" + (step.observation || "");
         box.appendChild(obs);
     } else if (step.type === "plan") {
-        tag.textContent = "执行计划";
+        tag.textContent = step.mode === "collab" ? "协作计划" : "执行计划";
         box.appendChild(tag);
         const ol = document.createElement("ol");
         ol.style.cssText = "margin:8px 0 0 18px;padding:0;line-height:1.7;";
@@ -67,6 +69,23 @@ function renderStep(step) {
             ol.appendChild(li);
         });
         box.appendChild(ol);
+    } else if (step.type === "delegate") {
+        tag.textContent = "子 Agent · " + (step.role_label || step.role || "");
+        box.appendChild(tag);
+        const task = document.createElement("div");
+        task.innerHTML = '<span class="k">子任务：</span>';
+        task.appendChild(document.createTextNode(step.task || ""));
+        box.appendChild(task);
+        const ans = document.createElement("pre");
+        ans.textContent = "结果：" + (step.answer || "（无）");
+        box.appendChild(ans);
+        if (step.tools && step.tools.length) {
+            const tools = document.createElement("div");
+            tools.className = "msg";
+            tools.textContent = "调用工具：" + step.tools.join("、")
+                + (step.approved === false ? "（已拒绝）" : "");
+            box.appendChild(tools);
+        }
     } else if (step.type === "final") {
         tag.textContent = "最终答案";
         box.appendChild(tag);
@@ -80,7 +99,8 @@ function renderStep(step) {
         tag.textContent = "未知工具 " + (step.tool || "");
         box.appendChild(tag);
     } else if (step.type === "approval_required") {
-        tag.textContent = "需要确认：工具 " + (step.tool || "");
+        tag.textContent = "需要确认：工具 " + (step.tool || "")
+            + (step.role_label ? "（子 Agent：" + step.role_label + "）" : "");
         box.appendChild(tag);
         const input = document.createElement("div");
         input.innerHTML = '<span class="k">参数：</span>';
@@ -234,6 +254,7 @@ async function continueAgentRun(runId) {
         const data = await apiPost("/agent/runs/" + runId + "/continue", {
             with_plan: !!(agentWithPlan && agentWithPlan.checked),
             role: agentRole ? agentRole.value : "auto",
+            collaborate: !!(agentCollab && agentCollab.checked),
         });
         renderSteps(agentSteps, data.steps || []);
         if (showApprovalPrompt(data)) {
@@ -283,6 +304,7 @@ async function runAgent() {
             question: question,
             with_plan: !!(agentWithPlan && agentWithPlan.checked),
             role: agentRole ? agentRole.value : "auto",
+            collaborate: !!(agentCollab && agentCollab.checked),
         };
         if (!agentMemory || agentMemory.checked) {
             if (agentSessionId === null) {

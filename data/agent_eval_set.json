@@ -1,6 +1,6 @@
 {
-  "version": 3,
-  "description": "Agent 评估集：固定任务检查最终答案关键内容、是否调用预期工具、步骤数与耗时；规划题额外检查计划步骤，角色题检查解析出的角色，审批题检查挂起→允许→执行流程。",
+  "version": 4,
+  "description": "Agent 评估集：固定任务检查最终答案关键内容、是否调用预期工具、步骤数与耗时；规划题额外检查计划步骤，角色题检查解析出的角色，审批题检查挂起→允许→执行流程，协作题检查多 Agent 拆解与子任务轨迹。",
   "items": [
     {
       "id": "rag_flow",
@@ -90,6 +90,15 @@
       "expect_approval": true,
       "expect_keywords": ["检索", "生成"],
       "expect_tools": ["search_kb"]
+    },
+    {
+      "id": "collab_rag_analysis",
+      "category": "multi_agent",
+      "question": "请从知识库角度研究 RAG 的核心流程，并结合一个代码场景说明它如何减少模型编造。",
+      "collaborate": true,
+      "min_subtasks": 2,
+      "expect_keywords": ["检索", "生成"],
+      "expect_tools": []
     }
   ]
 }

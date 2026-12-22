@@ -1769,6 +1769,7 @@ class AgentRequest(BaseModel):
     max_steps: int = 5
     with_plan: bool = False
     role: str = "auto"
+    collaborate: bool = False
 
 
 @app.post("/agent")
@@ -1787,7 +1788,7 @@ def run_agent(payload: AgentRequest, request: Request):
 
     if payload.role not in ("auto", *agent.ROLE_LABELS):
         raise HTTPException(status_code=400, detail="未知的 Agent 角色")
-    role_hint = agent.resolve_role(payload.role, payload.question)
+    role_hint = "multi" if payload.collaborate else agent.resolve_role(payload.role, payload.question)
 
     uid = _uid(request)
     session_id = payload.session_id
@@ -1810,11 +1811,18 @@ def run_agent(payload: AgentRequest, request: Request):
 
     started = _time.perf_counter()
     try:
-        kwargs = {"max_steps": payload.max_steps, "history": messages, "user_id": uid,
-                  "role": payload.role}
-        if payload.with_plan:
-            kwargs["with_plan"] = True
-        result = agent.run_agent(payload.question, **kwargs)
+        if payload.collaborate:
+            from backend import collab
+            result = collab.run_collab(
+                payload.question, user_id=uid, max_steps=payload.max_steps,
+                history=messages,
+            )
+        else:
+            kwargs = {"max_steps": payload.max_steps, "history": messages, "user_id": uid,
+                      "role": payload.role}
+            if payload.with_plan:
+                kwargs["with_plan"] = True
+            result = agent.run_agent(payload.question, **kwargs)
     except Exception as exc:
         elapsed_ms = int((_time.perf_counter() - started) * 1000)
         agent_runs.record_run(
@@ -1888,6 +1896,7 @@ class AgentContinueRequest(BaseModel):
     max_steps: int = 5
     with_plan: bool = False
     role: str = "auto"
+    collaborate: bool = False
 
 
 @app.post("/agent/runs/{run_id}/continue")
@@ -1901,7 +1910,7 @@ def continue_agent_run(run_id: int, payload: AgentContinueRequest, request: Requ
 
     if payload.role not in ("auto", *agent.ROLE_LABELS):
         raise HTTPException(status_code=400, detail="未知的 Agent 角色")
-    role_hint = agent.resolve_role(payload.role, payload.question or "")
+    role_hint = "multi" if payload.collaborate else agent.resolve_role(payload.role, payload.question or "")
 
     uid = _uid(request)
     run = agent_runs.get_run(run_id, user_id=uid)
@@ -1913,11 +1922,17 @@ def continue_agent_run(run_id: int, payload: AgentContinueRequest, request: Requ
 
     started = _time.perf_counter()
     try:
-        kwargs = {"max_steps": payload.max_steps, "history": history, "user_id": uid,
-                  "role": payload.role}
-        if payload.with_plan:
-            kwargs["with_plan"] = True
-        result = agent.run_agent(question, **kwargs)
+        if payload.collaborate:
+            from backend import collab
+            result = collab.run_collab(
+                question, user_id=uid, max_steps=payload.max_steps, history=history,
+            )
+        else:
+            kwargs = {"max_steps": payload.max_steps, "history": history, "user_id": uid,
+                      "role": payload.role}
+            if payload.with_plan:
+                kwargs["with_plan"] = True
+            result = agent.run_agent(question, **kwargs)
     except Exception as exc:
         elapsed_ms = int((_time.perf_counter() - started) * 1000)
         agent_runs.record_run(
@@ -1973,7 +1988,12 @@ def decide_agent_approval(approval_id: int, payload: AgentApprovalIn, request: R
     checkpoint = approval.get("state") or {}
     started = _time.perf_counter()
     try:
-        result = agent.resume_agent_with_approval(checkpoint, payload.approved, user_id=uid)
+        if checkpoint.get("mode") == "collab":
+            from backend import collab
+            result = collab.resume_collab_with_approval(
+                checkpoint, payload.approved, user_id=uid)
+        else:
+            result = agent.resume_agent_with_approval(checkpoint, payload.approved, user_id=uid)
     except Exception as exc:
         elapsed_ms = int((_time.perf_counter() - started) * 1000)
         agent_runs.record_run(

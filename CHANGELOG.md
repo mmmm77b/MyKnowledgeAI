@@ -7,6 +7,9 @@
 
 ### Improved
 
+- **多 Agent 协作**：新增 `backend/collab.py`（任务拆解 `decompose` → 分派专业子 Agent `agent.run_agent(role=...)` → 结果汇总 `synthesize`，拆解/汇总失败自动回退）；`POST /agent` 与 `/agent/runs/{id}/continue` 支持 `collaborate`，子 Agent 挂起审批时整条协作流程挂起并可通过 `POST /agent/approvals/{id}` 继续未完成子任务再汇总；`agent_runs.agent_role` 记录 `multi`；Agent 页新增“多 Agent 协作”开关、协作计划与子 Agent 轨迹展示（agent.js v42）
+- **Agent 评估集 v4**：新增协作题 `collab_rag_analysis`（要求 `role=multi`、至少 2 个 delegate 子任务且写入协作计划）；`scripts/eval_agent.py` 支持 `collaborate` / `min_subtasks` 评分与 `collab_runner` 注入，输出显示子任务数；真实 Ollama 评测 12/12（平均 2.33 步、平均约 30.0 秒）
+- **Agent 负例提示词收紧**：知识库检索无资料时，最终回答只写一句「知识库中没有相关内容」，不再补充通用知识、做法、技巧或替代建议（修复负例题偶发泄漏通用做法）
 - **Agent 评估集 v3**：新增 3 道角色路由题（tutor / coder / knowledge）与 1 道审批流程题（search_kb 挂起→允许→执行）；`scripts/eval_agent.py` 支持 `expect_role` / `expect_approval` 评分、按题传 `role` 与临时 `MKAI_AGENT_APPROVAL_TOOLS`，输出显示角色
 - **Agent 工具权限确认**：命中 `agent_approval_tools` 模式（默认 `mcp__*`，逗号分隔支持 `*` 通配）的工具调用会挂起为 `pending_approval` 并落 `agent_approvals`（迁移 v19，PG 同步）；新增 `POST /agent/approvals/{id}`（允许/拒绝后从检查点继续，已处理 409、不存在 404）；设置页“系统”可配置需确认工具（settings.js v40）；Agent 页显示待确认工具与允许/拒绝按钮，轨迹显示 `approval_required` / `tool_rejected`（agent.js v41）
 - **MCP 调用日志**：新增 `backend/mcp_audit.py` 与 `mcp_call_logs` 表（迁移 v18，PG 同步）；MCP Server 的工具/资源/提示词调用均记录 kind/name/args（截断 500 字）/ok/耗时/错误（写日志失败不影响调用）；新增 `GET /mcp/logs?limit=&kind=` 与 `GET /mcp/logs/stats`；设置页 MCP Server 卡片显示最近 10 条外部调用（settings.js v39）

@@ -105,6 +105,8 @@ def test_agent_eval_set_file_is_valid(ev):
                                       "coder", "knowledge", "web_reader")
         if it.get("expect_approval"):
             assert it.get("approval_tools")
+        if it.get("collaborate"):
+            assert it.get("min_subtasks", 2) >= 2
 
 
 def test_score_run_planning_requires_plan_and_trace(ev):
@@ -192,3 +194,46 @@ def test_evaluate_role_and_approval_flow(ev, monkeypatch):
     assert seen["resumed"] == ({"q": "审批题"}, True)
     assert seen["env"] == "search_kb"
     assert "MKAI_AGENT_APPROVAL_TOOLS" not in os.environ
+
+
+def test_score_run_collab_gate(ev):
+    item = {"id": "c1", "collaborate": True, "min_subtasks": 2,
+            "expect_keywords": ["检索"], "expect_tools": []}
+    good = {"answer": "检索生成", "status": "ok", "role": "multi",
+            "steps": [{"type": "plan", "mode": "collab", "steps": ["a", "b"]},
+                      {"type": "delegate", "role": "researcher"},
+                      {"type": "delegate", "role": "coder"},
+                      {"type": "final"}]}
+    d = ev.score_run(item, good)
+    assert d["collab_hit"] is True and d["subtasks"] == 2 and d["passed"] is True
+
+    single = {"answer": "检索生成", "status": "ok", "role": "multi",
+              "steps": [{"type": "plan", "mode": "collab", "steps": ["a"]},
+                        {"type": "delegate", "role": "researcher"},
+                        {"type": "final"}]}
+    d2 = ev.score_run(item, single)
+    assert d2["collab_hit"] is False and d2["passed"] is False
+
+    wrong_role = {"answer": "检索生成", "status": "ok", "role": "general",
+                  "steps": good["steps"]}
+    assert ev.score_run(item, wrong_role)["collab_hit"] is False
+
+
+def test_evaluate_collab_dispatch(ev):
+    seen = []
+
+    def runner(question, max_steps=5):
+        raise AssertionError("协作题不应走单 Agent runner")
+
+    def collab_runner(question, max_steps=3):
+        seen.append((question, max_steps))
+        return {"answer": "检索生成", "status": "ok", "role": "multi",
+                "steps": [{"type": "plan", "mode": "collab", "steps": ["a", "b"]},
+                          {"type": "delegate"}, {"type": "delegate"},
+                          {"type": "final"}]}
+
+    items = [{"id": "c1", "question": "协作题", "collaborate": True,
+              "min_subtasks": 2, "expect_keywords": ["检索"], "expect_tools": []}]
+    details = ev.evaluate(items, runner=runner, collab_runner=collab_runner)
+    assert details[0]["passed"] is True and details[0]["subtasks"] == 2
+    assert seen == [("协作题", 5)]
