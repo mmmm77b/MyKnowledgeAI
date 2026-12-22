@@ -1,4 +1,4 @@
-﻿// 登录页：调 /auth/login，成功把 token 存 localStorage 后跳回问答页。
+// 登录页：调 /auth/login，成功（后端已写 HttpOnly Cookie）后跳回问答页。
 // 后端没开鉴权（/auth/status 的 auth_enabled=false）时直接跳回问答页。
 
 const API = window.MKAI_API_BASE || "http://127.0.0.1:8000";
@@ -31,7 +31,7 @@ async function login() {
     setMsg("");
     try {
         const data = await postJson("/auth/login", { username: username, password: password });
-        window.MKAI.setToken(data.token);
+        // token 已由后端写进 HttpOnly Cookie（JS 读不到）；这里只记用户名用于侧栏显示
         try { localStorage.setItem("mkai_username", data.username || username); } catch (e) {}
         window.location.href = "index.html";
     } catch (error) {

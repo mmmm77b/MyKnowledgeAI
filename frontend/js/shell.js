@@ -6,8 +6,8 @@
 
 (function () {
     // ---------------------------------------------------------------- token & fetch
-    // 登录后 token 存 localStorage['mkai_token']；全局 fetch 自动带上 Authorization。
-    // 后端没开鉴权（MKAI_AUTH 未设）时这些都不影响。
+    // 登录后 token 由后端写进 HttpOnly Cookie（JS 读不到，防 XSS 窃取）；
+    // 全局 fetch 带 credentials 让浏览器自动带 Cookie；后端没开鉴权时这些都不影响。
     window.MKAI = window.MKAI || {};
 
     // ---------------------------------------------------------------- API 基地址
@@ -31,12 +31,10 @@
         return "http://127.0.0.1:8000";
     })();
 
-    window.MKAI.getToken = function () {
-        try { return localStorage.getItem("mkai_token") || ""; } catch (e) { return ""; }
-    };
-    window.MKAI.setToken = function (t) {
-        try { localStorage.setItem("mkai_token", t || ""); } catch (e) {}
-    };
+    // token 已由后端 HttpOnly Cookie 持有（JS 读不到）；这里不再读写 localStorage。
+    // 保留这三个函数给旧代码调用：getToken 恒空（不再给 Authorization 头），clearToken 清旧遗留。
+    window.MKAI.getToken = function () { return ""; };
+    window.MKAI.setToken = function (t) {};
     window.MKAI.clearToken = function () {
         try { localStorage.removeItem("mkai_token"); } catch (e) {}
     };
@@ -50,8 +48,8 @@
         const _origFetch = window.fetch.bind(window);
         window.fetch = function (input, init) {
             init = Object.assign({}, init || {});
-            // 带上同源 Cookie（为将来 HttpOnly Cookie 鉴权铺路；当前无 Cookie 也不影响）
-            if (init.credentials === undefined) init.credentials = "same-origin";
+            // 带 Cookie（HttpOnly token Cookie 鉴权；跨端口请求需要 include）
+            if (init.credentials === undefined) init.credentials = "include";
             const url = typeof input === "string" ? input : (input && input.url) || "";
             const token = window.MKAI.getToken();
             // 只有 login/register/status 是公开的；/auth/users 之类要带 token
@@ -227,7 +225,7 @@
 
         // 登录用户：显示用户名 + 退出
         const uname = window.MKAI.username();
-        if (window.MKAI.getToken() && uname) {
+        if (uname) {
             const box = document.createElement("div");
             box.className = "sidebar-account";
             const name = document.createElement("span");

@@ -42,7 +42,7 @@ app.add_middleware(
     allow_origins=origins,      # 只允许这两个地址跨域（一般是 VSCode Live Server 前端）
     # Electron 桌面端 / 本地任意端口的前端页面也放行（本机回环地址）
     allow_origin_regex=r"http://(127\.0\.0\.1|localhost)(:\d+)?",
-    allow_credentials=False,    # 不允许携带 Cookie、认证凭证
+    allow_credentials=True,     # 允许本地回环来源带 Cookie（HttpOnly token Cookie 鉴权）
     allow_methods=["*"],        # 允许全部请求方法：GET、POST 等
     allow_headers=["*"],        # 允许全部请求头
 )
@@ -165,17 +165,20 @@ _AUTH_FREE_PATHS = {
     "/docs", "/redoc", "/openapi.json", "/docs/oauth2-redirect",
 }
 
+# 鉴权 cookie 名：登录成功由后端 Set-Cookie（HttpOnly，JS 读不到，防 XSS 窃取）
+AUTH_COOKIE_NAME = "mkai_token"
+
 
 def _bearer_token(request: Request):
-    """从 Authorization 头拿 token。
+    """拿 token：Authorization: Bearer 头 优先，其次 HttpOnly Cookie。
 
     不再支持 ?token= 查询参数：token 出现在 URL 里会进浏览器历史、
-    nginx access log 和 Referer，是明确的泄露面（SSE 用 fetch + 头，不需要它）。
+    nginx access log 和 Referer，是明确的泄露面。
     """
     h = request.headers.get("Authorization") or ""
     if h.lower().startswith("bearer "):
         return h[7:].strip()
-    return ""
+    return request.cookies.get(AUTH_COOKIE_NAME) or ""
 
 
 @app.middleware("http")
@@ -273,6 +276,10 @@ def auth_login(payload: AuthRequest, response: Response):
         raise HTTPException(status_code=403, detail="账号已被禁用")
     login_guard.clear(username)
     token = _auth.create_token(user["id"], user["username"])
+    # HttpOnly Cookie 持有 token（JS 读不到，防 XSS）；响应仍带 token 供 CLI/测试用
+    response.set_cookie(AUTH_COOKIE_NAME, token,
+                        max_age=_auth.TOKEN_TTL_SECONDS,
+                        httponly=True, samesite="lax", path="/")
     return {"token": token, "username": user["username"], "user_id": user["id"]}
 
 
@@ -331,13 +338,14 @@ def change_password(payload: ChangePasswordIn, request: Request):
 
 
 @app.post("/auth/logout")
-def auth_logout(request: Request):
-    """登出：递增 token_version，让当前 token 立即失效（需要鉴权开启）。"""
+def auth_logout(request: Request, response: Response):
+    """登出：递增 token_version，让当前 token 立即失效，并清掉 HttpOnly Cookie。"""
     from backend import auth as _auth
     user = getattr(request.state, "user", None) or {}
     uid = user.get("sub")
     if uid is not None:
         _auth.bump_token_version(uid)
+    response.delete_cookie(AUTH_COOKIE_NAME, path="/")
     return {"ok": True}
 
 

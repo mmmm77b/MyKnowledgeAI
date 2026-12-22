@@ -45,7 +45,8 @@
 
     // days<=0 表示不限时间（清空起止日期）；否则返回含今天在内最近 days 天
     function dateRangePreset(days, now) {
-        const base = now instanceof Date ? now : new Date();
+        // 不能用 now instanceof Date：vm 沙箱里跨 realm 的 Date 过不了 instanceof
+        const base = (now && typeof now.getFullYear === "function") ? now : new Date();
         const end = new Date(base.getFullYear(), base.getMonth(), base.getDate());
         const count = Number(days || 0);
         if (!count || count <= 0) return { date_from: "", date_to: "" };

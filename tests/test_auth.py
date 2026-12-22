@@ -133,11 +133,31 @@ def test_query_token_not_accepted(client, monkeypatch):
     token = client.post("/auth/login",
                         json={"username": "u2x", "password": "password123"}).json()["token"]
 
-    # 用 ?token= 而不是 Authorization 头 → 401
+    # 登录已种 HttpOnly cookie → 先清掉 cookie 再测 ?token=
+    client.cookies.clear()
     assert client.get("/documents", params={"token": token}).status_code == 401
     # Authorization 头正常
     assert client.get("/documents",
                       headers={"Authorization": "Bearer " + token}).status_code == 200
+
+
+def test_login_sets_httponly_cookie(client, monkeypatch):
+    """登录 → 后端 Set-Cookie HttpOnly；cookie 也能通过鉴权（token 不再存 localStorage）。"""
+    monkeypatch.setenv("MKAI_AUTH", "1")
+    client.post("/auth/register", json={"username": "u4x", "password": "password123"})
+    r = client.post("/auth/login", json={"username": "u4x", "password": "password123"})
+    sc = r.headers.get("set-cookie", "")
+    assert "mkai_token=" in sc
+    assert "httponly" in sc.lower()
+
+    # 不带 Authorization 头、只靠 cookie → 200
+    assert client.get("/documents").status_code == 200
+
+    # logout 清 cookie + 吊销
+    r2 = client.post("/auth/logout")
+    assert r2.status_code == 200
+    assert "mkai_token=" in r2.headers.get("set-cookie", "")
+    assert client.get("/documents").status_code == 401
 
 
 def test_auth_responses_no_store(client, monkeypatch):
