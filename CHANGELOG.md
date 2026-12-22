@@ -7,6 +7,7 @@
 
 ### Improved
 
+- **检索相关性阈值 + 修语义分块设置不生效（round 53）**：`hybrid_search` 向量路新增 `retrieval_min_score` 过滤（低于阈值的向量候选丢弃；过滤后无候选则问答链自动返回「暂无相关内容」拒答），阈值只作用向量路（0~1 余弦相似度），关键词 BM25/RRF 不受影响；`app_settings.retrieval_min_score()`（`MKAI_RETRIEVAL_MIN_SCORE` env 优先 / 文件 `retrieval_min_score` / 默认 0=不过滤），`GET/PUT /settings` 与 snapshot 支持并校验 0~1；设置页检索 tab 新增阈值输入框（settings.js v41）；修复 `chunk_service.save_document_chunks` 只读 `MKAI_SEMANTIC_CHUNK` env 不读设置页文件的 bug（改读 `app_settings.semantic_chunk()`）；新增 3 项测试（向量阈值过滤、阈值配置/校验、设置页语义分块生效）
 - **移除 `?token=` 查询参数 + 登录响应 no-store（round 52）**：`_bearer_token` 只读 `Authorization` 头，不再接受 `?token=`（token 出现在 URL 会进浏览器历史/nginx access log/Referer，SSE 用 fetch+头不需要它）；`/auth/login` 与 `/auth/register` 响应加 `Cache-Control: no-store`（防止含 token 响应被缓存）；`shell.js` fetch 包装加 `credentials: same-origin`（为 HttpOnly Cookie 鉴权铺路，当前无 Cookie 不影响），shell.js v38；新增 2 项测试（`?token=` 返回 401、登录/注册 no-store）
 - **MCP Server 用户隔离（round 51）**：`backend/mcp_server.py` 新增 `_mcp_user_id`——设了 `MKAI_MCP_USER_ID` 用它作为对外视角；未设置时检测库中 `DISTINCT user_id` 数，含多用户数据则返回明确错误要求显式配置（防止多用户数据泄露），单用户/空库返回 0 兼容原有行为（60 秒缓存）；`search_kb` / `ask_kb` / `kb_stats` / `kb://documents` / `kb://documents/{id}` 全部按该 `user_id` 过滤；新增 `test_mcp_user_isolation` 与 autouse 缓存清理 fixture
 - **密码强度校验（round 50）**：`backend/auth.py` 新增 `validate_password_strength`（`MIN_PASSWORD_LEN=8` + 常见弱口令黑名单，如 `12345678`/`password`/`admin123` 等），注册 `/auth/register`、改密码 `/auth/password`、管理员建号 `/auth/users` 三处统一校验（短于 8 位或命中黑名单返回 400）；测试密码批量替换为 8 位以上，新增 `test_password_strength`；顺带修正 auth.py 顶部过时注释（数据已按 user_id 隔离）
