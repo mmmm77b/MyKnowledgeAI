@@ -7,7 +7,7 @@
 
 ### Improved
 
-- **Agent 提示词与拒绝兜底（v7 完整回归暴露问题修复）**：SYSTEM_PROMPT 明确“用户点名某个工具时必须调用该工具，不要直接用文字代替”，并把 search_kb 触发范围从“问知识库”扩大到“涉及知识库中的概念、原理、流程、用法”；`resume_agent_with_approval` 拒绝工具后若模型回答未提及拒绝/未执行（如只建议用户手动发送通知），确定性追加“已拒绝执行工具 X，未执行该操作。”前缀；评估集 `role_knowledge_organize` 明确“先不要写入知识库”避免误触发写工具审批、`write_notify_reject` 补充“不会发送/不发送/不执行”等同义关键词；新增 1 项拒绝兜底测试
+- **Agent 提示词与拒绝兜底（v7 完整回归暴露问题修复）**：SYSTEM_PROMPT 明确“用户点名某个工具时必须调用该工具，不要直接用文字代替”，并把 search_kb 触发范围从“问知识库”扩大到“涉及知识库中的概念、原理、流程、用法”；明确分析/解释/总结/对比/建议类请求不调用写工具（即使出现“整理”“归纳”）；`resume_agent_with_approval` 拒绝工具后若模型回答未提及拒绝/未执行（如只建议用户手动发送通知），确定性追加“已拒绝执行工具 X，未执行该操作。”前缀；评估集 `role_knowledge_organize` 明确“先不要写入知识库”避免误触发写工具审批、`write_notify_reject` 补充“不会发送/不发送/不执行”等同义关键词；新增 1 项拒绝兜底测试。完整 v7 真实回归：首轮 14/18 → 修复后第二轮 17/18（唯一失败为协作子任务误调 save_note 挂起审批，收紧写工具提示词后单题复测通过）
 - **Agent 运行历史按状态/角色筛选**：`backend/agent_runs.py` 的 `list_runs` 新增可选 `status` / `role` 筛选（`total` 为筛选后总数）；`GET /agent/runs` 新增 `status`、`role` 查询参数（非法值 400，角色限专业角色与 `multi`）；Agent 页运行历史新增状态下拉（成功/失败/步数用尽/待确认）与角色下拉（通用/学习导师/技术研究/编程开发/知识管理/网页阅读/多 Agent 协作），切换即刷新并显示筛选提示与空状态（agent.js v46）；新增 2 项测试（列表筛选与接口校验）
 - **`/metrics` 扩展业务数据指标**：`backend/metrics.py` 的 Prometheus 输出在原有 HTTP 请求/检索/rerank 指标之后新增业务 gauge（只读计数、不调模型）：文档、片段、会话、消息、Agent 运行总数及按状态分布（`mkai_agent_runs_by_status{status=...}`）、通知总数/未读数、学习答题与计划数、自动化执行历史数、MCP 调用日志数、待确认审批数、长期记忆数、schema 版本；表缺失/DB 异常时安全跳过不影响原有指标；新增 2 项测试（端点业务计数、空库与 render）
 - **知识库筛选快捷日期与来源联动**：`frontend/js/search-filters.js` 新增 `dateRangePreset(days, now)`（含今天最近 N 天，0 表示清空）与 `sourceDomains(documents)`（从文档 `source_url` 提取去重来源域名，去掉 `www.`、忽略非法 URL）；知识库页语义筛选区新增「近 7 天 / 近 30 天 / 不限时间」快捷按钮（高亮当前预设，清空筛选同步取消）与来源域名 datalist（由已加载文档自动填充，library.js v50）；新增 2 项前端纯逻辑单测
