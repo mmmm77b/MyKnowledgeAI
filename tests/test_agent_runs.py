@@ -95,6 +95,38 @@ def test_agent_runs_list_validates_limit(client):
     assert client.get("/agent/runs", params={"offset": -1}).status_code == 400
 
 
+def test_list_runs_filters_status_and_role(test_db):
+    agent_runs.record_run(0, "q1", "a", [], status="ok", role="general")
+    agent_runs.record_run(0, "q2", "", [], status="error", role="coder")
+    agent_runs.record_run(0, "q3", "a", [], status="ok", role="multi")
+    runs, total = agent_runs.list_runs(status="error")
+    assert total == 1 and runs[0]["question"] == "q2"
+    runs, total = agent_runs.list_runs(role="multi")
+    assert total == 1 and runs[0]["question"] == "q3"
+    runs, total = agent_runs.list_runs(status="ok", role="general")
+    assert total == 1 and runs[0]["question"] == "q1"
+    runs, total = agent_runs.list_runs(user_id=0, status="ok", role="multi")
+    assert total == 1 and runs[0]["question"] == "q3"
+    runs, total = agent_runs.list_runs(status="max_steps")
+    assert total == 0 and runs == []
+
+
+def test_agent_runs_list_filter_endpoint_and_validation(client):
+    agent_runs.record_run(0, "q1", "a", [], status="ok", role="general")
+    agent_runs.record_run(0, "q2", "", [], status="error", role="coder")
+    r = client.get("/agent/runs", params={"status": "error"})
+    assert r.status_code == 200
+    assert r.json()["total"] == 1
+    assert r.json()["runs"][0]["question"] == "q2"
+    r = client.get("/agent/runs", params={"role": "coder"})
+    assert r.status_code == 200
+    assert r.json()["total"] == 1
+    r = client.get("/agent/runs", params={"status": "ok", "role": "coder"})
+    assert r.status_code == 200 and r.json()["total"] == 0
+    assert client.get("/agent/runs", params={"status": "bogus"}).status_code == 400
+    assert client.get("/agent/runs", params={"role": "bogus"}).status_code == 400
+
+
 def test_record_run_keeps_failed_status(test_db):
     rid = agent_runs.record_run(0, "q", "", [], status="error", error="model_error",
                                 elapsed_ms=500)

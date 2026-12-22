@@ -151,14 +151,24 @@ function renderSteps(container, steps) {
 async function loadAgentRuns() {
     if (!agentRuns) return;
     try {
-        const data = await apiGet("/agent/runs?limit=10");
+        const statusEl = document.getElementById("agent-runs-status");
+        const roleEl = document.getElementById("agent-runs-role");
+        const status = statusEl ? statusEl.value : "";
+        const role = roleEl ? roleEl.value : "";
+        let query = "/agent/runs?limit=10";
+        if (status) query += "&status=" + encodeURIComponent(status);
+        if (role) query += "&role=" + encodeURIComponent(role);
+        const data = await apiGet(query);
         agentRuns.innerHTML = "";
         const runs = data.runs || [];
         if (!runs.length) {
-            agentRunsMsg.textContent = "还没有运行记录。运行一次 Agent 后会出现在这里。";
+            agentRunsMsg.textContent = (status || role)
+                ? "没有符合筛选条件的运行记录。"
+                : "还没有运行记录。运行一次 Agent 后会出现在这里。";
             return;
         }
-        agentRunsMsg.textContent = "共 " + (data.total || runs.length) + " 条，最近 " + runs.length + " 条";
+        agentRunsMsg.textContent = "共 " + (data.total || runs.length) + " 条，最近 " + runs.length + " 条"
+            + (status || role ? "（已筛选）" : "");
         runs.forEach(function (run) {
             const item = document.createElement("div");
             item.className = "step";
@@ -195,6 +205,11 @@ async function loadAgentRuns() {
         agentRunsMsg.textContent = "加载运行历史失败：" + error.message;
     }
 }
+
+["agent-runs-status", "agent-runs-role"].forEach(function (id) {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener("change", loadAgentRuns);
+});
 
 async function loadAgentStats() {
     if (!agentStats) return;

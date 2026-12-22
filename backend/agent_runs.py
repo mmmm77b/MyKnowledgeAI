@@ -28,28 +28,35 @@ def record_run(user_id, question, answer, steps=None, status="ok",
         conn.close()
 
 
-def list_runs(user_id=None, limit=20, offset=0):
-    """列出运行记录（不含完整步骤），新的在前。limit=0 表示全部。"""
+def list_runs(user_id=None, limit=20, offset=0, status=None, role=None):
+    """列出运行记录（不含完整步骤），新的在前。limit=0 表示全部。
+
+    可选按状态（status）与角色（agent_role）筛选，total 为筛选后的总数。
+    """
     conn = get_connection()
     try:
-        sql = """SELECT id, user_id, question, answer, steps, status, error,
-                        max_steps, elapsed_ms, agent_role, created_at
-                 FROM agent_runs"""
+        where = []
         args = []
         if user_id is not None:
-            sql += " WHERE user_id = ?"
+            where.append("user_id = ?")
             args.append(user_id)
-        sql += " ORDER BY id DESC"
+        if status:
+            where.append("status = ?")
+            args.append(status)
+        if role:
+            where.append("agent_role = ?")
+            args.append(role)
+        where_sql = (" WHERE " + " AND ".join(where)) if where else ""
+        sql = """SELECT id, user_id, question, answer, steps, status, error,
+                        max_steps, elapsed_ms, agent_role, created_at
+                 FROM agent_runs""" + where_sql + " ORDER BY id DESC"
+        sql_args = list(args)
         if limit > 0:
             sql += " LIMIT ? OFFSET ?"
-            args.extend([limit, offset])
-        rows = conn.execute(sql, args).fetchall()
-        total_sql = "SELECT COUNT(*) c FROM agent_runs"
-        total_args = []
-        if user_id is not None:
-            total_sql += " WHERE user_id = ?"
-            total_args.append(user_id)
-        total = conn.execute(total_sql, total_args).fetchone()["c"]
+            sql_args.extend([limit, offset])
+        rows = conn.execute(sql, sql_args).fetchall()
+        total = conn.execute(
+            "SELECT COUNT(*) c FROM agent_runs" + where_sql, args).fetchone()["c"]
     finally:
         conn.close()
     runs = []

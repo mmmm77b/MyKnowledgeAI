@@ -1959,14 +1959,24 @@ def run_agent(payload: AgentRequest, request: Request):
 
 
 @app.get("/agent/runs")
-def list_agent_runs(request: Request, limit: int = 20, offset: int = 0):
-    """Agent 运行历史（新的在前）；limit=0 返回全部。只返回当前用户的记录。"""
-    from backend import agent_runs
+def list_agent_runs(request: Request, limit: int = 20, offset: int = 0,
+                    status: str = "", role: str = ""):
+    """Agent 运行历史（新的在前）；limit=0 返回全部；可按状态/角色筛选。"""
+    from backend import agent, agent_runs
     if limit < 0 or offset < 0:
         raise HTTPException(status_code=400, detail="limit / offset 不能为负")
     if limit > 100:
         raise HTTPException(status_code=400, detail="limit 最大 100")
-    runs, total = agent_runs.list_runs(user_id=_uid(request), limit=limit, offset=offset)
+    status = (status or "").strip()
+    role = (role or "").strip()
+    if status and status not in ("ok", "error", "max_steps", "pending_approval"):
+        raise HTTPException(status_code=400, detail="status 不支持")
+    allowed_roles = (set(agent.ROLE_LABELS) - {"auto"}) | {"multi"}
+    if role and role not in allowed_roles:
+        raise HTTPException(status_code=400, detail="role 不支持")
+    runs, total = agent_runs.list_runs(
+        user_id=_uid(request), limit=limit, offset=offset,
+        status=status or None, role=role or None)
     return {"total": total, "runs": runs}
 
 
