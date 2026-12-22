@@ -5,7 +5,7 @@ import threading
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from fastapi import FastAPI, UploadFile, File, HTTPException, BackgroundTasks, Request
+from fastapi import FastAPI, UploadFile, File, HTTPException, BackgroundTasks, Request, Depends
 from fastapi.responses import StreamingResponse, JSONResponse, Response
 from pydantic import BaseModel
 # Path 用于跨平台文件路径处理
@@ -110,6 +110,16 @@ def _uid(request) -> int:
         except (TypeError, ValueError):
             return 0
     return 0
+
+
+def require_admin(request: Request):
+    """管理接口依赖：没开鉴权（本地单机）视作管理员；开了则要求 users.is_admin。
+
+    用在 /db/*、/settings PUT、/llm/config PUT、/sources 写操作、/scheduler 写操作上，
+    防止多用户模式下普通用户越权改配置、恢复数据库或改采集源。
+    """
+    if not _is_admin(request):
+        raise HTTPException(status_code=403, detail="需要管理员权限")
 
 
 # 统一异常处理：所有错误返回同一形状 {detail, request_id}
@@ -396,7 +406,7 @@ def db_status():
             "size_bytes": size}
 
 
-@app.post("/db/backup")
+@app.post("/db/backup", dependencies=[Depends(require_admin)])
 def db_backup_now():
     """立即做一份一致性备份。"""
     from backend import db_backup
@@ -411,7 +421,7 @@ class RestoreIn(BaseModel):
     name: str = ""
 
 
-@app.post("/db/restore")
+@app.post("/db/restore", dependencies=[Depends(require_admin)])
 def db_restore(payload: RestoreIn):
     """用备份覆盖主库（覆盖前会先把当前状态备份一份）。"""
     from backend import db_backup
@@ -424,7 +434,7 @@ def db_restore(payload: RestoreIn):
     return {"ok": True, "restored": payload.name}
 
 
-@app.post("/db/vacuum")
+@app.post("/db/vacuum", dependencies=[Depends(require_admin)])
 def db_vacuum():
     """VACUUM：压缩数据库碎片。"""
     from backend import db_backup
@@ -472,7 +482,7 @@ class LlmConfigIn(BaseModel):
     model: str = ""
 
 
-@app.put("/llm/config")
+@app.put("/llm/config", dependencies=[Depends(require_admin)])
 def llm_config_put(payload: LlmConfigIn):
     """保存外部大模型配置到 data/llm_config.json（设置页用）。"""
     from backend import llm
@@ -552,7 +562,7 @@ class SettingsIn(BaseModel):
     agent_approval_tools: str | None = None
 
 
-@app.put("/settings")
+@app.put("/settings", dependencies=[Depends(require_admin)])
 def put_settings(payload: SettingsIn):
     """改检索/系统设置（存 data/app_settings.json，立即生效）。"""
     from backend import app_settings
@@ -708,9 +718,11 @@ def ingest_ask(payload: IngestAskIn, request: Request):
 
 # 文档上传接口 POST
 @app.post("/documents/upload")
-async def upload_document(request: Request, file: UploadFile = File(...)):
+def upload_document(request: Request, file: UploadFile = File(...)):
+    """上传文档（同步函数，FastAPI 自动放到线程池，不阻塞事件循环）。"""
 
     import hashlib
+    import os as _os
     from backend import doc_parse
 
     # 只允许支持的扩展名：txt / md / pdf / docx
@@ -721,10 +733,16 @@ async def upload_document(request: Request, file: UploadFile = File(...)):
             detail="只支持 .txt / .md / .pdf / .docx 文件",
         )
 
-    # 读取上传文件
-    content_bytes = await file.read()
-    print("上传文件名：", file.filename)
-    print("文件字节数：", len(content_bytes))
+    # 读取上传文件（限制大小，防止超大文件打满内存/CPU）
+    try:
+        max_mb = int(_os.environ.get("MKAI_MAX_UPLOAD_MB", "20") or "20")
+    except ValueError:
+        max_mb = 20
+    max_bytes = max(max_mb, 1) * 1024 * 1024
+    content_bytes = file.file.read(max_bytes + 1)
+    if len(content_bytes) > max_bytes:
+        raise HTTPException(status_code=413, detail=f"文件过大（上限 {max_mb}MB）")
+    log.info("上传文件：%s（%d 字节）", file.filename, len(content_bytes))
 
     # E：MD5 去重（同一用户重复传同一文件 → 直接跳过）
     md5 = hashlib.md5(content_bytes).hexdigest()
@@ -760,13 +778,12 @@ async def upload_document(request: Request, file: UploadFile = File(...)):
         )
         document_id = cursor.lastrowid
 
-    print("准备调用知识片段保存服务")
+    log.info("准备保存知识片段：document_id=%s", document_id)
     total_chunks = save_document_chunks(
         document_id,
             content
     )
-    print("知识片段保存服务执行完成")
-    print("保存片段数量：", total_chunks)
+    log.info("知识片段保存完成：document_id=%s，chunks=%s", document_id, total_chunks)
 
     # 后台：生成结构化笔记 + 对照主线判定（不阻塞上传响应）
     from backend import ingest_pipeline
@@ -1632,7 +1649,7 @@ def get_source_impls():
     }
 
 
-@app.post("/sources")
+@app.post("/sources", dependencies=[Depends(require_admin)])
 def create_source(payload: dict):
     """新增一个源。"""
     config = sources_config.load()
@@ -1650,7 +1667,7 @@ def create_source(payload: dict):
     return {"ok": True, "status": "created", "id": source_id}
 
 
-@app.put("/sources/{source_id}")
+@app.put("/sources/{source_id}", dependencies=[Depends(require_admin)])
 def update_source(source_id: str, payload: dict):
     """整体更新一个源（启用、权重、关键词、地址都在这里改）。"""
     config = sources_config.load()
@@ -1666,7 +1683,7 @@ def update_source(source_id: str, payload: dict):
     return {"ok": True, "status": "updated", "id": source_id}
 
 
-@app.delete("/sources/{source_id}")
+@app.delete("/sources/{source_id}", dependencies=[Depends(require_admin)])
 def remove_source(source_id: str):
     """删除一个源（配置里删掉，历史 items 不动）。"""
     config = sources_config.load()
@@ -1689,7 +1706,7 @@ def get_scheduler():
     return scheduler.get_state()
 
 
-@app.put("/scheduler")
+@app.put("/scheduler", dependencies=[Depends(require_admin)])
 def update_scheduler(payload: dict):
     """改开关或间隔，最多 20 秒生效。"""
     try:
@@ -1701,7 +1718,7 @@ def update_scheduler(payload: dict):
         raise HTTPException(status_code=400, detail=str(exc))
 
 
-@app.post("/scheduler/run-now")
+@app.post("/scheduler/run-now", dependencies=[Depends(require_admin)])
 def scheduler_run_now(background_tasks: BackgroundTasks):
     """立刻抓一次（不改变定时节奏）。"""
     current = hotspot.crawl_status()

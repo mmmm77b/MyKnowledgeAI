@@ -1,4 +1,4 @@
-﻿# MyKnowledgeAI — Docker Compose
+# MyKnowledgeAI — Docker Compose
 #
 #   docker compose up -d --build
 #   浏览器打开 http://127.0.0.1:5500/index.html
@@ -12,7 +12,8 @@ services:
   backend:
     build: .
     ports:
-      - "8000:8000"
+      # 默认只绑本机回环，避免局域网内未鉴权直接访问；对外暴露需自行加 HTTPS 反代
+      - "127.0.0.1:8000:8000"
     environment:
       OLLAMA_HOST: http://host.docker.internal:11434
       # 有 Redis → 长任务（收录/抓取）进队列，由 worker 进程做；不设 → 线程（默认）
@@ -70,7 +71,7 @@ services:
   frontend:
     image: nginx:alpine
     ports:
-      - "5500:80"
+      - "127.0.0.1:5500:80"
     volumes:
       - ./frontend:/usr/share/nginx/html:ro
       # nginx 反代：/api/* → backend:8000（同源，前端自动用 /api 做 API 基地址）
