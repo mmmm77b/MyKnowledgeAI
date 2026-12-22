@@ -24,6 +24,8 @@ from backend.logging_utils import get_logger
 from fastapi.middleware.cors import CORSMiddleware
 
 log = get_logger("main")
+import time as _time
+_START_TIME = _time.time()
 
 # 创建FastAPI应用实例
 app = FastAPI(
@@ -395,6 +397,31 @@ def health():
     return {"status": "ok"}
 
 
+@app.get("/system/info")
+def system_info():
+    """系统信息（监控 / 升级检查）：app 版本、schema 版本与待跑迁移、python、uptime。"""
+    import platform
+    import sys
+    from backend import database as _db
+    conn = get_connection()
+    try:
+        cur = conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0] or 0
+    finally:
+        conn.close()
+    latest = max(v for v, _, _ in _db.MIGRATIONS)
+    pending = [v for v, _, _ in _db.MIGRATIONS if v > int(cur)]
+    return {
+        "app_version": app.version,
+        "schema_version": int(cur),
+        "schema_latest": latest,
+        "pending_migrations": pending,
+        "python": sys.version.split()[0],
+        "platform": platform.platform(),
+        "uptime_seconds": round(_time.time() - _START_TIME, 1),
+        "data_dir": str(_db.DATA_DIR),
+    }
+
+
 # ==================== 数据库备份 / 维护 ====================
 
 @app.get("/db/backups")
@@ -472,6 +499,8 @@ def db_restore(payload: RestoreIn):
         db_backup.restore(payload.name)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"恢复失败：{type(exc).__name__}: {exc}")
     return {"ok": True, "restored": payload.name}

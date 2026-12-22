@@ -73,6 +73,19 @@ def list_backups():
     return out
 
 
+def _integrity_ok(path):
+    """备份文件完整性检查：PRAGMA integrity_check 返回 ok 才算好（防坏备份覆盖主库）。"""
+    try:
+        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        try:
+            row = conn.execute("PRAGMA integrity_check").fetchone()
+            return bool(row and str(row[0]).lower() == "ok")
+        finally:
+            conn.close()
+    except Exception:
+        return False
+
+
 def restore(name):
     """用备份覆盖主库（覆盖前先把当前状态再备份一份）。返回是否成功。"""
     if _is_pg():
@@ -80,6 +93,8 @@ def restore(name):
     target = BACKUP_DIR / Path(name).name   # 只允许备份目录内的文件（防路径穿越）
     if not target.exists() or not target.name.startswith("knowledge-"):
         raise FileNotFoundError(f"备份不存在：{name}")
+    if not _integrity_ok(target):
+        raise ValueError(f"备份文件损坏（integrity_check 未通过），已取消恢复：{name}")
 
     # 先把当前状态备份一份（万一恢复错了还能回去）
     try:

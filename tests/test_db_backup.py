@@ -68,6 +68,38 @@ def test_restore_rejects_unknown_name(test_db, tmp_path, monkeypatch):
         db_backup.restore("../../etc/passwd")
 
 
+def test_restore_rejects_corrupt_backup(test_db, tmp_path, monkeypatch):
+    """损坏的备份（integrity_check 不过）要拒绝恢复，主库不动。"""
+    monkeypatch.setattr(db_backup, "BACKUP_DIR", tmp_path / "backups")
+    conn = database.get_connection()
+    try:
+        conn.execute("INSERT INTO documents (filename, content) VALUES ('keep.txt', 'x')")
+        conn.commit()
+    finally:
+        conn.close()
+
+    path = db_backup.backup_now("good")
+    path.write_bytes(b"not a sqlite db")
+    with pytest.raises(ValueError):
+        db_backup.restore(path.name)
+
+    conn = database.get_connection()
+    try:
+        n = conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
+    finally:
+        conn.close()
+    assert n == 1
+
+
+def test_restore_corrupt_endpoint_returns_400(client, test_db, tmp_path, monkeypatch):
+    monkeypatch.setattr(db_backup, "BACKUP_DIR", tmp_path / "backups")
+    db_backup.backup_now("good")
+    name = db_backup.list_backups()[0]["name"]
+    (tmp_path / "backups" / name).write_bytes(b"corrupt")
+    r = client.post("/db/restore", json={"name": name})
+    assert r.status_code == 400
+
+
 def test_backup_endpoints(client, test_db, tmp_path, monkeypatch):
     monkeypatch.setattr(db_backup, "BACKUP_DIR", tmp_path / "backups")
     r = client.post("/db/backup")
