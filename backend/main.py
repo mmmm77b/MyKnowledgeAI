@@ -527,6 +527,7 @@ def get_settings(request: Request):
         "rate_window": snap["rate_window"],
         "auth_enabled": _auth.auth_enabled(),
         "mcp_servers": len(mcp_client.enabled_servers()),
+        "agent_approval_tools": snap["agent_approval_tools"],
     }
     user = getattr(request.state, "user", None) or {}
     account = {"id": _uid(request), "username": user.get("username") or ""}
@@ -539,6 +540,7 @@ class SettingsIn(BaseModel):
     semantic_chunk: bool | None = None
     rate_limit: int | None = None
     rate_window: float | None = None
+    agent_approval_tools: str | None = None
 
 
 @app.put("/settings")
@@ -558,6 +560,15 @@ def put_settings(payload: SettingsIn):
         if payload.rate_window <= 0:
             raise HTTPException(status_code=400, detail="rate_window 必须大于 0")
         cfg["rate_window"] = payload.rate_window
+    if payload.agent_approval_tools is not None:
+        import re as _re
+        patterns = [p.strip() for p in payload.agent_approval_tools.split(",") if p.strip()]
+        if len(patterns) > 20:
+            raise HTTPException(status_code=400, detail="需要确认的工具模式最多 20 个")
+        for pattern in patterns:
+            if not _re.fullmatch(r"[A-Za-z0-9_.*:-]+", pattern):
+                raise HTTPException(status_code=400, detail=f"非法的工具模式：{pattern}")
+        cfg["agent_approval_tools"] = patterns
     app_settings.save(cfg)
     return app_settings.snapshot()
 
@@ -1834,6 +1845,12 @@ def run_agent(payload: AgentRequest, request: Request):
                 daemon=True,
             ).start()
     result["run_id"] = run_id
+    checkpoint = result.pop("_checkpoint", None)
+    if result.get("status") == "pending_approval" and checkpoint is not None:
+        from backend import agent_approvals
+        pending = result.get("pending") or {}
+        result["approval_id"] = agent_approvals.create_approval(
+            uid, pending.get("tool", ""), pending.get("args") or {}, checkpoint)
     return result
 
 
@@ -1924,6 +1941,69 @@ def continue_agent_run(run_id: int, payload: AgentContinueRequest, request: Requ
     )
     result["run_id"] = new_id
     result["resumed_from"] = run_id
+    checkpoint = result.pop("_checkpoint", None)
+    if result.get("status") == "pending_approval" and checkpoint is not None:
+        from backend import agent_approvals
+        pending = result.get("pending") or {}
+        result["approval_id"] = agent_approvals.create_approval(
+            uid, pending.get("tool", ""), pending.get("args") or {}, checkpoint)
+    return result
+
+
+class AgentApprovalIn(BaseModel):
+    approved: bool
+
+
+@app.post("/agent/approvals/{approval_id}")
+def decide_agent_approval(approval_id: int, payload: AgentApprovalIn, request: Request):
+    """确认或拒绝挂起的工具调用，并从检查点继续执行 Agent。"""
+    from backend import agent, agent_approvals, agent_runs
+    import time as _time
+
+    uid = _uid(request)
+    approval = agent_approvals.get_approval(approval_id, user_id=uid)
+    if approval is None:
+        raise HTTPException(status_code=404, detail="待确认记录不存在")
+    if approval["status"] != "pending":
+        raise HTTPException(status_code=409, detail="该确认已处理")
+    new_status = "approved" if payload.approved else "rejected"
+    if not agent_approvals.decide_approval(approval_id, new_status):
+        raise HTTPException(status_code=409, detail="该确认已处理")
+
+    checkpoint = approval.get("state") or {}
+    started = _time.perf_counter()
+    try:
+        result = agent.resume_agent_with_approval(checkpoint, payload.approved, user_id=uid)
+    except Exception as exc:
+        elapsed_ms = int((_time.perf_counter() - started) * 1000)
+        agent_runs.record_run(
+            user_id=uid, question=checkpoint.get("question") or "", answer="", steps=[],
+            status="error", error=f"{type(exc).__name__}: {exc}",
+            max_steps=int(checkpoint.get("max_steps") or 5), elapsed_ms=elapsed_ms,
+            role=checkpoint.get("role") or "general",
+        )
+        raise HTTPException(status_code=500, detail=f"Agent 继续执行失败：{exc}")
+
+    elapsed_ms = int((_time.perf_counter() - started) * 1000)
+    run_id = agent_runs.record_run(
+        user_id=uid,
+        question=checkpoint.get("question") or "",
+        answer=result.get("answer", ""),
+        steps=result.get("steps", []),
+        status=result.get("status", "ok"),
+        error=result.get("error", ""),
+        max_steps=int(checkpoint.get("max_steps") or 5),
+        elapsed_ms=elapsed_ms,
+        role=result.get("role", checkpoint.get("role") or "general"),
+    )
+    result["run_id"] = run_id
+    result["decided_approval_id"] = approval_id
+    result["approved"] = bool(payload.approved)
+    checkpoint_new = result.pop("_checkpoint", None)
+    if result.get("status") == "pending_approval" and checkpoint_new is not None:
+        pending = result.get("pending") or {}
+        result["approval_id"] = agent_approvals.create_approval(
+            uid, pending.get("tool", ""), pending.get("args") or {}, checkpoint_new)
     return result
 
 

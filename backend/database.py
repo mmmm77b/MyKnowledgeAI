@@ -513,6 +513,25 @@ def _migration_018_mcp_call_logs(conn):
     )
 
 
+def _migration_019_agent_approvals(conn):
+    """Agent 工具权限确认：挂起待确认的工具调用与恢复检查点。"""
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS agent_approvals (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER DEFAULT 0,
+            tool TEXT NOT NULL,
+            args TEXT,
+            state TEXT NOT NULL,
+            status TEXT DEFAULT 'pending',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            decided_at TIMESTAMP
+        )
+    """)
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_agent_approvals_user ON agent_approvals(user_id, id)"
+    )
+
+
 MIGRATIONS = [
     (1, "baseline: documents/chunks/sources/items/ingest_tasks/sessions/messages/chunk_vec/crawl_lock",
      _migration_001_baseline),
@@ -533,6 +552,7 @@ MIGRATIONS = [
     (16, "memories: 用户长期记忆（偏好/背景/学习目标）", _migration_016_memories),
     (17, "agent_role: agent_runs.agent_role（专业 Agent 角色）", _migration_017_agent_role),
     (18, "mcp_call_logs: MCP Server 调用日志", _migration_018_mcp_call_logs),
+    (19, "agent_approvals: Agent 工具权限确认", _migration_019_agent_approvals),
 ]
 
 

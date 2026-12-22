@@ -79,6 +79,16 @@ function renderStep(step) {
     } else if (step.type === "bad_tool") {
         tag.textContent = "未知工具 " + (step.tool || "");
         box.appendChild(tag);
+    } else if (step.type === "approval_required") {
+        tag.textContent = "需要确认：工具 " + (step.tool || "");
+        box.appendChild(tag);
+        const input = document.createElement("div");
+        input.innerHTML = '<span class="k">参数：</span>';
+        input.appendChild(document.createTextNode(step.input || ""));
+        box.appendChild(input);
+    } else if (step.type === "tool_rejected") {
+        tag.textContent = "已拒绝工具 " + (step.tool || "");
+        box.appendChild(tag);
     } else {
         tag.textContent = step.type || "step";
         box.appendChild(tag);
@@ -158,6 +168,61 @@ async function loadAgentStats() {
     }
 }
 
+function showApprovalPrompt(data) {
+    if (!data || data.status !== "pending_approval" || !data.approval_id) return false;
+    const pending = data.pending || {};
+    agentAnswer.style.display = "";
+    agentAnswer.textContent = "需要确认是否执行工具：" + (pending.tool || "")
+        + "\n参数：" + JSON.stringify(pending.args || {}, null, 2);
+    const box = document.createElement("div");
+    box.className = "step";
+    box.style.cssText = "margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;";
+    const tip = document.createElement("span");
+    tip.className = "msg";
+    tip.textContent = "该工具命中“需要确认”规则，确认后才会继续执行。";
+    const allow = document.createElement("button");
+    allow.type = "button";
+    allow.textContent = "允许执行";
+    allow.style.cssText = "min-height:30px;padding:4px 12px;font-size:13px;";
+    const deny = document.createElement("button");
+    deny.type = "button";
+    deny.textContent = "拒绝";
+    deny.style.cssText = "min-height:30px;padding:4px 12px;font-size:13px;";
+    allow.addEventListener("click", function () { decideApproval(data.approval_id, true); });
+    deny.addEventListener("click", function () { decideApproval(data.approval_id, false); });
+    box.appendChild(tip);
+    box.appendChild(allow);
+    box.appendChild(deny);
+    agentSteps.appendChild(box);
+    return true;
+}
+
+async function decideApproval(approvalId, approved) {
+    agentRun.disabled = true;
+    setAgentMsg(approved ? "已允许执行，正在继续…" : "已拒绝执行，正在继续…");
+    try {
+        const data = await apiPost("/agent/approvals/" + approvalId, { approved: approved });
+        agentSteps.innerHTML = "";
+        renderSteps(agentSteps, data.steps || []);
+        if (showApprovalPrompt(data)) {
+            setAgentMsg("仍需确认另一个工具调用"
+                + (data.role_label ? " · 角色：" + data.role_label : ""));
+        } else {
+            agentAnswer.style.display = "";
+            agentAnswer.textContent = data.answer || "（没有答案）";
+            setAgentMsg((approved ? "已允许执行" : "已拒绝执行")
+                + (data.role_label ? " · 角色：" + data.role_label : ""));
+        }
+        loadAgentRuns();
+        loadAgentStats();
+    } catch (error) {
+        setAgentMsg("确认操作失败：" + error.message, "err");
+    } finally {
+        agentRun.disabled = false;
+        agentRun.textContent = "运行";
+    }
+}
+
 async function continueAgentRun(runId) {
     agentRun.disabled = true;
     agentRun.textContent = "继续中…";
@@ -170,11 +235,15 @@ async function continueAgentRun(runId) {
             with_plan: !!(agentWithPlan && agentWithPlan.checked),
             role: agentRole ? agentRole.value : "auto",
         });
-        agentAnswer.style.display = "";
-        agentAnswer.textContent = data.answer || "（没有答案）";
         renderSteps(agentSteps, data.steps || []);
-        setAgentMsg("已从运行 #" + runId + " 继续执行，新记录 #" + data.run_id
-            + (data.role_label ? " · 角色：" + data.role_label : ""));
+        if (showApprovalPrompt(data)) {
+            setAgentMsg("等待确认工具调用" + (data.role_label ? " · 角色：" + data.role_label : ""));
+        } else {
+            agentAnswer.style.display = "";
+            agentAnswer.textContent = data.answer || "（没有答案）";
+            setAgentMsg("已从运行 #" + runId + " 继续执行，新记录 #" + data.run_id
+                + (data.role_label ? " · 角色：" + data.role_label : ""));
+        }
         loadAgentRuns();
         loadAgentStats();
     } catch (error) {
@@ -224,12 +293,14 @@ async function runAgent() {
             body.session_id = agentSessionId;
         }
         const data = await apiPost("/agent", body);
-        agentAnswer.style.display = "";
-        agentAnswer.textContent = data.answer || "（没有答案）";
-
         renderSteps(agentSteps, data.steps || []);
-
-        setAgentMsg(data.role_label ? "本次角色：" + data.role_label : "");
+        if (showApprovalPrompt(data)) {
+            setAgentMsg("等待确认工具调用" + (data.role_label ? " · 角色：" + data.role_label : ""));
+        } else {
+            agentAnswer.style.display = "";
+            agentAnswer.textContent = data.answer || "（没有答案）";
+            setAgentMsg(data.role_label ? "本次角色：" + data.role_label : "");
+        }
         loadAgentRuns();
         loadAgentStats();
     } catch (error) {

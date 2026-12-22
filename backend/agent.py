@@ -17,6 +17,7 @@
 """
 
 import contextvars
+import fnmatch
 import json
 import re
 from operator import add
@@ -402,6 +403,7 @@ class AgentState(TypedDict):
     action: str | None
     args: dict | None
     error: str | None
+    pending_approval: dict | None
 
 
 def _node_call_model(state):
@@ -538,8 +540,18 @@ def _route_after_model(state):
     return "call_model"
 
 
+def _requires_approval(tool_name):
+    """工具名是否命中需用户确认的模式（支持 * 通配，配置见 app_settings）。"""
+    try:
+        from backend import app_settings
+        patterns = app_settings.agent_approval_tools()
+    except Exception:
+        patterns = []
+    return any(fnmatch.fnmatch(tool_name or "", pattern) for pattern in patterns)
+
+
 def _node_run_tool(state):
-    """节点：执行工具 → 把 Observation 塞回 messages。"""
+    """节点：执行工具 → 把 Observation 塞回 messages；命中审批模式则挂起。"""
     tool_name = state.get("action")
     args = state.get("args") or {}
     tool = _all_tools().get(tool_name)
@@ -549,6 +561,13 @@ def _node_run_tool(state):
                  or json.dumps(args, ensure_ascii=False))
     log.info("agent step %s：调用工具 %s(%s)", state.get("step", 0), tool_name,
              str(arg_value)[:60])
+
+    if tool is not None and _requires_approval(tool_name):
+        return {
+            "steps": [{"type": "approval_required", "tool": tool_name,
+                       "input": str(arg_value)[:200]}],
+            "pending_approval": {"tool": tool_name, "args": args},
+        }
 
     if tool is None:
         observation = f"工具 {tool_name} 不存在"
@@ -575,7 +594,9 @@ def _node_run_tool(state):
 
 
 def _route_after_tool(state):
-    """run_tool 之后：步数用完 → give_up，否则回去再调模型。"""
+    """run_tool 之后：挂起审批 → END；步数用完 → give_up，否则回去再调模型。"""
+    if state.get("pending_approval"):
+        return END
     if state.get("step", 0) >= state.get("max_steps", MAX_STEPS):
         return "give_up"
     return "call_model"
@@ -605,7 +626,8 @@ def build_graph(max_steps=MAX_STEPS):
                             {"run_tool": "run_tool", "call_model": "call_model",
                              "give_up": "give_up", END: END})
     g.add_conditional_edges("run_tool", _route_after_tool,
-                            {"call_model": "call_model", "give_up": "give_up"})
+                            {"call_model": "call_model", "give_up": "give_up",
+                             END: END})
     g.add_edge("give_up", END)
     return g.compile()
 
@@ -669,6 +691,7 @@ def run_agent(question, max_steps=MAX_STEPS, history=None, user_id=None, with_pl
         "args": None,
         "max_steps": max_steps,
         "error": None,
+        "pending_approval": None,
     }
 
     graph = build_graph(max_steps)
@@ -681,6 +704,29 @@ def run_agent(question, max_steps=MAX_STEPS, history=None, user_id=None, with_pl
                 "status": "error", "error": str(exc), "plan": plan,
                 "role": resolved_role, "role_label": ROLE_LABELS[resolved_role]}
 
+    pending = final_state.get("pending_approval")
+    if pending:
+        checkpoint = {
+            "question": question,
+            "role": resolved_role,
+            "max_steps": max_steps,
+            "plan": plan,
+            "messages": final_state.get("messages") or messages,
+            "steps": final_state.get("steps") or initial["steps"],
+            "step": final_state.get("step", 0),
+            "raw": final_state.get("raw") or "",
+            "action": final_state.get("action"),
+            "args": final_state.get("args") or {},
+        }
+        return {
+            "answer": "", "steps": checkpoint["steps"], "status": "pending_approval",
+            "error": "", "plan": plan,
+            "role": resolved_role, "role_label": ROLE_LABELS[resolved_role],
+            "pending": {"tool": pending.get("tool", ""),
+                        "args": pending.get("args") or {}},
+            "_checkpoint": checkpoint,
+        }
+
     answer = final_state.get("answer") or "抱歉，我在限定步骤内没能得出答案，请换个问法或补充信息。"
     error = final_state.get("error")
     status = "ok"
@@ -691,6 +737,105 @@ def run_agent(question, max_steps=MAX_STEPS, history=None, user_id=None, with_pl
     return {"answer": answer, "steps": final_state.get("steps") or [],
             "status": status, "error": error or "", "plan": plan,
             "role": resolved_role, "role_label": ROLE_LABELS[resolved_role]}
+
+
+def resume_agent_with_approval(checkpoint, approved, user_id=None):
+    """用户确认/拒绝挂起的工具调用后，从检查点继续执行 Agent。
+
+    approved=True  → 执行该工具并把 Observation 塞回上下文；
+    approved=False → 不执行，告诉模型用户拒绝，让它继续回答或说明需要手动处理。
+    返回形状与 run_agent 一致（可能再次返回 pending_approval）。
+    """
+    checkpoint = checkpoint or {}
+    if not _mcp_loaded:
+        refresh_mcp_tools()
+    _CURRENT_USER.set(user_id)
+    role = checkpoint.get("role") or "general"
+    if role not in ROLE_LABELS:
+        role = "general"
+    _CURRENT_ROLE.set(role)
+
+    max_steps = int(checkpoint.get("max_steps") or MAX_STEPS)
+    tool_name = checkpoint.get("action") or ""
+    args = checkpoint.get("args") or {}
+    raw = checkpoint.get("raw") or ""
+    plan = checkpoint.get("plan") or []
+    arg_value = (args.get("query") or args.get("url") or args.get("text")
+                 or json.dumps(args, ensure_ascii=False))
+
+    if approved:
+        tool = _all_tools().get(tool_name)
+        if tool is None:
+            observation = f"工具 {tool_name} 不存在"
+        else:
+            try:
+                observation = tool.fn(args)
+            except Exception as exc:
+                observation = f"工具 {tool_name} 执行出错：{exc}"
+        step_entry = {
+            "type": "tool", "tool": tool_name, "input": str(arg_value)[:200],
+            "observation": observation[:300], "approved": True,
+        }
+    else:
+        observation = (f"用户拒绝执行工具 {tool_name}，请在不调用该工具的前提下继续回答，"
+                       "或说明需要用户手动处理。")
+        step_entry = {
+            "type": "tool_rejected", "tool": tool_name,
+            "input": str(arg_value)[:200], "observation": observation[:300],
+        }
+
+    messages = list(checkpoint.get("messages") or [])
+    messages.append({"role": "assistant", "content": raw})
+    messages.append({"role": "user", "content": f"Observation: {observation}"})
+    steps = list(checkpoint.get("steps") or []) + [step_entry]
+    step = int(checkpoint.get("step") or 0)
+    base = {"plan": plan, "role": role, "role_label": ROLE_LABELS[role]}
+
+    if step >= max_steps:
+        return {**base, "steps": steps,
+                "answer": "抱歉，我在限定步骤内没能得出答案，请换个问法或补充信息。",
+                "status": "max_steps", "error": "max_steps"}
+
+    state = {
+        "messages": messages, "steps": steps, "answer": None, "step": step,
+        "raw": "", "action": None, "args": None, "max_steps": max_steps,
+        "error": None, "pending_approval": None,
+    }
+    graph = build_graph(max_steps)
+    try:
+        final_state = graph.invoke(state, config={"recursion_limit": max(25, max_steps * 3 + 5)})
+    except Exception as exc:
+        log.error("LangGraph 恢复执行失败：%s", exc)
+        return {**base, "steps": steps, "answer": f"调用模型失败：{exc}",
+                "status": "error", "error": str(exc)}
+
+    pending = final_state.get("pending_approval")
+    if pending:
+        checkpoint_new = {
+            "question": checkpoint.get("question") or "",
+            "role": role,
+            "max_steps": max_steps,
+            "plan": plan,
+            "messages": final_state.get("messages") or messages,
+            "steps": final_state.get("steps") or steps,
+            "step": final_state.get("step", step),
+            "raw": final_state.get("raw") or "",
+            "action": final_state.get("action"),
+            "args": final_state.get("args") or {},
+        }
+        return {
+            **base, "steps": checkpoint_new["steps"], "answer": "",
+            "status": "pending_approval", "error": "",
+            "pending": {"tool": pending.get("tool", ""),
+                        "args": pending.get("args") or {}},
+            "_checkpoint": checkpoint_new,
+        }
+
+    answer = final_state.get("answer") or "抱歉，我在限定步骤内没能得出答案，请换个问法或补充信息。"
+    error = final_state.get("error")
+    status = "max_steps" if error == "max_steps" else ("error" if error else "ok")
+    return {**base, "steps": final_state.get("steps") or steps, "answer": answer,
+            "status": status, "error": error or ""}
 
 
 def build_resume_history(run):

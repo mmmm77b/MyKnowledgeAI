@@ -75,6 +75,24 @@ def rate_window():
         return 60.0
 
 
+DEFAULT_APPROVAL_TOOLS = "mcp__*"
+
+
+def agent_approval_tools():
+    """需要用户确认才能执行的 Agent 工具模式列表（支持 * 通配，默认 MCP 工具需确认）。
+
+    环境变量 MKAI_AGENT_APPROVAL_TOOLS 优先（空字符串表示不确认任何工具）。
+    """
+    env = os.environ.get("MKAI_AGENT_APPROVAL_TOOLS")
+    if env is not None:
+        raw = env
+    else:
+        raw = load().get("agent_approval_tools", DEFAULT_APPROVAL_TOOLS)
+    if isinstance(raw, list):
+        return [str(x).strip() for x in raw if str(x).strip()]
+    return [p.strip() for p in str(raw or "").split(",") if p.strip()]
+
+
 def snapshot():
     """设置页 GET /settings 里 retrieval/system 的数据源。"""
     return {
@@ -82,4 +100,5 @@ def snapshot():
         "semantic_chunk": semantic_chunk(),
         "rate_limit": rate_limit(),
         "rate_window": rate_window(),
+        "agent_approval_tools": ",".join(agent_approval_tools()),
     }

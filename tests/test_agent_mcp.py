@@ -44,8 +44,11 @@ def test_run_agent_dispatches_mcp_tool(monkeypatch):
     """模拟模型先调 MCP 工具，再给 Final Answer。"""
     from backend import mcp_client
 
+    from backend import app_settings
+
     monkeypatch.setattr(agent, "_mcp_loaded", True)
     monkeypatch.setattr(agent, "MCP_TOOLS", {"mcp__fs__read_file": _mcp_tool()})
+    monkeypatch.setattr(app_settings, "agent_approval_tools", lambda: [])
     calls = {}
 
     def fake_call(server, tool, args):

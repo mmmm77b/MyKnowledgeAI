@@ -208,8 +208,21 @@ async function renderSettings(s) {
     }
     const rl = numRow("限流（次/分钟，0=关）", system.rate_limit);
     const rw = numRow("限流窗口（秒）", system.rate_window);
+    const apprBox = document.createElement("div");
+    apprBox.className = "settings-row";
+    const apprLab = document.createElement("span");
+    apprLab.textContent = "Agent 需确认的工具（逗号分隔，支持 * 通配）";
+    const apprInp = document.createElement("input");
+    apprInp.type = "text";
+    apprInp.value = system.agent_approval_tools || "";
+    apprInp.placeholder = "mcp__*";
+    apprInp.style.cssText = "font-size:13px;padding:5px 8px;border:1px solid #d0d7de;" +
+        "border-radius:6px;width:220px;";
+    apprBox.appendChild(apprLab);
+    apprBox.appendChild(apprInp);
     sc.appendChild(rl.box);
     sc.appendChild(rw.box);
+    sc.appendChild(apprBox);
     sc.appendChild(row("鉴权（MKAI_AUTH）", system.auth_enabled ? "已开启" : "未开启（单机）"));
     sc.appendChild(row("MCP 外部工具 server", system.mcp_servers != null ? system.mcp_servers : 0));
 
@@ -397,7 +410,7 @@ async function renderSettings(s) {
             const resp = await fetch(API + "/settings", {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ rate_limit: Number(rl.inp.value), rate_window: Number(rw.inp.value) }),
+                body: JSON.stringify({ rate_limit: Number(rl.inp.value), rate_window: Number(rw.inp.value), agent_approval_tools: apprInp.value }),
             });
             if (!resp.ok) throw new Error("HTTP " + resp.status);
             sMsg.textContent = "已保存";
