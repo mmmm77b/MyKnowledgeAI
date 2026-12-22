@@ -257,7 +257,7 @@ async function renderSettings(s) {
     code.style.cssText = "background:#f6f8fa;padding:10px 12px;border-radius:8px;font-size:12px;" +
         "overflow:auto;margin:6px 0;white-space:pre-wrap;word-break:break-all;";
     code.textContent = "命令行：python -m backend.mcp_server\n" +
-        "（stdio 传输；加 --http 走 streamable-http，默认 :8765）\n\n" +
+        "（stdio 传输；加 --http 走 streamable-http，默认 :8765，需设 MKAI_MCP_HTTP_TOKEN 做 Bearer 鉴权）\n\n" +
         "Claude Desktop 的 mcpServers 配置：\n" +
         JSON.stringify({
             mcpServers: {

@@ -178,3 +178,42 @@ def test_mcp_user_isolation(test_db, monkeypatch):
     assert "不存在" in detail["error"]
     own = json.loads(mcp_server._document_impl(doc1))
     assert own["title"] == "a.md"
+
+
+def test_http_bearer_guard_blocks_without_token():
+    """--http 的 ASGI 包装：无/错 token 401，正确 token 放行。"""
+    from backend import mcp_server
+
+    async def inner(scope, receive, send):
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"ok"})
+
+    guard = mcp_server._bearer_guard(inner, "secret")
+
+    def run(headers):
+        out = []
+
+        async def send(msg):
+            out.append(msg)
+
+        async def receive():
+            return {"type": "http.request"}
+
+        asyncio.run(guard({"type": "http", "headers": headers}, receive, send))
+        return out
+
+    assert run([])[0]["status"] == 401
+    assert run([(b"authorization", b"Bearer wrong")])[0]["status"] == 401
+    assert run([(b"authorization", b"Bearer secret")])[0]["status"] == 200
+
+
+def test_http_mode_requires_token(monkeypatch):
+    """--http 模式没设 MKAI_MCP_HTTP_TOKEN → 拒绝启动（SystemExit）。"""
+    import sys
+
+    from backend import mcp_server
+
+    monkeypatch.setattr(sys, "argv", ["mcp_server.py", "--http"])
+    monkeypatch.delenv("MKAI_MCP_HTTP_TOKEN", raising=False)
+    with pytest.raises(SystemExit):
+        mcp_server.main()

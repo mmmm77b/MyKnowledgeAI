@@ -2,7 +2,7 @@
 
 用法：
     python -m backend.mcp_server            # stdio 传输（Claude 桌面版 / IDE / MCP 客户端）
-    python -m backend.mcp_server --http     # streamable-http（默认 :8765）
+    python -m backend.mcp_server --http     # streamable-http（默认 :8765；需设 MKAI_MCP_HTTP_TOKEN 做 Bearer 鉴权）
 
 外部客户端配置示例（Claude Desktop 的 mcpServers）：
     {
@@ -346,9 +346,41 @@ def explain_document_prompt(document_id: str, level: str = "beginner") -> str:
                              document_id=document_id, level=level)
 
 
+def _bearer_guard(asgi_app, token):
+    """--http 模式的 ASGI 包装：要求 Authorization: Bearer <token>，否则 401。"""
+    body = b'{"error":"unauthorized"}'
+
+    async def app(scope, receive, send):
+        if scope.get("type") == "http":
+            headers = {k.lower(): v for k, v in (scope.get("headers") or [])}
+            auth = (headers.get(b"authorization") or b"").decode("latin-1")
+            if auth != "Bearer " + token:
+                await send({"type": "http.response.start", "status": 401,
+                            "headers": [(b"content-type", b"application/json"),
+                                        (b"content-length", str(len(body)).encode())]})
+                await send({"type": "http.response.body", "body": body})
+                return
+        await asgi_app(scope, receive, send)
+
+    return app
+
+
 def main():
     if "--http" in sys.argv:
-        mcp.run(transport="streamable-http")
+        token = os.environ.get("MKAI_MCP_HTTP_TOKEN", "").strip()
+        if not token:
+            print("--http 模式需要设置 MKAI_MCP_HTTP_TOKEN（Bearer 鉴权）；未设置拒绝启动")
+            raise SystemExit(2)
+        port = 8765
+        for i, a in enumerate(sys.argv):
+            if a == "--port" and i + 1 < len(sys.argv):
+                try:
+                    port = int(sys.argv[i + 1])
+                except ValueError:
+                    pass
+        import uvicorn
+        app = mcp.streamable_http_app(streamable_http_path="/mcp", host="127.0.0.1")
+        uvicorn.run(_bearer_guard(app, token), host="127.0.0.1", port=port)
     else:
         mcp.run(transport="stdio")
 
