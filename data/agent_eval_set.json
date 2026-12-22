@@ -1,6 +1,6 @@
 {
-  "version": 1,
-  "description": "Agent 评估集：固定任务检查最终答案关键内容、是否调用预期工具、步骤数与耗时。",
+  "version": 2,
+  "description": "Agent 评估集：固定任务检查最终答案关键内容、是否调用预期工具、步骤数与耗时；规划题额外检查计划步骤。",
   "items": [
     {
       "id": "rag_flow",
@@ -44,6 +44,15 @@
       "question": "知识库里有没有讲戚风蛋糕怎么烤不塌？",
       "expect_keywords": ["没有", "暂无", "未找到", "不足", "不包含", "无法", "未收录"],
       "forbidden_keywords": ["蛋白霜", "烤箱温度", "低筋面粉"],
+      "expect_tools": []
+    },
+    {
+      "id": "plan_rag_vs_finetune",
+      "category": "planning",
+      "question": "请分析 RAG 和微调各自的适用场景，并结合本地知识库场景给出选择建议。",
+      "with_plan": true,
+      "min_plan_steps": 2,
+      "expect_keywords": ["RAG", "微调"],
       "expect_tools": []
     }
   ]

@@ -7,6 +7,7 @@
 
 ### Improved
 
+- **Agent 规划评估**：`data/agent_eval_set.json` 升到 v2，新增规划题 `plan_rag_vs_finetune`（`with_plan: true`、`min_plan_steps: 2`）；`scripts/eval_agent.py` 按题透传 `with_plan`，评分新增 `plan_hit` / `plan_steps`（要求计划步数达标且写入 steps 轨迹）；真实 Ollama 评测 7/7（100%）、平均 2.29 步、平均 24.6 秒，规划题生成 3 步计划、共 4 步完成
 - **Agent 多轮会话记忆**：`POST /agent` 带 `session_id` 时把用户问题与成功回答写入会话（复用 `sessions/messages`，与问答页共享同一套会话）；下一轮自动携带最近历史，首轮后台生成会话标题；`status != ok` 的兜底答案不写回；不带 `session_id` 保持无状态。Agent 页新增“多轮对话（记住上下文）”复选框、“新对话”按钮与会话提示（agent.js v38）
 - **Agent 任务规划**：`POST /agent` 新增 `with_plan` 开关（默认关闭，行为不变）；开启后先调用模型把问题拆解为 2–4 个子步骤（`plan_task` / `_parse_plan` 支持 JSON 与编号列表回退），把计划写入上下文并作为 `{"type": "plan"}` 步骤存入轨迹与运行历史；规划失败自动回退直接执行；Agent 页新增“先规划再执行”复选框并渲染执行计划列表（agent.js v37）
 - **按知识水平的难度讲解策略**：新增 `LEVEL_GUIDES`（入门/进阶/高阶各自的面向对象、讲解重点、术语要求、篇幅要求）并注入讲解提示；新增 `GET /learn/levels`；知识库页选择难度时显示对应策略提示（library.js v42）；实测三档讲解风格与篇幅有区分

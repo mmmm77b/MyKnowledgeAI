@@ -7,6 +7,7 @@
 
 评分口径：最终答案包含任一 expect_keywords，且调用了任一 expect_tools（若配置），
 且 status == "ok"；负例题要求不包含任何 forbidden_keywords。
+规划题（with_plan: true）额外要求生成至少 min_plan_steps 步计划并写入 steps 轨迹。
 注意：需要 Ollama 在跑（Agent 会真实调用模型与工具）。
 """
 
@@ -43,7 +44,12 @@ def score_run(item, result):
     tools = called_tools(steps)
     expect_tools = item.get("expect_tools") or []
     tool_hit = (not expect_tools) or bool(tools & set(expect_tools))
-    passed = status == "ok" and keyword_hit and tool_hit and not leaked
+    plan = result.get("plan") or []
+    expect_plan = bool(item.get("with_plan"))
+    min_plan = item.get("min_plan_steps", 2)
+    plan_in_trace = any(s.get("type") == "plan" for s in steps)
+    plan_hit = (len(plan) >= min_plan and plan_in_trace) if expect_plan else True
+    passed = status == "ok" and keyword_hit and tool_hit and not leaked and plan_hit
     return {
         "id": item.get("id"),
         "category": item.get("category") or "uncategorized",
@@ -52,6 +58,8 @@ def score_run(item, result):
         "keyword_hit": keyword_hit,
         "tool_hit": tool_hit,
         "leaked": leaked,
+        "plan_hit": plan_hit,
+        "plan_steps": len(plan),
         "tools": sorted(tools),
         "steps": len(steps),
     }
@@ -65,7 +73,10 @@ def evaluate(items, max_steps=5, runner=None):
     for item in items:
         started = time.perf_counter()
         try:
-            result = runner(item["question"], max_steps=max_steps)
+            kwargs = {"max_steps": max_steps}
+            if item.get("with_plan"):
+                kwargs["with_plan"] = True
+            result = runner(item["question"], **kwargs)
             elapsed_ms = int((time.perf_counter() - started) * 1000)
             detail = score_run(item, result or {})
             detail["elapsed_ms"] = elapsed_ms
@@ -78,6 +89,8 @@ def evaluate(items, max_steps=5, runner=None):
                 "keyword_hit": False,
                 "tool_hit": False,
                 "leaked": False,
+                "plan_hit": False,
+                "plan_steps": 0,
                 "tools": [],
                 "steps": 0,
                 "elapsed_ms": int((time.perf_counter() - started) * 1000),
@@ -135,7 +148,8 @@ def main():
         mark = "✓" if d.get("passed") else "✗"
         print(f"{mark} [{d.get('id')}] status={d.get('status')} "
               f"tools={','.join(d.get('tools') or []) or '-'} "
-              f"steps={d.get('steps')} elapsed={d.get('elapsed_ms')}ms")
+              f"steps={d.get('steps')} plan={d.get('plan_steps', 0)} "
+              f"elapsed={d.get('elapsed_ms')}ms")
         if d.get("error"):
             print("    error:", d["error"])
     print("-" * 56)

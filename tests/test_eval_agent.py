@@ -89,7 +89,7 @@ def test_summarize_metrics_and_categories(ev):
 def test_agent_eval_set_file_is_valid(ev):
     data = ev.load_eval_set(ROOT / "data" / "agent_eval_set.json")
     items = data["items"]
-    assert len(items) >= 5
+    assert len(items) >= 6
     ids = [it["id"] for it in items]
     assert len(ids) == len(set(ids))
     for it in items:
@@ -97,3 +97,42 @@ def test_agent_eval_set_file_is_valid(ev):
         assert it.get("expect_keywords")
         if it.get("negative"):
             assert it.get("forbidden_keywords")
+        if it.get("with_plan"):
+            assert it.get("min_plan_steps", 2) >= 2
+
+
+def test_score_run_planning_requires_plan_and_trace(ev):
+    item = {"id": "p1", "category": "planning", "with_plan": True,
+            "min_plan_steps": 2, "expect_keywords": ["RAG"], "expect_tools": []}
+    good = {"answer": "RAG 适合知识库", "status": "ok",
+            "plan": ["先检索", "再总结"],
+            "steps": [{"type": "plan", "steps": ["先检索", "再总结"]},
+                      {"type": "final", "text": "RAG 适合知识库"}]}
+    d = ev.score_run(item, good)
+    assert d["plan_hit"] is True and d["plan_steps"] == 2 and d["passed"] is True
+
+    no_plan = {"answer": "RAG 适合知识库", "status": "ok", "plan": [], "steps": []}
+    d2 = ev.score_run(item, no_plan)
+    assert d2["plan_hit"] is False and d2["passed"] is False
+
+    # 有 plan 但没写进 steps 轨迹也算不通过
+    untraced = {"answer": "RAG 适合知识库", "status": "ok",
+                "plan": ["先检索", "再总结"],
+                "steps": [{"type": "final", "text": "RAG 适合知识库"}]}
+    assert ev.score_run(item, untraced)["plan_hit"] is False
+
+
+def test_evaluate_forwards_with_plan_only_for_planning_items(ev):
+    seen = []
+
+    def runner(question, max_steps=5, with_plan=False):
+        seen.append((question, with_plan))
+        return {"answer": "RAG 检索", "status": "ok", "steps": [], "plan": []}
+
+    items = [
+        {"id": "q1", "question": "普通题", "expect_keywords": ["RAG"], "expect_tools": []},
+        {"id": "p1", "question": "规划题", "with_plan": True, "expect_keywords": ["RAG"],
+         "expect_tools": [], "min_plan_steps": 2},
+    ]
+    ev.evaluate(items, runner=runner)
+    assert seen == [("普通题", False), ("规划题", True)]
