@@ -57,12 +57,14 @@ def get_automation(aid):
         conn.close()
 
 
-def create_automation(user_id, query, interval_minutes=1440):
+def create_automation(user_id, query, interval_minutes=1440, kind="qa", hours=24,
+                      save_to_kb=0):
     conn = get_connection()
     try:
         cur = conn.execute(
-            "INSERT INTO automations (user_id, query, interval_minutes) VALUES (?, ?, ?)",
-            (user_id, query, interval_minutes),
+            "INSERT INTO automations (user_id, query, interval_minutes, kind, hours, save_to_kb) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (user_id, query, interval_minutes, kind, hours, 1 if save_to_kb else 0),
         )
         conn.commit()
         return cur.lastrowid
@@ -85,11 +87,53 @@ def delete_automation(aid, user_id=None):
         conn.close()
 
 
+def _run_briefing(row):
+    """跑一次行业简报：生成简报（可选保存到知识库）→ 通知。"""
+    from backend import briefing
+    hours = int(row.get("hours") or 24)
+    result = briefing.generate_briefing(hours=hours, use_llm=True)
+    answer = result.get("markdown") or ""
+    saved = None
+    if row.get("save_to_kb"):
+        saved = briefing.save_briefing_result(row["user_id"], result)
+
+    conn = get_connection()
+    try:
+        conn.execute(
+            "UPDATE automations SET last_run_at = ?, last_result = ? WHERE id = ?",
+            (_now().isoformat(), answer, row["id"]),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    text = (f"🤖 定时行业简报（近 {hours} 小时）：{result.get('headline') or ''}\n"
+            f"{(result.get('overview') or '')[:200]}")
+    if saved:
+        if saved.get("duplicate"):
+            text += "\n知识库已有同名简报，已跳过保存"
+        else:
+            text += f"\n已保存到知识库（文档 #{saved.get('document_id')}）"
+    from backend import notifications
+    notifications.add(row["user_id"], text)
+
+    _maybe_webhook(text)
+    out = {"id": row["id"], "kind": "briefing", "query": row.get("query") or "",
+           "answer": answer, "headline": result.get("headline") or "",
+           "overview": result.get("overview") or ""}
+    if saved:
+        out["saved"] = saved
+    return out
+
+
 def run_automation(aid):
-    """立刻跑一次：answer_question(query) → 存 last_result / last_run_at → 插通知。"""
+    """立刻跑一次：按 kind 跑 RAG 问答或行业简报 → 存 last_result → 插通知。"""
     row = get_automation(aid)
     if row is None:
         return None
+    if (row.get("kind") or "qa") == "briefing":
+        return _run_briefing(row)
+
     from backend.rag_sevice import answer_question
 
     result = answer_question(question=row["query"], top_k=3, think=False,

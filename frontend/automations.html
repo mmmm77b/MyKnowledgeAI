@@ -21,6 +21,10 @@
             width: 110px; font-size: 14px; padding: 9px 12px;
             border: 1px solid #d0d7de; border-radius: 8px; font-family: inherit;
         }
+        .auto-form select {
+            font-size: 14px; padding: 9px 10px; border: 1px solid #d0d7de;
+            border-radius: 8px; font-family: inherit; background: #fff;
+        }
         .auto-form button, .btn {
             font-size: 13px; padding: 8px 14px; border-radius: 8px;
             border: 1px solid #1f2328; background: #1f2328; color: #fff; cursor: pointer;
@@ -55,14 +59,26 @@
         <div class="page-head">
             <h1>定时研究</h1>
             <p class="sub">
-                设一条问题，后台每隔 N 分钟自动跑一次 RAG 问答，结果存在这里（跑完会出站内通知）。
+                设置一条定时任务：可以是定时 RAG 问答，也可以是定时行业简报（热点聚合 + LLM 摘要，可选保存到知识库）。
+                后台每隔 N 分钟自动跑一次，结果存在这里（跑完会出站内通知）。
             </p>
         </div>
 
         <div class="auto-form">
+            <select id="auto-kind" title="任务类型">
+                <option value="qa">定时研究（RAG 问答）</option>
+                <option value="briefing">行业简报（热点 + LLM 摘要）</option>
+            </select>
             <input id="auto-q" type="text" placeholder="要定期研究的问题，比如「本周 AI 热点」">
+            <input id="auto-hours" type="number" value="24" min="1" max="720"
+                   title="简报统计窗口（小时）" style="display:none;">
             <input id="auto-min" type="number" value="1440" min="1" max="43200" title="间隔（分钟）">
             <button id="auto-create">＋ 新建</button>
+        </div>
+        <div class="msg" id="auto-save-row" style="display:none;margin:-10px 0 10px;">
+            <label style="cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
+                <input type="checkbox" id="auto-save"> 简报保存到知识库（同名/同内容自动去重）
+            </label>
         </div>
         <div class="msg" id="auto-msg"></div>
 
@@ -72,7 +88,7 @@
 </div>
 
 <script src="js/shell.js?v=35"></script>
-<script src="js/automations.js?v=34"></script>
+<script src="js/automations.js?v=35"></script>
 
 </body>
 

@@ -532,6 +532,13 @@ def _migration_019_agent_approvals(conn):
     )
 
 
+def _migration_020_automation_briefing(conn):
+    """定时任务支持行业简报：automations 增加 kind / hours / save_to_kb。"""
+    _ensure_column(conn, "automations", "kind", "TEXT DEFAULT 'qa'")
+    _ensure_column(conn, "automations", "hours", "INTEGER DEFAULT 24")
+    _ensure_column(conn, "automations", "save_to_kb", "INTEGER DEFAULT 0")
+
+
 MIGRATIONS = [
     (1, "baseline: documents/chunks/sources/items/ingest_tasks/sessions/messages/chunk_vec/crawl_lock",
      _migration_001_baseline),
@@ -553,6 +560,7 @@ MIGRATIONS = [
     (17, "agent_role: agent_runs.agent_role（专业 Agent 角色）", _migration_017_agent_role),
     (18, "mcp_call_logs: MCP Server 调用日志", _migration_018_mcp_call_logs),
     (19, "agent_approvals: Agent 工具权限确认", _migration_019_agent_approvals),
+    (20, "automation_briefing: automations.kind/hours/save_to_kb", _migration_020_automation_briefing),
 ]
 
 
@@ -623,6 +631,14 @@ def _pg_init():
             conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER DEFAULT 0")
         except Exception as exc:
             print(f"[pg_init] content_agent 列补齐失败：{exc}")
+            conn.rollback()
+        # v20 定时行业简报的列（老库补列）
+        try:
+            conn.execute("ALTER TABLE automations ADD COLUMN IF NOT EXISTS kind TEXT DEFAULT 'qa'")
+            conn.execute("ALTER TABLE automations ADD COLUMN IF NOT EXISTS hours INTEGER DEFAULT 24")
+            conn.execute("ALTER TABLE automations ADD COLUMN IF NOT EXISTS save_to_kb INTEGER DEFAULT 0")
+        except Exception as exc:
+            print(f"[pg_init] automation_briefing 列补齐失败：{exc}")
             conn.rollback()
         for version, name in PG_MIGRATION_ROWS:
             conn.execute(

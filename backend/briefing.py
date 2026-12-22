@@ -167,9 +167,8 @@ def generate_briefing(hours=24, limit=15, use_llm=True):
     return result
 
 
-def save_briefing(user_id=0, hours=24, limit=15, use_llm=True):
-    """生成简报并保存为知识库文档（同用户同名去重）。"""
-    result = generate_briefing(hours=hours, limit=limit, use_llm=use_llm)
+def save_briefing_result(user_id, result):
+    """把已生成的简报保存为知识库文档（同用户同名/同内容去重）。"""
     markdown = result["markdown"]
     title = f"AI 行业简报 · {result['date']}（近 {result['hours']} 小时）"
     md5 = hashlib.md5(markdown.encode("utf-8")).hexdigest()
@@ -211,3 +210,9 @@ def save_briefing(user_id=0, hours=24, limit=15, use_llm=True):
         "message": "简报已保存到知识库",
         "date": result["date"],
     }
+
+
+def save_briefing(user_id=0, hours=24, limit=15, use_llm=True):
+    """生成简报并保存为知识库文档（同用户同名去重）。"""
+    result = generate_briefing(hours=hours, limit=limit, use_llm=use_llm)
+    return save_briefing_result(user_id, result)

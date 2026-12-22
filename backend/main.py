@@ -2238,8 +2238,11 @@ def web_search_api(q: str, top_k: int = 5):
 # ==================== 自动化（定时研究） ====================
 
 class AutomationIn(BaseModel):
-    query: str
+    query: str = ""
     interval_minutes: int = 1440
+    kind: str = "qa"
+    hours: int = 24
+    save_to_kb: bool = False
 
 
 @app.get("/automations")
@@ -2255,15 +2258,27 @@ def api_list_automations(request: Request, limit: int = 0, offset: int = 0):
 
 @app.post("/automations")
 def api_create_automation(payload: AutomationIn, request: Request):
-    if not payload.query.strip():
-        raise HTTPException(status_code=400, detail="query 不能为空")
+    kind = (payload.kind or "qa").strip()
+    if kind not in ("qa", "briefing"):
+        raise HTTPException(status_code=400, detail="kind 只能是 qa 或 briefing")
     if payload.interval_minutes < 1 or payload.interval_minutes > 43200:
         raise HTTPException(status_code=400, detail="interval_minutes 必须在 1 到 43200 之间")
+    if kind == "briefing" and (payload.hours < 1 or payload.hours > 720):
+        raise HTTPException(status_code=400, detail="hours 必须在 1 到 720 之间")
+    query = payload.query.strip()
+    if kind == "qa" and not query:
+        raise HTTPException(status_code=400, detail="query 不能为空")
+    if kind == "briefing" and not query:
+        query = f"AI 行业简报（近 {payload.hours} 小时）"
     from backend import automations
-    aid = automations.create_automation(_uid(request), payload.query.strip(),
-                                        payload.interval_minutes)
-    return {"id": aid, "query": payload.query.strip(),
-            "interval_minutes": payload.interval_minutes}
+    aid = automations.create_automation(
+        _uid(request), query, payload.interval_minutes,
+        kind=kind, hours=payload.hours, save_to_kb=payload.save_to_kb,
+    )
+    return {"id": aid, "query": query,
+            "interval_minutes": payload.interval_minutes,
+            "kind": kind, "hours": payload.hours,
+            "save_to_kb": bool(payload.save_to_kb)}
 
 
 @app.delete("/automations/{aid}")

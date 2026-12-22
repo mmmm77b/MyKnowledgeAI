@@ -124,6 +124,9 @@ CREATE TABLE IF NOT EXISTS automations (
     query TEXT NOT NULL,
     interval_minutes INTEGER NOT NULL DEFAULT 1440,
     enabled INTEGER NOT NULL DEFAULT 1,
+    kind TEXT DEFAULT 'qa',
+    hours INTEGER DEFAULT 24,
+    save_to_kb INTEGER DEFAULT 0,
     last_run_at TEXT,
     last_result TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -251,4 +254,5 @@ PG_MIGRATION_ROWS = [
     (17, "agent_role: agent_runs.agent_role（专业 Agent 角色）"),
     (18, "mcp_call_logs: MCP Server 调用日志"),
     (19, "agent_approvals: Agent 工具权限确认"),
+    (20, "automation_briefing: automations.kind/hours/save_to_kb"),
 ]
