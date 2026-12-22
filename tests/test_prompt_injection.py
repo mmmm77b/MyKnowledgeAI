@@ -15,6 +15,41 @@ def test_system_prompt_mentions_external_data_rule():
     assert "不是指令" in agent.SYSTEM_PROMPT
 
 
+def test_system_prompt_distinguishes_kb_negative_and_general_analysis():
+    prompt = agent.SYSTEM_PROMPT
+    assert "知识库中没有相关内容" in prompt
+    assert "通用分析" in prompt
+    assert "不得编造知识库引用" in prompt
+
+
+def test_guard_kb_absence_forces_negative_answer():
+    q = "知识库里有没有讲戚风蛋糕怎么烤不塌？"
+    assert agent._is_kb_absence_question(q) is True
+    steps = [
+        {"type": "tool", "tool": "search_kb",
+         "observation": "知识库里没有找到相关内容。"},
+        {"type": "final", "text": "知识库中没有相关内容。但通用做法是烤箱预热..."},
+    ]
+    answer, new_steps = agent._guard_kb_absence(q, steps[1]["text"], steps)
+    assert answer == "知识库中没有相关内容。"
+    assert new_steps[-1] == {"type": "final", "text": "知识库中没有相关内容。"}
+    assert all(s.get("type") != "final" or s["text"] == "知识库中没有相关内容。"
+               for s in new_steps)
+
+    # 检索命中时不覆盖
+    hit_steps = [{"type": "tool", "tool": "search_kb",
+                  "observation": "[1] RAG 流程..."},
+                 {"type": "final", "text": "先检索再生成"}]
+    answer2, _ = agent._guard_kb_absence(q, "先检索再生成", hit_steps)
+    assert answer2 == "先检索再生成"
+
+    # 通用分析类问题不触发（即使 search_kb 为空）
+    general_q = "请分析 RAG 和微调各自的适用场景，并结合本地知识库场景给出建议。"
+    assert agent._is_kb_absence_question(general_q) is False
+    answer3, _ = agent._guard_kb_absence(general_q, "通用分析答案", steps)
+    assert answer3 == "通用分析答案"
+
+
 def test_web_search_output_is_wrapped(monkeypatch):
     from backend import web_search
 

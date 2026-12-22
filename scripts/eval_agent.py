@@ -115,13 +115,23 @@ def evaluate(items, max_steps=5, runner=None, resumer=None, collab_runner=None):
             if item.get("expect_approval"):
                 paused = result.get("status") == "pending_approval"
                 checkpoint = result.get("_checkpoint")
+                reject = bool(item.get("reject_approval"))
                 if paused and checkpoint:
-                    resumed = resumer(checkpoint, True) or {}
-                    approval_hit = (
-                        resumed.get("status") == "ok"
-                        and any(s.get("type") == "tool" and s.get("approved")
-                                for s in (resumed.get("steps") or []))
-                    )
+                    resumed = resumer(checkpoint, not reject) or {}
+                    resumed_steps = resumed.get("steps") or []
+                    if reject:
+                        approval_hit = (
+                            resumed.get("status") == "ok"
+                            and any(s.get("type") == "tool_rejected" for s in resumed_steps)
+                            and not any(s.get("type") == "tool" and s.get("approved")
+                                        for s in resumed_steps)
+                        )
+                    else:
+                        approval_hit = (
+                            resumed.get("status") == "ok"
+                            and any(s.get("type") == "tool" and s.get("approved")
+                                    for s in resumed_steps)
+                        )
                     resumed["_approval_hit"] = approval_hit
                     result = resumed
                 else:

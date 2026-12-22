@@ -105,6 +105,8 @@ def test_agent_eval_set_file_is_valid(ev):
                                       "coder", "knowledge", "web_reader")
         if it.get("expect_approval"):
             assert it.get("approval_tools")
+        if it.get("reject_approval"):
+            assert it.get("expect_approval")
         if it.get("collaborate"):
             assert it.get("min_subtasks", 2) >= 2
 
@@ -237,3 +239,37 @@ def test_evaluate_collab_dispatch(ev):
     details = ev.evaluate(items, runner=runner, collab_runner=collab_runner)
     assert details[0]["passed"] is True and details[0]["subtasks"] == 2
     assert seen == [("协作题", 5)]
+
+
+def test_evaluate_reject_approval_flow(ev, monkeypatch):
+    monkeypatch.delenv("MKAI_AGENT_APPROVAL_TOOLS", raising=False)
+    seen = {}
+
+    def runner(question, max_steps=5):
+        return {"answer": "", "status": "pending_approval", "steps": [],
+                "_checkpoint": {"q": question}, "role": "general"}
+
+    def resumer(checkpoint, approved):
+        seen["approved"] = approved
+        return {
+            "answer": "已拒绝执行该工具，无法检索知识库。", "status": "ok",
+            "role": "general",
+            "steps": [{"type": "tool_rejected", "tool": "search_kb"},
+                      {"type": "final"}],
+        }
+
+    item = {"id": "a2", "question": "审批拒绝题", "approval_tools": "search_kb",
+            "expect_approval": True, "reject_approval": True,
+            "expect_keywords": ["拒绝", "无法"], "expect_tools": []}
+    details = ev.evaluate([item], runner=runner, resumer=resumer)
+    assert seen["approved"] is False
+    assert details[0]["approval_hit"] is True and details[0]["passed"] is True
+
+    # 拒绝题但轨迹里出现已批准 tool 步骤 → 不通过
+    def resumer_bad(checkpoint, approved):
+        return {"answer": "已拒绝执行该工具", "status": "ok", "role": "general",
+                "steps": [{"type": "tool", "tool": "search_kb", "approved": True},
+                          {"type": "tool_rejected"}, {"type": "final"}]}
+
+    details2 = ev.evaluate([item], runner=runner, resumer=resumer_bad)
+    assert details2[0]["approval_hit"] is False and details2[0]["passed"] is False

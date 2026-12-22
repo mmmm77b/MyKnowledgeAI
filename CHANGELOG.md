@@ -7,6 +7,8 @@
 
 ### Improved
 
+- **Agent 评估集 v5**：新增 `researcher` / `web_reader` 角色路由题 2 道与审批拒绝题 1 道（共 15 题）；`scripts/eval_agent.py` 支持 `reject_approval`（恢复时传 `approved=False`，要求轨迹含 `tool_rejected` 且没有已批准 `tool` 步骤）；`tests/test_eval_agent.py` 补拒绝流程与校验测试；真实 Ollama 评测 15/15（平均 2.27 步、平均约 27.1 秒）
+- **Agent 负例兜底**：提示词区分“知识库内容问答”（无资料只答「知识库中没有相关内容」）与“通用分析/对比/选型”（无资料可说明后基于通用知识作答，不得编造引用）；新增确定性兜底 `_guard_kb_absence`，知识库类问题且 search_kb 全部无结果时强制截断为固定回答并替换 final 步骤，防止模型追加通用做法泄漏
 - **自动化执行历史**：新增 `automation_runs` 表（迁移 v21，PG 同步）记录每次执行的任务/用户/类型/状态/结果（截断 2 万字）/错误/耗时；`run_automation` 成功或失败均落历史（失败不更新 `last_run_at` 以便下轮重试并原样抛错）；新增 `GET /automations/runs?limit=` 与 `GET /automations/{aid}/runs?limit=`（用户隔离、404/400 校验）；定时研究页每条任务新增“历史”按钮展开最近 5 次执行（automations.js v37）
 - **定时任务管理增强**：新增 `PATCH /automations/{id}`，支持部分更新 `enabled` / `interval_minutes` / `query` / `hours` / `save_to_kb`（按用户隔离 404、范围与空 query 校验 400，briefing 空标题自动命名）；`automations.update_automation` 白名单字段更新；定时研究页每条任务新增“停用/启用”“改间隔”，简报任务新增“改窗口”按钮（automations.js v36）
 - **定时行业简报**：`automations` 新增 `kind`（qa/briefing）、`hours`、`save_to_kb`（迁移 v20，PG 同步）；`POST /automations` 支持创建行业简报定时任务（`query` 可留空自动命名、`hours` 1–720 校验）；`run_automation` 按 `kind` 执行 `briefing.generate_briefing`，可选调用 `briefing.save_briefing_result` 保存到知识库（同用户同名/同内容去重），结果写入 `last_result` 并发站内通知；`briefing` 拆分 `save_briefing_result` 避免重复生成；定时研究页新增任务类型选择、统计窗口、保存到知识库开关与类型展示（automations.js v35）
