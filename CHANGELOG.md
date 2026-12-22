@@ -7,6 +7,7 @@
 
 ### Improved
 
+- **Agent 写操作与审批预览（第 1 批）**：`Tool` 新增 `risk`（read/write/destructive）/`needs_confirm`/`preview`/`idempotent` 元数据，写操作与破坏性操作强制需用户确认；新增 `backend/agent_write_tools.py` 与三个写工具 `save_note`（正文 md5 去重 + 切片入库，失败回滚）、`update_note_tags`（保留其他笔记字段，空列表清空标签）、`notify_user`（站内通知），统一返回 `{ok, result, message}` / `{ok: false, error}` 并提供人类可读预览；写工具注册进 `agent.TOOLS`（general 与 knowledge 角色可用），`_requires_approval` 同时读取 `Tool.needs_confirm` 与名称模式；审批链路补齐 `preview`：`approval_required` 步骤 / `pending` / 检查点 / `agent_approvals.preview`（迁移 v22，PG 同步）以及新增 `GET /agent/approvals/{id}`、确认接口 `decided_approval` 均返回；Agent 页步骤与确认卡片展示“操作预览”、参数折叠与「批准执行 / 拒绝」按钮（agent.js v43）
 - **Agent 评估集 v5**：新增 `researcher` / `web_reader` 角色路由题 2 道与审批拒绝题 1 道（共 15 题）；`scripts/eval_agent.py` 支持 `reject_approval`（恢复时传 `approved=False`，要求轨迹含 `tool_rejected` 且没有已批准 `tool` 步骤）；`tests/test_eval_agent.py` 补拒绝流程与校验测试；真实 Ollama 评测 15/15（平均 2.27 步、平均约 27.1 秒）
 - **Agent 负例兜底**：提示词区分“知识库内容问答”（无资料只答「知识库中没有相关内容」）与“通用分析/对比/选型”（无资料可说明后基于通用知识作答，不得编造引用）；新增确定性兜底 `_guard_kb_absence`，知识库类问题且 search_kb 全部无结果时强制截断为固定回答并替换 final 步骤，防止模型追加通用做法泄漏
 - **自动化执行历史**：新增 `automation_runs` 表（迁移 v21，PG 同步）记录每次执行的任务/用户/类型/状态/结果（截断 2 万字）/错误/耗时；`run_automation` 成功或失败均落历史（失败不更新 `last_run_at` 以便下轮重试并原样抛错）；新增 `GET /automations/runs?limit=` 与 `GET /automations/{aid}/runs?limit=`（用户隔离、404/400 校验）；定时研究页每条任务新增“历史”按钮展开最近 5 次执行（automations.js v37）

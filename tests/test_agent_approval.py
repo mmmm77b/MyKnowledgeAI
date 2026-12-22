@@ -142,3 +142,175 @@ def test_settings_approval_tools_validation(client, monkeypatch):
     assert client.put("/settings", json={"agent_approval_tools": "bad pattern!"}).status_code == 400
     many = ",".join(["x"] * 21)
     assert client.put("/settings", json={"agent_approval_tools": many}).status_code == 400
+
+
+def _fake_chat_with_args(monkeypatch, tool_name, arguments):
+    def fake_chat(messages, tools):
+        last = messages[-1].get("content") or ""
+        if last.startswith("Observation:"):
+            if "用户拒绝" in last:
+                return {"tool_calls": [], "content": "好的，不执行该工具"}
+            return {"tool_calls": [], "content": "已完成"}
+        return {"tool_calls": [{"name": tool_name, "arguments": arguments}],
+                "content": ""}
+
+    monkeypatch.setattr(agent, "chat_with_tools", fake_chat)
+
+
+def _preview_tool(calls):
+    def _fn(args):
+        calls.append(args)
+        return "已保存"
+
+    return Tool(name="save_note", desc="保存笔记", schema={"type": "object"},
+                fn=_fn, source="mcp:fs", risk="write",
+                preview=lambda a: f"新建笔记《{a.get('title')}》")
+
+
+def test_write_tool_pauses_with_human_preview(test_db, monkeypatch):
+    """真实写工具挂起审批时：pending / step / checkpoint 都带人类可读 preview。"""
+    from backend import agent_write_tools
+
+    write_tools = agent_write_tools.make_write_tools(lambda: 0)
+    monkeypatch.setattr(agent, "_mcp_loaded", True)
+    monkeypatch.setattr(agent, "TOOLS", {**agent.TOOLS, **write_tools})
+    monkeypatch.setattr(agent, "MCP_TOOLS", {})
+    monkeypatch.setattr(app_settings, "agent_approval_tools", lambda: ["save_note"])
+    _fake_chat_with_args(monkeypatch, "save_note",
+                         {"title": "RAG 笔记", "content": "正文内容", "tags": ["RAG"]})
+
+    out = agent.run_agent("帮我记一条笔记", role="general")
+    expected = "新建笔记《RAG 笔记》，正文 4 字，标签：RAG"
+    assert out["status"] == "pending_approval"
+    assert out["pending"]["preview"] == expected
+    step = next(s for s in out["steps"] if s.get("type") == "approval_required")
+    assert step["preview"] == expected
+    assert out["_checkpoint"]["preview"] == expected
+
+
+def test_approval_preview_stored_and_returned(client, test_db, monkeypatch):
+    """审批记录落库 preview；查询接口与确认接口都返回 preview。"""
+    from backend import agent_approvals
+
+    calls = []
+    monkeypatch.setattr(agent, "_mcp_loaded", True)
+    monkeypatch.setattr(agent, "MCP_TOOLS", {"save_note": _preview_tool(calls)})
+    monkeypatch.setattr(app_settings, "agent_approval_tools", lambda: ["save_note"])
+    _fake_chat_with_args(monkeypatch, "save_note", {"title": "RAG"})
+
+    body = client.post("/agent", json={"question": "保存笔记", "role": "general"}).json()
+    assert body["status"] == "pending_approval"
+    assert body["pending"]["preview"] == "新建笔记《RAG》"
+    aid = body["approval_id"]
+
+    rec = client.get(f"/agent/approvals/{aid}")
+    assert rec.status_code == 200
+    rec_body = rec.json()
+    assert rec_body["preview"] == "新建笔记《RAG》"
+    assert rec_body["status"] == "pending"
+    assert "state" not in rec_body
+    # 跨用户读不到
+    assert agent_approvals.get_approval(aid, user_id=99) is None
+
+    done = client.post(f"/agent/approvals/{aid}", json={"approved": True}).json()
+    assert done["status"] == "ok"
+    assert done["decided_approval"] == {
+        "id": aid, "tool": "save_note", "preview": "新建笔记《RAG》", "approved": True,
+    }
+    assert calls == [{"title": "RAG"}]
+    assert client.get(f"/agent/approvals/{aid}").json()["status"] == "approved"
+    assert client.get("/agent/approvals/999999").status_code == 404
+
+    # 拒绝路径也保留 preview
+    r2 = client.post("/agent", json={"question": "再保存一次", "role": "general"}).json()
+    aid2 = r2["approval_id"]
+    rej = client.post(f"/agent/approvals/{aid2}", json={"approved": False}).json()
+    assert rej["decided_approval"]["preview"] == "新建笔记《RAG》"
+    assert rej["decided_approval"]["approved"] is False
+    assert len(calls) == 1
+
+
+def test_write_tools_need_confirm_even_without_patterns(test_db, monkeypatch):
+    """写工具凭 Tool.needs_confirm 触发确认，不依赖 agent_approval_tools 配置。"""
+    monkeypatch.setattr(app_settings, "agent_approval_tools", lambda: [])
+
+    assert agent._requires_approval("save_note") is True
+    assert agent._requires_approval("update_note_tags") is True
+    assert agent._requires_approval("notify_user") is True
+    assert agent._requires_approval("search_kb") is False
+    assert agent._requires_approval("mcp__fs__read_file") is False
+
+    # 写工具只开放给 general（全部内置）与 knowledge 角色
+    assert "save_note" in agent.ROLE_TOOLS["knowledge"]
+    token = agent._CURRENT_ROLE.set("knowledge")
+    try:
+        assert "save_note" in agent._all_tools()
+    finally:
+        agent._CURRENT_ROLE.reset(token)
+    token = agent._CURRENT_ROLE.set("tutor")
+    try:
+        assert "save_note" not in agent._all_tools()
+    finally:
+        agent._CURRENT_ROLE.reset(token)
+
+
+def test_save_note_approve_executes_and_reject_does_not(client, test_db, monkeypatch):
+    """端到端：写工具挂起 → 批准后真正入库；拒绝后数据库不变；跨用户审批 404。"""
+    from backend import agent_approvals, chunk_service
+
+    chunk_calls = []
+
+    def fake_chunks(document_id, text):
+        chunk_calls.append((document_id, text))
+        return 2
+
+    monkeypatch.setattr(chunk_service, "save_document_chunks", fake_chunks)
+    monkeypatch.setattr(app_settings, "agent_approval_tools", lambda: [])
+    args = {"title": "RAG 笔记", "content": "正文内容", "tags": ["RAG"]}
+    _fake_chat_with_args(monkeypatch, "save_note", args)
+
+    def doc_count():
+        conn = test_db.get_connection()
+        try:
+            return conn.execute("SELECT COUNT(*) c FROM documents").fetchone()["c"]
+        finally:
+            conn.close()
+
+    # 批准路径
+    body = client.post("/agent", json={"question": "帮我保存这条笔记",
+                                       "role": "knowledge"}).json()
+    assert body["status"] == "pending_approval"
+    assert body["pending"]["preview"] == "新建笔记《RAG 笔记》，正文 4 字，标签：RAG"
+    assert doc_count() == 0
+    aid = body["approval_id"]
+
+    done = client.post(f"/agent/approvals/{aid}", json={"approved": True}).json()
+    assert done["status"] == "ok"
+    assert done["answer"] == "已完成"
+    assert done["decided_approval"]["preview"] == "新建笔记《RAG 笔记》，正文 4 字，标签：RAG"
+    assert doc_count() == 1
+    assert len(chunk_calls) == 1
+    conn = test_db.get_connection()
+    try:
+        row = conn.execute("SELECT title, summary FROM documents").fetchone()
+        assert row["title"] == "RAG 笔记"
+        assert "RAG" in row["summary"]
+    finally:
+        conn.close()
+
+    # 拒绝路径
+    body2 = client.post("/agent", json={"question": "再保存一条笔记",
+                                        "role": "knowledge"}).json()
+    aid2 = body2["approval_id"]
+    rej = client.post(f"/agent/approvals/{aid2}", json={"approved": False}).json()
+    assert rej["status"] == "ok"
+    assert rej["answer"] == "好的，不执行该工具"
+    assert doc_count() == 1
+    assert len(chunk_calls) == 1
+
+    # 跨用户：别人的审批记录查不到也批不了
+    other = agent_approvals.create_approval(99, "save_note", args, {})
+    assert client.get(f"/agent/approvals/{other}").status_code == 404
+    assert client.post(f"/agent/approvals/{other}",
+                       json={"approved": True}).status_code == 404
+    assert doc_count() == 1

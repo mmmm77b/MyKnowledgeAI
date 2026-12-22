@@ -6,14 +6,15 @@ from datetime import datetime
 from backend.database import get_connection
 
 
-def create_approval(user_id, tool, args, state):
-    """保存一条待确认记录，返回 approval_id。"""
+def create_approval(user_id, tool, args, state, preview=""):
+    """保存一条待确认记录（含人类可读预览），返回 approval_id。"""
     conn = get_connection()
     try:
         cur = conn.execute(
-            "INSERT INTO agent_approvals (user_id, tool, args, state) VALUES (?, ?, ?, ?)",
+            "INSERT INTO agent_approvals (user_id, tool, args, state, preview) "
+            "VALUES (?, ?, ?, ?, ?)",
             (user_id, tool, json.dumps(args or {}, ensure_ascii=False),
-             json.dumps(state or {}, ensure_ascii=False)),
+             json.dumps(state or {}, ensure_ascii=False), preview or ""),
         )
         conn.commit()
         return cur.lastrowid
@@ -22,10 +23,10 @@ def create_approval(user_id, tool, args, state):
 
 
 def get_approval(approval_id, user_id=None):
-    """读取一条确认记录（含解析后的 args/state）；不存在返回 None。"""
+    """读取一条确认记录（含解析后的 args/state 与 preview）；不存在返回 None。"""
     conn = get_connection()
     try:
-        sql = ("SELECT id, user_id, tool, args, state, status, created_at, decided_at "
+        sql = ("SELECT id, user_id, tool, args, state, preview, status, created_at, decided_at "
                "FROM agent_approvals WHERE id = ?")
         params = [approval_id]
         if user_id is not None:
@@ -37,6 +38,7 @@ def get_approval(approval_id, user_id=None):
     if row is None:
         return None
     item = dict(row)
+    item["preview"] = item.get("preview") or ""
     try:
         item["args"] = json.loads(item["args"] or "{}")
     except Exception:

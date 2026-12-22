@@ -102,6 +102,12 @@ function renderStep(step) {
         tag.textContent = "需要确认：工具 " + (step.tool || "")
             + (step.role_label ? "（子 Agent：" + step.role_label + "）" : "");
         box.appendChild(tag);
+        if (step.preview) {
+            const preview = document.createElement("div");
+            preview.innerHTML = '<span class="k">操作预览：</span>';
+            preview.appendChild(document.createTextNode(step.preview));
+            box.appendChild(preview);
+        }
         const input = document.createElement("div");
         input.innerHTML = '<span class="k">参数：</span>';
         input.appendChild(document.createTextNode(step.input || ""));
@@ -191,18 +197,46 @@ async function loadAgentStats() {
 function showApprovalPrompt(data) {
     if (!data || data.status !== "pending_approval" || !data.approval_id) return false;
     const pending = data.pending || {};
-    agentAnswer.style.display = "";
-    agentAnswer.textContent = "需要确认是否执行工具：" + (pending.tool || "")
-        + "\n参数：" + JSON.stringify(pending.args || {}, null, 2);
-    const box = document.createElement("div");
-    box.className = "step";
-    box.style.cssText = "margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;";
-    const tip = document.createElement("span");
-    tip.className = "msg";
-    tip.textContent = "该工具命中“需要确认”规则，确认后才会继续执行。";
+    agentAnswer.style.display = "none";
+
+    const card = document.createElement("div");
+    card.className = "step approval-card";
+    card.style.cssText = "border-color:#f59e0b;background:#fffbeb;";
+
+    const tag = document.createElement("span");
+    tag.className = "tag";
+    tag.textContent = "等待确认";
+    card.appendChild(tag);
+
+    const title = document.createElement("div");
+    title.style.cssText = "font-weight:600;margin-top:6px;";
+    title.textContent = "Agent 想执行写操作：" + (pending.tool || "");
+    card.appendChild(title);
+
+    if (pending.preview) {
+        const preview = document.createElement("div");
+        preview.style.cssText = "margin-top:6px;";
+        preview.innerHTML = '<span class="k">操作预览：</span>';
+        preview.appendChild(document.createTextNode(pending.preview));
+        card.appendChild(preview);
+    }
+
+    const details = document.createElement("details");
+    details.style.cssText = "margin-top:6px;";
+    const summary = document.createElement("summary");
+    summary.className = "k";
+    summary.textContent = "查看参数";
+    details.appendChild(summary);
+    const pre = document.createElement("pre");
+    pre.textContent = JSON.stringify(pending.args || {}, null, 2);
+    details.appendChild(pre);
+    card.appendChild(details);
+
+    const actions = document.createElement("div");
+    actions.style.cssText = "margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;";
     const allow = document.createElement("button");
     allow.type = "button";
-    allow.textContent = "允许执行";
+    allow.textContent = "批准执行";
     allow.style.cssText = "min-height:30px;padding:4px 12px;font-size:13px;";
     const deny = document.createElement("button");
     deny.type = "button";
@@ -210,10 +244,15 @@ function showApprovalPrompt(data) {
     deny.style.cssText = "min-height:30px;padding:4px 12px;font-size:13px;";
     allow.addEventListener("click", function () { decideApproval(data.approval_id, true); });
     deny.addEventListener("click", function () { decideApproval(data.approval_id, false); });
-    box.appendChild(tip);
-    box.appendChild(allow);
-    box.appendChild(deny);
-    agentSteps.appendChild(box);
+    const tip = document.createElement("span");
+    tip.className = "msg";
+    tip.textContent = "确认前不会执行；拒绝后 Agent 会说明原因或给出替代方案。";
+    actions.appendChild(allow);
+    actions.appendChild(deny);
+    actions.appendChild(tip);
+    card.appendChild(actions);
+
+    agentSteps.appendChild(card);
     return true;
 }
 

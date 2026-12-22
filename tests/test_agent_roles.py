@@ -62,7 +62,8 @@ def test_general_role_has_all_builtin_tools(no_mcp, monkeypatch):
     monkeypatch.setattr(agent, "chat_with_tools", fake_chat_tools)
     out = agent.run_agent("你好", role="general")
     assert out["role"] == "general"
-    assert captured["tools"] == ["fetch_url", "remember", "search_kb", "summarize", "web_search"]
+    assert captured["tools"] == ["fetch_url", "notify_user", "remember", "save_note",
+                                 "search_kb", "summarize", "update_note_tags", "web_search"]
 
 
 def test_auto_role_routes_and_injects_tutor_prompt(no_mcp, monkeypatch):

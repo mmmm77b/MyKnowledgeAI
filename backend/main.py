@@ -1858,7 +1858,8 @@ def run_agent(payload: AgentRequest, request: Request):
         from backend import agent_approvals
         pending = result.get("pending") or {}
         result["approval_id"] = agent_approvals.create_approval(
-            uid, pending.get("tool", ""), pending.get("args") or {}, checkpoint)
+            uid, pending.get("tool", ""), pending.get("args") or {}, checkpoint,
+            preview=pending.get("preview") or "")
     return result
 
 
@@ -1961,12 +1962,24 @@ def continue_agent_run(run_id: int, payload: AgentContinueRequest, request: Requ
         from backend import agent_approvals
         pending = result.get("pending") or {}
         result["approval_id"] = agent_approvals.create_approval(
-            uid, pending.get("tool", ""), pending.get("args") or {}, checkpoint)
+            uid, pending.get("tool", ""), pending.get("args") or {}, checkpoint,
+            preview=pending.get("preview") or "")
     return result
 
 
 class AgentApprovalIn(BaseModel):
     approved: bool
+
+
+@app.get("/agent/approvals/{approval_id}")
+def get_agent_approval(approval_id: int, request: Request):
+    """查看一条待确认/已处理的审批记录（含人类可读预览，不含内部检查点）。"""
+    from backend import agent_approvals
+    approval = agent_approvals.get_approval(approval_id, user_id=_uid(request))
+    if approval is None:
+        raise HTTPException(status_code=404, detail="待确认记录不存在")
+    return {key: approval.get(key) for key in
+            ("id", "tool", "args", "preview", "status", "created_at", "decided_at")}
 
 
 @app.post("/agent/approvals/{approval_id}")
@@ -2019,11 +2032,18 @@ def decide_agent_approval(approval_id: int, payload: AgentApprovalIn, request: R
     result["run_id"] = run_id
     result["decided_approval_id"] = approval_id
     result["approved"] = bool(payload.approved)
+    result["decided_approval"] = {
+        "id": approval_id,
+        "tool": approval.get("tool", ""),
+        "preview": approval.get("preview", ""),
+        "approved": bool(payload.approved),
+    }
     checkpoint_new = result.pop("_checkpoint", None)
     if result.get("status") == "pending_approval" and checkpoint_new is not None:
         pending = result.get("pending") or {}
         result["approval_id"] = agent_approvals.create_approval(
-            uid, pending.get("tool", ""), pending.get("args") or {}, checkpoint_new)
+            uid, pending.get("tool", ""), pending.get("args") or {}, checkpoint_new,
+            preview=pending.get("preview") or "")
     return result
 
 
