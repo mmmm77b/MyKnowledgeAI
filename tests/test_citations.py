@@ -41,8 +41,9 @@ def test_parse_citations_no_markers():
 
 def test_build_context_numbers_sources():
     ctx = rag_sevice._build_context(RESULTS)
-    assert ctx.startswith("[1] ")
-    assert "\n\n[2] " in ctx
+    assert ctx.startswith('<document index="1">')
+    assert "[1] " in ctx
+    assert '\n\n<document index="2">' in ctx
 
 
 def test_answer_question_includes_citations(monkeypatch):
