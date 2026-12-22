@@ -83,3 +83,19 @@ test("search-filters: 日期范围校验", () => {
     assert.equal(api.validateDateRange({ date_from: "2026-12-01" }), "");
     assert.equal(api.validateDateRange({}), "");
 });
+
+test("search-filters: 知识空间 space_id 拼进参数并支持 0（未分组）", () => {
+    const api = load();
+    const params = new URLSearchParams(api.buildSearchParams({
+        query: "RAG",
+        space_id: " 7 ",
+    }));
+    assert.equal(params.get("space_id"), "7");
+    assert.equal(api.hasActiveFilters({ space_id: "7" }), true);
+
+    const zero = new URLSearchParams(api.buildSearchParams({ query: "RAG", space_id: "0" }));
+    assert.equal(zero.get("space_id"), "0");
+    assert.equal(api.hasActiveFilters({ space_id: 0 }), true);
+    assert.equal(api.hasActiveFilters({ space_id: "" }), false);
+    assert.deepEqual({ ...api.normalizeFilters({ space_id: 0, tag: "" }) }, { space_id: "0" });
+});

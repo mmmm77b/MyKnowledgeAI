@@ -570,6 +570,24 @@ def _migration_023_agent_approval_session(conn):
     _ensure_column(conn, "agent_approvals", "session_id", "INTEGER DEFAULT 0")
 
 
+def _migration_024_spaces(conn):
+    """知识空间（多知识库）：spaces 表 + documents.space_id（0 = 未分组）。"""
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS spaces (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER DEFAULT 0,
+            name TEXT NOT NULL,
+            description TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE (user_id, name)
+        )
+    """)
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_spaces_user ON spaces(user_id, id)"
+    )
+    _ensure_column(conn, "documents", "space_id", "INTEGER DEFAULT 0")
+
+
 MIGRATIONS = [
     (1, "baseline: documents/chunks/sources/items/ingest_tasks/sessions/messages/chunk_vec/crawl_lock",
      _migration_001_baseline),
@@ -597,6 +615,7 @@ MIGRATIONS = [
      _migration_022_agent_approval_preview),
     (23, "agent_approval_session: agent_approvals.session_id（审批关联会话）",
      _migration_023_agent_approval_session),
+    (24, "spaces: 知识空间（spaces 表 + documents.space_id）", _migration_024_spaces),
 ]
 
 
@@ -675,6 +694,12 @@ def _pg_init():
             conn.execute("ALTER TABLE automations ADD COLUMN IF NOT EXISTS save_to_kb INTEGER DEFAULT 0")
         except Exception as exc:
             print(f"[pg_init] automation_briefing 列补齐失败：{exc}")
+            conn.rollback()
+        # v24 知识空间列（老库补列）
+        try:
+            conn.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS space_id INTEGER DEFAULT 0")
+        except Exception as exc:
+            print(f"[pg_init] spaces 列补齐失败：{exc}")
             conn.rollback()
         for version, name in PG_MIGRATION_ROWS:
             conn.execute(

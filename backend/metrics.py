@@ -114,6 +114,7 @@ _BUSINESS_HELP = {
     "mkai_mcp_calls": "MCP 调用日志数",
     "mkai_agent_approvals_pending": "待确认 Agent 审批数",
     "mkai_memories": "用户长期记忆数",
+    "mkai_spaces": "知识空间数",
     "mkai_schema_version": "数据库 schema 版本",
 }
 
@@ -163,6 +164,7 @@ def collect_business_metrics():
             "mkai_agent_approvals_pending": _count(
                 conn, "agent_approvals", "status = 'pending'"),
             "mkai_memories": _count(conn, "memories"),
+            "mkai_spaces": _count(conn, "spaces"),
             "mkai_schema_version": schema_version,
         }
     finally:

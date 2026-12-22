@@ -19,6 +19,7 @@ from backend import hotspot
 from backend import scheduler
 from backend import sources_config
 from backend import session_store
+from backend import spaces
 from backend.logging_utils import get_logger
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -876,34 +877,39 @@ def _parse_note(summary):
 
 
 @app.get("/documents")
-def list_documents(request: Request, limit: int = 0, offset: int = 0):
+def list_documents(request: Request, limit: int = 0, offset: int = 0,
+                   space_id: int | None = None):
     """知识库列表：带笔记摘要、标签、片段数，前端直接渲染。
 
     分页：limit=0（默认）返回全部（向后兼容）；limit>0 时只返回 [offset, offset+limit)。
     返回里 total 是总数，documents 是当前这一页。
     只返回当前用户的文档（多用户隔离；没开鉴权时 user_id=0）。
+    space_id 可选：0 = 未分组，>0 = 指定知识空间；不传 = 全部。
     """
     if limit < 0 or offset < 0:
         raise HTTPException(status_code=400, detail="limit / offset 不能为负")
     if limit > 200:
         raise HTTPException(status_code=400, detail="limit 最大 200")
+    if space_id is not None and space_id < 0:
+        raise HTTPException(status_code=400, detail="space_id 不能为负")
 
+    sql = """
+        SELECT d.id, d.title, d.filename, d.source_url, d.created_at, d.summary,
+               (SELECT MAX(i.published_at) FROM items i WHERE i.document_id = d.id)
+                   AS published_at,
+               d.status, d.recommend, d.enrich, d.enrich_error, d.space_id,
+               COUNT(c.id) AS chunk_count
+        FROM documents d
+        LEFT JOIN chunks c ON c.document_id = d.id
+        WHERE d.user_id = ?
+    """
+    args = [_uid(request)]
+    if space_id is not None:
+        sql += " AND COALESCE(d.space_id, 0) = ?"
+        args.append(space_id)
+    sql += " GROUP BY d.id ORDER BY d.id DESC"
     with get_connection() as conn:
-        rows = conn.execute(
-            """
-            SELECT d.id, d.title, d.filename, d.source_url, d.created_at, d.summary,
-                   (SELECT MAX(i.published_at) FROM items i WHERE i.document_id = d.id)
-                       AS published_at,
-                   d.status, d.recommend, d.enrich, d.enrich_error,
-                   COUNT(c.id) AS chunk_count
-            FROM documents d
-            LEFT JOIN chunks c ON c.document_id = d.id
-            WHERE d.user_id = ?
-            GROUP BY d.id
-            ORDER BY d.id DESC
-            """,
-            (_uid(request),),
-        ).fetchall()
+        rows = conn.execute(sql, args).fetchall()
 
     documents = []
     for row in rows:
@@ -925,6 +931,7 @@ def list_documents(request: Request, limit: int = 0, offset: int = 0):
             "domain": note.get("domain", ""),
             "enrich": row["enrich"] or "done",
             "enrich_error": row["enrich_error"] or "",
+            "space_id": row["space_id"] or 0,
         })
 
     total = len(documents)
@@ -967,6 +974,82 @@ def list_tags(request: Request, limit: int = 50):
     }
 
 
+class SpaceCreate(BaseModel):
+    """POST /spaces 请求体：空间名称 + 可选说明。"""
+    name: str
+    description: str = ""
+
+
+class SpaceUpdate(BaseModel):
+    """PATCH /spaces/{id} 请求体：只改传了的字段。"""
+    name: str | None = None
+    description: str | None = None
+
+
+class DocumentSpaceUpdate(BaseModel):
+    """PATCH /documents/{id}/space 请求体：0 = 未分组。"""
+    space_id: int = 0
+
+
+@app.get("/spaces")
+def list_spaces(request: Request):
+    """当前用户的知识空间列表（含未分组文档数）。"""
+    uid = _uid(request)
+    items = spaces.list_spaces(user_id=uid)
+    return {
+        "total": len(items),
+        "ungrouped": spaces.ungrouped_count(user_id=uid),
+        "spaces": items,
+    }
+
+
+@app.post("/spaces")
+def create_space(payload: SpaceCreate, request: Request):
+    """新建知识空间。"""
+    try:
+        space = spaces.create_space(payload.name, payload.description, user_id=_uid(request))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return space
+
+
+@app.patch("/spaces/{space_id}")
+def update_space(space_id: int, payload: SpaceUpdate, request: Request):
+    """修改知识空间名称/说明。"""
+    fields = payload.model_dump(exclude_unset=True)
+    try:
+        space = spaces.update_space(
+            space_id, name=fields.get("name"), description=fields.get("description"),
+            user_id=_uid(request),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if space is None:
+        raise HTTPException(status_code=404, detail="知识空间不存在")
+    return space
+
+
+@app.delete("/spaces/{space_id}")
+def delete_space(space_id: int, request: Request):
+    """删除知识空间：其中文档移回未分组，不删除文档。"""
+    if not spaces.delete_space(space_id, user_id=_uid(request)):
+        raise HTTPException(status_code=404, detail="知识空间不存在")
+    return {"deleted": True, "space_id": space_id}
+
+
+@app.patch("/documents/{document_id}/space")
+def update_document_space(document_id: int, payload: DocumentSpaceUpdate, request: Request):
+    """把文档归到某个知识空间（space_id=0 移回未分组）。"""
+    try:
+        result = spaces.set_document_space(document_id, payload.space_id,
+                                           user_id=_uid(request))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if result is None:
+        raise HTTPException(status_code=404, detail="文档不存在")
+    return result
+
+
 # 获取指定文档内容
 @app.get("/documents/{document_id}")
 def get_document(document_id: int, request: Request):
@@ -976,7 +1059,7 @@ def get_document(document_id: int, request: Request):
             SELECT id, filename, title, content, source_url, summary, created_at,
                    (SELECT MAX(i.published_at) FROM items i WHERE i.document_id = documents.id)
                        AS published_at,
-                   status, recommend, enrich, enrich_error
+                   status, recommend, enrich, enrich_error, space_id
             FROM documents
             WHERE id = ? AND user_id = ?
             """,
@@ -1211,6 +1294,7 @@ def search_knowledge(
     date_from: str = "",
     date_to: str = "",
     source: str = "",
+    space_id: int | None = None,
 ):
     if not query.strip():
         raise HTTPException(
@@ -1223,9 +1307,13 @@ def search_knowledge(
             status_code=400,
             detail="top_k 必须在 1 到 20 之间"
         )
+    if space_id is not None and space_id < 0:
+        raise HTTPException(status_code=400, detail="space_id 不能为负")
 
     filters = {k: v for k, v in (("tag", tag), ("date_from", date_from),
                                   ("date_to", date_to), ("source", source)) if v}
+    if space_id is not None:
+        filters["space_id"] = str(space_id)
     from backend import app_settings
     results = hybrid_search(
         query=query,
@@ -1252,16 +1340,23 @@ class ChatRequest(BaseModel):
     think: bool = False  # 是否让 qwen3 先思考；开了首字要等 8 秒
     session_id: int = None  # 可选：多轮对话的会话 id，不传则单轮
     published_within_hours: int = 0  # 0 = 全部知识；否则只检索近期发布资讯
+    space_id: int | None = None  # 可选：只检索指定知识空间（0 = 未分组）
 
 
 def _chat_filters(payload):
     hours = payload.published_within_hours
     if hours < 0 or hours > 720:
         raise HTTPException(status_code=400, detail="published_within_hours 必须在 0 到 720 之间")
-    if not hours:
-        return None
-    published_from = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
-    return {"published_from": published_from}
+    filters = {}
+    if hours:
+        filters["published_from"] = (
+            datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+    space_id = getattr(payload, "space_id", None)
+    if space_id is not None:
+        if space_id < 0:
+            raise HTTPException(status_code=400, detail="space_id 不能为负")
+        filters["space_id"] = str(space_id)
+    return filters or None
 
 # 注册 POST 接口，地址 /chat
 @app.post("/chat")

@@ -8,6 +8,10 @@ const qEl = document.getElementById("q");
 let DOCS = [];
 let TAGS = [];
 let ACTIVE_TAG = "";
+let SPACES = [];
+let UNGROUPED_COUNT = 0;
+// null = 全部知识库；0 = 未分组；>0 = 指定知识空间 id
+let ACTIVE_SPACE = null;
 
 
 // ---------------------------------------------------------------- 工具
@@ -147,6 +151,13 @@ function renderCard(doc) {
         meta.appendChild(chip);
     });
 
+    if (Number(doc.space_id || 0) > 0) {
+        const spaceChip = document.createElement("span");
+        spaceChip.className = "chip";
+        spaceChip.textContent = "空间：" + spaceName(doc.space_id);
+        meta.appendChild(spaceChip);
+    }
+
     const statusLabel = { active: "", pending: "待分类", skipped: "已跳过" }[doc.status] || "";
     const enrichLabel = { pending: "分析中…", running: "分析中…",
                           error: "分析失败" }[doc.enrich] || "";
@@ -235,6 +246,7 @@ async function toggleDetail(doc, card) {
         detail.innerHTML = "";
         renderNote(detail, data);
         renderRaw(detail, data);
+        renderSpaceSelect(detail, data);
         renderActions(detail, data, card);
         renderRelated(detail, data);
     } catch (error) {
@@ -514,6 +526,164 @@ async function removeDocument(data, card, button) {
 }
 
 
+// ---------------------------------------------------------------- 知识空间
+
+function spaceName(spaceId) {
+    const id = Number(spaceId || 0);
+    if (!id) return "未分组";
+    const found = SPACES.find(function (item) { return Number(item.id) === id; });
+    return found ? found.name : "空间 #" + id;
+}
+
+
+function spaceQuery() {
+    if (ACTIVE_SPACE === null) return "";
+    return "?space_id=" + encodeURIComponent(String(ACTIVE_SPACE));
+}
+
+
+async function loadSpaces() {
+    try {
+        const response = await fetch(API + "/spaces");
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        const data = await response.json();
+        SPACES = data.spaces || [];
+        UNGROUPED_COUNT = data.ungrouped || 0;
+    } catch (error) {
+        SPACES = [];
+        UNGROUPED_COUNT = 0;
+    }
+    if (ACTIVE_SPACE !== null && ACTIVE_SPACE > 0 &&
+        !SPACES.some(function (item) { return Number(item.id) === ACTIVE_SPACE; })) {
+        ACTIVE_SPACE = null;
+    }
+}
+
+
+function renderSpaceFilter() {
+    const select = document.getElementById("space-filter");
+    const delBtn = document.getElementById("space-delete");
+    if (!select) return;
+    select.innerHTML = "";
+    const allOpt = document.createElement("option");
+    allOpt.value = "";
+    allOpt.textContent = "全部知识库";
+    select.appendChild(allOpt);
+    const ungroupedOpt = document.createElement("option");
+    ungroupedOpt.value = "0";
+    ungroupedOpt.textContent = "未分组 (" + UNGROUPED_COUNT + ")";
+    select.appendChild(ungroupedOpt);
+    SPACES.forEach(function (item) {
+        const opt = document.createElement("option");
+        opt.value = String(item.id);
+        opt.textContent = item.name + " (" + (item.document_count || 0) + ")";
+        select.appendChild(opt);
+    });
+    select.value = ACTIVE_SPACE === null ? "" : String(ACTIVE_SPACE);
+    if (delBtn) delBtn.hidden = !(ACTIVE_SPACE !== null && ACTIVE_SPACE > 0);
+}
+
+
+async function createSpace() {
+    const input = document.getElementById("space-name");
+    const msg = document.getElementById("space-msg");
+    if (!input || !msg) return;
+    const name = input.value.trim();
+    if (!name) {
+        msg.textContent = "请输入知识空间名称";
+        return;
+    }
+    msg.textContent = "创建中…";
+    try {
+        const response = await fetch(API + "/spaces", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name: name }),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || ("HTTP " + response.status));
+        input.value = "";
+        msg.textContent = "已创建知识空间「" + data.name + "」";
+        await loadSpaces();
+        renderSpaceFilter();
+    } catch (error) {
+        msg.textContent = "创建失败：" + error.message;
+    }
+}
+
+
+async function deleteActiveSpace() {
+    if (ACTIVE_SPACE === null || ACTIVE_SPACE <= 0) return;
+    const label = spaceName(ACTIVE_SPACE);
+    if (!confirm("确定删除知识空间「" + label + "」？\n空间内文档会移回未分组，不会被删除。")) return;
+    const msg = document.getElementById("space-msg");
+    try {
+        const response = await fetch(API + "/spaces/" + ACTIVE_SPACE, { method: "DELETE" });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || ("HTTP " + response.status));
+        if (msg) msg.textContent = "已删除知识空间「" + label + "」";
+        ACTIVE_SPACE = null;
+        await loadSpaces();
+        renderSpaceFilter();
+        await load();
+    } catch (error) {
+        if (msg) msg.textContent = "删除失败：" + error.message;
+    }
+}
+
+
+function renderSpaceSelect(container, data) {
+    const bar = document.createElement("div");
+    bar.className = "actions";
+
+    const label = document.createElement("label");
+    label.style.cssText = "font-size:12px;color:#656d76;display:inline-flex;align-items:center;gap:6px;";
+    label.textContent = "所属知识空间 ";
+    const select = document.createElement("select");
+    select.setAttribute("aria-label", "所属知识空间");
+    select.style.cssText = "font-size:12px;padding:4px 8px;border:1px solid #d0d7de;border-radius:7px;font-family:inherit;background:#fff;";
+    [{ id: 0, name: "未分组" }].concat(SPACES).forEach(function (item) {
+        const opt = document.createElement("option");
+        opt.value = String(item.id);
+        opt.textContent = item.name;
+        select.appendChild(opt);
+    });
+    select.value = String(Number(data.space_id || 0));
+    label.appendChild(select);
+    bar.appendChild(label);
+
+    const msg = document.createElement("span");
+    msg.className = "msg";
+    bar.appendChild(msg);
+
+    select.addEventListener("change", async function () {
+        const target = Number(select.value || 0);
+        msg.textContent = "保存中…";
+        try {
+            const response = await fetch(API + "/documents/" + data.id + "/space", {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ space_id: target }),
+            });
+            const res = await response.json();
+            if (!response.ok) throw new Error(res.detail || ("HTTP " + response.status));
+            data.space_id = res.space_id;
+            const doc = DOCS.find(function (item) { return Number(item.id) === Number(data.id); });
+            if (doc) doc.space_id = res.space_id;
+            msg.textContent = "已更新";
+            await loadSpaces();
+            renderSpaceFilter();
+            renderList();
+        } catch (error) {
+            msg.textContent = "保存失败：" + error.message;
+            select.value = String(Number(data.space_id || 0));
+        }
+    });
+
+    container.appendChild(bar);
+}
+
+
 // ---------------------------------------------------------------- 标签筛选
 
 function renderTagFilter() {
@@ -602,7 +772,9 @@ async function loadTags() {
 async function load() {
     listEl.innerHTML = '<div class="empty">加载中…</div>';
     try {
-        const response = await fetch(API + "/documents");
+        await loadSpaces();
+        renderSpaceFilter();
+        const response = await fetch(API + "/documents" + spaceQuery());
         if (!response.ok) throw new Error("HTTP " + response.status);
         const data = await response.json();
         DOCS = data.documents || [];
@@ -621,6 +793,24 @@ document.getElementById("reload").addEventListener("click", function () {
     load();
     loadStats();
 });
+const spaceFilterEl = document.getElementById("space-filter");
+if (spaceFilterEl) {
+    spaceFilterEl.addEventListener("change", function () {
+        ACTIVE_SPACE = spaceFilterEl.value === "" ? null : Number(spaceFilterEl.value);
+        renderSpaceFilter();
+        load();
+    });
+}
+const spaceCreateBtn = document.getElementById("space-create");
+if (spaceCreateBtn) spaceCreateBtn.addEventListener("click", createSpace);
+const spaceNameInput = document.getElementById("space-name");
+if (spaceNameInput) {
+    spaceNameInput.addEventListener("keydown", function (event) {
+        if (event.key === "Enter") { event.preventDefault(); createSpace(); }
+    });
+}
+const spaceDeleteBtn = document.getElementById("space-delete");
+if (spaceDeleteBtn) spaceDeleteBtn.addEventListener("click", deleteActiveSpace);
 
 
 // ---------------------------------------------------------------- 上传 / 视频 / 语义搜索
@@ -837,6 +1027,7 @@ async function semanticSearch() {
         source: (document.getElementById("semantic-source") || {}).value || "",
         date_from: (document.getElementById("semantic-from") || {}).value || "",
         date_to: (document.getElementById("semantic-to") || {}).value || "",
+        space_id: ACTIVE_SPACE === null ? "" : String(ACTIVE_SPACE),
     };
     const helper = window.MKAI_SEARCH_FILTERS;
     if (helper) {
@@ -862,6 +1053,9 @@ async function semanticSearch() {
             const labels = [];
             if (active.tag) labels.push("标签：" + active.tag);
             if (active.source) labels.push("来源：" + active.source);
+            if (active.space_id !== undefined && active.space_id !== "") {
+                labels.push("空间：" + spaceName(Number(active.space_id)));
+            }
             if (active.date_from) labels.push("从 " + active.date_from);
             if (active.date_to) labels.push("到 " + active.date_to);
             const note = document.createElement("div");
@@ -929,6 +1123,12 @@ async function openDocumentFromSearch(documentId) {
     // 清除本地筛选，避免搜索结果对应的文档卡片被隐藏。
     qEl.value = "";
     ACTIVE_TAG = "";
+    if (ACTIVE_SPACE !== null &&
+        !DOCS.some(function (item) { return Number(item.id) === Number(documentId); })) {
+        ACTIVE_SPACE = null;
+        renderSpaceFilter();
+        await load();
+    }
     renderTagFilter();
     renderList();
     const card = Array.from(listEl.querySelectorAll(".card")).find(function (item) {

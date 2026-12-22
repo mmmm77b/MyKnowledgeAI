@@ -18,7 +18,17 @@ CREATE TABLE IF NOT EXISTS documents (
     user_id INTEGER DEFAULT 0,
     status TEXT DEFAULT 'active',
     md5 TEXT,
-    recommend TEXT
+    recommend TEXT,
+    space_id INTEGER DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS spaces (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER DEFAULT 0,
+    name TEXT NOT NULL,
+    description TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (user_id, name)
 );
 
 CREATE TABLE IF NOT EXISTS chunks (
@@ -248,6 +258,7 @@ CREATE INDEX IF NOT EXISTS idx_learning_plans_user ON learning_plans(user_id, id
 CREATE INDEX IF NOT EXISTS idx_memories_user ON memories(user_id, id);
 CREATE INDEX IF NOT EXISTS idx_mcp_call_logs_kind ON mcp_call_logs(kind, id);
 CREATE INDEX IF NOT EXISTS idx_agent_approvals_user ON agent_approvals(user_id, id);
+CREATE INDEX IF NOT EXISTS idx_spaces_user ON spaces(user_id, id);
 """
 
 # sqlite MIGRATIONS 的三条（版本、名字）——PG 建完表后写进 schema_migrations
@@ -272,4 +283,5 @@ PG_MIGRATION_ROWS = [
     (21, "automation_runs: 自动化执行历史"),
     (22, "agent_approval_preview: agent_approvals.preview（操作预览）"),
     (23, "agent_approval_session: agent_approvals.session_id（审批关联会话）"),
+    (24, "spaces: 知识空间（spaces 表 + documents.space_id）"),
 ]

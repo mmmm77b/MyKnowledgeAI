@@ -84,6 +84,8 @@ def test_business_metrics_endpoint_counts(client, test_db):
             "VALUES (0, 'save_note', '{}', 'pending', 'pending')")
         conn.execute(
             "INSERT INTO memories (user_id, content) VALUES (0, '偏好简洁')")
+        conn.execute(
+            "INSERT INTO spaces (user_id, name) VALUES (0, 'RAG 专题')")
         conn.commit()
     finally:
         conn.close()
@@ -105,6 +107,7 @@ def test_business_metrics_endpoint_counts(client, test_db):
     assert "mkai_mcp_calls 1" in text
     assert "mkai_agent_approvals_pending 1" in text
     assert "mkai_memories 1" in text
+    assert "mkai_spaces 1" in text
     assert "# TYPE mkai_documents gauge" in text
     assert "mkai_schema_version" in text
     # 原有 HTTP/检索指标仍在
@@ -116,7 +119,8 @@ def test_business_metrics_empty_db(test_db):
     assert data["mkai_documents"] == 0
     assert data["mkai_agent_runs"] == 0
     assert data["mkai_agent_runs_by_status"] == {}
-    assert data["mkai_schema_version"] >= 23
+    assert data["mkai_spaces"] == 0
+    assert data["mkai_schema_version"] >= 24
     text = metrics.render()
     assert text.endswith("\n")
     assert "mkai_documents 0" in text

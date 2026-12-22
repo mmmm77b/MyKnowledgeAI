@@ -1,6 +1,6 @@
 // 知识库语义搜索的元数据筛选参数构造（纯函数，可在 node:vm 中单测）
 (function (root) {
-    const FILTER_KEYS = ["tag", "source", "date_from", "date_to"];
+    const FILTER_KEYS = ["tag", "source", "date_from", "date_to", "space_id"];
 
     function normalizeFilters(input) {
         const data = input || {};

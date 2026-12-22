@@ -297,6 +297,7 @@ def _allowed_document_ids(user_id=None, filters=None):
       date_from  —— 文档 created_at >= 该日期（'2026-12-01'）
       date_to    —— 文档 created_at <= 该日期（含当天）
       source     —— source_url 的 host 包含它（如 'qbitai.com'）
+      space_id   —— 文档所属知识空间（0 = 未分组；只接受整数）
       published_from / published_to —— 关联资讯的 published_at 时间范围
 
     返回 set[int] 或 None。
@@ -309,12 +310,20 @@ def _allowed_document_ids(user_id=None, filters=None):
     source = (filters.get("source") or "").strip().lower()
     published_from = (filters.get("published_from") or "").strip()
     published_to = (filters.get("published_to") or "").strip()
-    if not (tag or date_from or date_to or source or published_from or published_to):
+    space_id = None
+    raw_space = filters.get("space_id")
+    if raw_space is not None and str(raw_space).strip() != "":
+        try:
+            space_id = int(raw_space)
+        except (TypeError, ValueError):
+            space_id = None
+    if not (tag or date_from or date_to or source or space_id is not None
+            or published_from or published_to):
         return None
 
     conn = get_connection()
     try:
-        sql = "SELECT id, summary, created_at, source_url FROM documents"
+        sql = "SELECT id, summary, created_at, source_url, space_id FROM documents"
         args = []
         if user_id is not None:
             sql += " WHERE user_id = ?"
@@ -338,6 +347,8 @@ def _allowed_document_ids(user_id=None, filters=None):
         if date_to and str(row["created_at"] or "")[:10] > date_to:
             continue
         if source and source not in str(row["source_url"] or "").lower():
+            continue
+        if space_id is not None and int(row["space_id"] or 0) != space_id:
             continue
         allowed.add(row["id"])
 
@@ -393,7 +404,7 @@ def hybrid_search(query, top_k=3, use_rerank=False, user_id=None, filters=None):
 
     开了 use_rerank 时：多召回一些候选 -> RRF 融合 -> LLM 重排 -> 截 top_k。
     user_id 给了 → 只在该用户的文档里检索（多用户数据隔离）。
-    filters 给了 → 先按元数据（tag / date_from / date_to / source）限定文档范围。
+    filters 给了 → 先按元数据（tag / date_from / date_to / source / space_id）限定文档范围。
     """
     if not (query or "").strip():
         raise ValueError("搜索问题不能为空")
