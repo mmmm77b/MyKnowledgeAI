@@ -98,6 +98,98 @@ def _esc(v):
     return str(v).replace("\\", "\\\\").replace('"', '\\"')
 
 
+# ---- 业务数据指标（只读计数，不调模型） ----
+_BUSINESS_HELP = {
+    "mkai_documents": "知识库文档数",
+    "mkai_chunks": "知识片段数",
+    "mkai_sessions": "问答会话数",
+    "mkai_messages": "问答消息数",
+    "mkai_agent_runs": "Agent 运行总数",
+    "mkai_agent_runs_by_status": "Agent 运行按状态计数",
+    "mkai_notifications": "站内通知总数",
+    "mkai_notifications_unread": "未读通知数",
+    "mkai_learning_attempts": "学习自测答题记录数",
+    "mkai_learning_plans": "学习计划数",
+    "mkai_automation_runs": "定时任务执行历史数",
+    "mkai_mcp_calls": "MCP 调用日志数",
+    "mkai_agent_approvals_pending": "待确认 Agent 审批数",
+    "mkai_memories": "用户长期记忆数",
+    "mkai_schema_version": "数据库 schema 版本",
+}
+
+
+def _count(conn, table, where="", args=()):
+    try:
+        sql = f"SELECT COUNT(*) FROM {table}"
+        if where:
+            sql += " WHERE " + where
+        row = conn.execute(sql, args).fetchone()
+        return int(row[0] or 0) if row else 0
+    except Exception:
+        return 0
+
+
+def collect_business_metrics():
+    """采集业务数据计数；返回有序 dict（测试可直接断言）。"""
+    from backend.database import get_connection
+    conn = get_connection()
+    try:
+        by_status = {}
+        try:
+            rows = conn.execute(
+                "SELECT status, COUNT(*) c FROM agent_runs GROUP BY status").fetchall()
+            for row in rows:
+                by_status[str(row["status"] or "unknown")] = int(row["c"])
+        except Exception:
+            by_status = {}
+        try:
+            row = conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()
+            schema_version = int(row[0] or 0) if row else 0
+        except Exception:
+            schema_version = 0
+        return {
+            "mkai_documents": _count(conn, "documents"),
+            "mkai_chunks": _count(conn, "chunks"),
+            "mkai_sessions": _count(conn, "sessions"),
+            "mkai_messages": _count(conn, "messages"),
+            "mkai_agent_runs": sum(by_status.values()),
+            "mkai_agent_runs_by_status": by_status,
+            "mkai_notifications": _count(conn, "notifications"),
+            "mkai_notifications_unread": _count(conn, "notifications", "read = 0"),
+            "mkai_learning_attempts": _count(conn, "learning_attempts"),
+            "mkai_learning_plans": _count(conn, "learning_plans"),
+            "mkai_automation_runs": _count(conn, "automation_runs"),
+            "mkai_mcp_calls": _count(conn, "mcp_call_logs"),
+            "mkai_agent_approvals_pending": _count(
+                conn, "agent_approvals", "status = 'pending'"),
+            "mkai_memories": _count(conn, "memories"),
+            "mkai_schema_version": schema_version,
+        }
+    finally:
+        conn.close()
+
+
+def _business_lines():
+    lines = []
+    try:
+        data = collect_business_metrics()
+    except Exception:
+        return []
+    for name, value in data.items():
+        desc = _BUSINESS_HELP.get(name)
+        if name == "mkai_agent_runs_by_status":
+            lines.append(f"# HELP {name} {desc}")
+            lines.append(f"# TYPE {name} gauge")
+            for status in sorted(value):
+                lines.append(f'{name}{{status="{_esc(status)}"}} {value[status]}')
+            continue
+        if desc:
+            lines.append(f"# HELP {name} {desc}")
+            lines.append(f"# TYPE {name} gauge")
+        lines.append(f"{name} {value}")
+    return lines
+
+
 def render():
     """输出 Prometheus 文本格式。"""
     lines = [
@@ -133,4 +225,5 @@ def render():
         lines.append("# HELP mkai_rerank_changed_top1_total Times rerank changed the top-1 result")
         lines.append("# TYPE mkai_rerank_changed_top1_total counter")
         lines.append(f"mkai_rerank_changed_top1_total {_rerank_changed_top1}")
+    lines.extend(_business_lines())
     return "\n".join(lines) + "\n"

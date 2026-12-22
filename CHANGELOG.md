@@ -7,6 +7,7 @@
 
 ### Improved
 
+- **`/metrics` 扩展业务数据指标**：`backend/metrics.py` 的 Prometheus 输出在原有 HTTP 请求/检索/rerank 指标之后新增业务 gauge（只读计数、不调模型）：文档、片段、会话、消息、Agent 运行总数及按状态分布（`mkai_agent_runs_by_status{status=...}`）、通知总数/未读数、学习答题与计划数、自动化执行历史数、MCP 调用日志数、待确认审批数、长期记忆数、schema 版本；表缺失/DB 异常时安全跳过不影响原有指标；新增 2 项测试（端点业务计数、空库与 render）
 - **知识库筛选快捷日期与来源联动**：`frontend/js/search-filters.js` 新增 `dateRangePreset(days, now)`（含今天最近 N 天，0 表示清空）与 `sourceDomains(documents)`（从文档 `source_url` 提取去重来源域名，去掉 `www.`、忽略非法 URL）；知识库页语义筛选区新增「近 7 天 / 近 30 天 / 不限时间」快捷按钮（高亮当前预设，清空筛选同步取消）与来源域名 datalist（由已加载文档自动填充，library.js v50）；新增 2 项前端纯逻辑单测
 - **Agent 评估集 v7（写工具审批与预览）**：新增 `write_notify_reject` 与 `write_save_note_reject` 两题（共 18 题，拒绝执行不产生写入），`scripts/eval_agent.py` 支持 `expect_preview_keywords` 并在审批挂起时捕获操作预览（`_preview` / 轨迹 preview）校验 `preview_hit`；真实 Ollama 实测写工具两题 2/2（平均 3 步、约 12.4 秒，`notify_user` 与 `save_note` 均先挂起审批、预览含“发送站内通知”/“新建笔记”、拒绝后正确回复未执行）
 - **Agent 工具失败自动重试与策略提示**：新增 `_invoke_tool` 统一执行工具，只读且幂等的工具异常自动重试 1 次（写操作/破坏性操作不重试）；重试后仍失败时返回“执行出错（已重试 N 次）…请根据错误调整参数或换用其他工具，不要原样重复调用”，步骤记录 `retries` / `failed` 标记；`_node_run_tool` 与 `resume_agent_with_approval` 共用该逻辑
