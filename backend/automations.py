@@ -5,6 +5,7 @@
 """
 
 import asyncio
+import time
 from datetime import datetime, timedelta, timezone
 
 from backend.database import get_connection
@@ -124,6 +125,48 @@ def delete_automation(aid, user_id=None):
         conn.close()
 
 
+def _record_run(automation_id, user_id, kind, status, result, error, elapsed_ms):
+    """写一条自动化执行历史，返回 run_id。"""
+    conn = get_connection()
+    try:
+        cur = conn.execute(
+            "INSERT INTO automation_runs "
+            "(automation_id, user_id, kind, status, result, error, elapsed_ms) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (automation_id, user_id or 0, kind or "qa", status or "ok",
+             (result or "")[:20000], error or "", elapsed_ms),
+        )
+        conn.commit()
+        return cur.lastrowid
+    finally:
+        conn.close()
+
+
+def list_runs(automation_id=None, user_id=None, limit=20):
+    """列自动化执行历史（新的在前）；limit=0 表示全部。"""
+    conn = get_connection()
+    try:
+        sql = "SELECT * FROM automation_runs"
+        where = []
+        args = []
+        if automation_id is not None:
+            where.append("automation_id = ?")
+            args.append(automation_id)
+        if user_id is not None:
+            where.append("user_id = ?")
+            args.append(user_id)
+        if where:
+            sql += " WHERE " + " AND ".join(where)
+        sql += " ORDER BY id DESC"
+        if limit and limit > 0:
+            sql += " LIMIT ?"
+            args.append(limit)
+        rows = conn.execute(sql, args).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
 def _run_briefing(row):
     """跑一次行业简报：生成简报（可选保存到知识库）→ 通知。"""
     from backend import briefing
@@ -163,14 +206,8 @@ def _run_briefing(row):
     return out
 
 
-def run_automation(aid):
-    """立刻跑一次：按 kind 跑 RAG 问答或行业简报 → 存 last_result → 插通知。"""
-    row = get_automation(aid)
-    if row is None:
-        return None
-    if (row.get("kind") or "qa") == "briefing":
-        return _run_briefing(row)
-
+def _run_qa(row):
+    """跑一次 RAG 问答定时研究。"""
     from backend.rag_sevice import answer_question
 
     result = answer_question(question=row["query"], top_k=3, think=False,
@@ -180,7 +217,7 @@ def run_automation(aid):
     try:
         conn.execute(
             "UPDATE automations SET last_run_at = ?, last_result = ? WHERE id = ?",
-            (_now().isoformat(), answer, aid),
+            (_now().isoformat(), answer, row["id"]),
         )
         conn.commit()
     finally:
@@ -191,7 +228,31 @@ def run_automation(aid):
     notifications.add(row["user_id"], text)
 
     _maybe_webhook(text)
-    return {"id": aid, "query": row["query"], "answer": answer}
+    return {"id": row["id"], "kind": "qa", "query": row["query"], "answer": answer}
+
+
+def run_automation(aid):
+    """立刻跑一次：按 kind 跑 RAG 问答或行业简报 → 存 last_result → 插通知 → 记执行历史。"""
+    row = get_automation(aid)
+    if row is None:
+        return None
+    kind = row.get("kind") or "qa"
+    started = time.perf_counter()
+    try:
+        if kind == "briefing":
+            out = _run_briefing(row)
+        else:
+            out = _run_qa(row)
+    except Exception as exc:
+        elapsed_ms = int((time.perf_counter() - started) * 1000)
+        _record_run(aid, row.get("user_id"), kind, "error", "",
+                    f"{type(exc).__name__}: {exc}", elapsed_ms)
+        raise
+    elapsed_ms = int((time.perf_counter() - started) * 1000)
+    _record_run(aid, row.get("user_id"), kind, "ok", out.get("answer") or "",
+                "", elapsed_ms)
+    out["elapsed_ms"] = elapsed_ms
+    return out
 
 
 def _maybe_webhook(text):

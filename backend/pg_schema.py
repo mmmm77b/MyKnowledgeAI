@@ -132,6 +132,18 @@ CREATE TABLE IF NOT EXISTS automations (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS automation_runs (
+    id SERIAL PRIMARY KEY,
+    automation_id INTEGER NOT NULL,
+    user_id INTEGER DEFAULT 0,
+    kind TEXT DEFAULT 'qa',
+    status TEXT DEFAULT 'ok',
+    result TEXT,
+    error TEXT,
+    elapsed_ms INTEGER,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS feedback (
     id SERIAL PRIMARY KEY,
     user_id INTEGER DEFAULT 0,
@@ -255,4 +267,5 @@ PG_MIGRATION_ROWS = [
     (18, "mcp_call_logs: MCP Server 调用日志"),
     (19, "agent_approvals: Agent 工具权限确认"),
     (20, "automation_briefing: automations.kind/hours/save_to_kb"),
+    (21, "automation_runs: 自动化执行历史"),
 ]

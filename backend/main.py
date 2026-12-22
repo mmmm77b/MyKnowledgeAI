@@ -2322,6 +2322,28 @@ def api_update_automation(aid: int, payload: AutomationPatch, request: Request):
     return updated
 
 
+@app.get("/automations/runs")
+def api_list_automation_runs(request: Request, limit: int = 20):
+    """当前用户所有自动化任务的执行历史（新的在前）。"""
+    from backend import automations
+    if limit < 1 or limit > 100:
+        raise HTTPException(status_code=400, detail="limit 必须在 1 到 100 之间")
+    return {"runs": automations.list_runs(user_id=_uid(request), limit=limit)}
+
+
+@app.get("/automations/{aid}/runs")
+def api_list_one_automation_runs(aid: int, request: Request, limit: int = 10):
+    """某个自动化任务的执行历史（按用户隔离）。"""
+    from backend import automations
+    if limit < 1 or limit > 100:
+        raise HTTPException(status_code=400, detail="limit 必须在 1 到 100 之间")
+    row = automations.get_automation(aid)
+    if row is None or row.get("user_id") != _uid(request):
+        raise HTTPException(status_code=404, detail="自动化不存在")
+    return {"automation_id": aid,
+            "runs": automations.list_runs(automation_id=aid, limit=limit)}
+
+
 @app.delete("/automations/{aid}")
 def api_delete_automation(aid: int, request: Request):
     from backend import automations

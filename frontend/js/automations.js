@@ -164,6 +164,44 @@ function renderList(items) {
             acts.appendChild(editHours);
         }
 
+        const historyBox = document.createElement("div");
+        historyBox.style.cssText = "margin-top:8px;display:none;";
+
+        const historyBtn = document.createElement("button");
+        historyBtn.className = "btn ghost";
+        historyBtn.textContent = "历史";
+        historyBtn.addEventListener("click", async function () {
+            if (historyBox.style.display !== "none") {
+                historyBox.style.display = "none";
+                return;
+            }
+            historyBox.style.display = "";
+            historyBox.textContent = "加载中…";
+            try {
+                const data = await api("/automations/" + a.id + "/runs?limit=5");
+                const runs = data.runs || [];
+                historyBox.innerHTML = "";
+                if (!runs.length) {
+                    historyBox.textContent = "还没有执行记录";
+                    return;
+                }
+                runs.forEach(function (run) {
+                    const line = document.createElement("div");
+                    line.className = "result";
+                    line.textContent = "#" + run.id + " · " + fmtTime(run.created_at)
+                        + " · " + (run.status === "ok" ? "成功" : "失败")
+                        + (run.elapsed_ms != null ? " · " + run.elapsed_ms + " ms" : "")
+                        + "\n" + (run.status === "ok"
+                            ? (run.result || "").slice(0, 300)
+                            : (run.error || ""));
+                    historyBox.appendChild(line);
+                });
+            } catch (e) {
+                historyBox.textContent = "加载历史失败：" + e.message;
+            }
+        });
+        acts.appendChild(historyBtn);
+
         const del = document.createElement("button");
         del.className = "btn ghost";
         del.textContent = "删除";
@@ -177,6 +215,7 @@ function renderList(items) {
         acts.appendChild(del);
 
         box.appendChild(acts);
+        box.appendChild(historyBox);
         listEl.appendChild(box);
     });
 }

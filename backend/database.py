@@ -539,6 +539,27 @@ def _migration_020_automation_briefing(conn):
     _ensure_column(conn, "automations", "save_to_kb", "INTEGER DEFAULT 0")
 
 
+def _migration_021_automation_runs(conn):
+    """自动化执行历史：每次 run_automation 的成功/失败记录。"""
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS automation_runs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            automation_id INTEGER NOT NULL,
+            user_id INTEGER DEFAULT 0,
+            kind TEXT DEFAULT 'qa',
+            status TEXT DEFAULT 'ok',
+            result TEXT,
+            error TEXT,
+            elapsed_ms INTEGER,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_automation_runs_automation "
+        "ON automation_runs(automation_id, id)"
+    )
+
+
 MIGRATIONS = [
     (1, "baseline: documents/chunks/sources/items/ingest_tasks/sessions/messages/chunk_vec/crawl_lock",
      _migration_001_baseline),
@@ -561,6 +582,7 @@ MIGRATIONS = [
     (18, "mcp_call_logs: MCP Server 调用日志", _migration_018_mcp_call_logs),
     (19, "agent_approvals: Agent 工具权限确认", _migration_019_agent_approvals),
     (20, "automation_briefing: automations.kind/hours/save_to_kb", _migration_020_automation_briefing),
+    (21, "automation_runs: 自动化执行历史", _migration_021_automation_runs),
 ]
 
 

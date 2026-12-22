@@ -229,3 +229,47 @@ def test_patch_automation_api(client, monkeypatch, test_db):
     assert client.patch(f"/automations/{bid}", json={"hours": 0}).status_code == 400
     b2 = client.patch(f"/automations/{bid}", json={"query": ""})
     assert b2.status_code == 200 and "72" in b2.json()["query"]
+
+
+def test_automation_runs_recorded_and_listed(monkeypatch, client, test_db):
+    from backend import rag_sevice
+
+    monkeypatch.setattr(rag_sevice, "answer_question",
+                        lambda **kw: {"answer": "历史答案"})
+    aid = client.post("/automations",
+                      json={"query": "q", "interval_minutes": 60}).json()["id"]
+    assert client.post(f"/automations/{aid}/run").status_code == 200
+    assert client.post(f"/automations/{aid}/run").status_code == 200
+
+    runs = client.get(f"/automations/{aid}/runs?limit=5").json()["runs"]
+    assert len(runs) == 2
+    assert runs[0]["status"] == "ok" and runs[0]["result"] == "历史答案"
+    assert runs[0]["kind"] == "qa" and runs[0]["elapsed_ms"] is not None
+    all_runs = client.get("/automations/runs").json()["runs"]
+    assert len(all_runs) == 2
+
+    aid2 = automations.create_automation(99, "他人任务", 60)
+    assert client.get(f"/automations/{aid2}/runs").status_code == 404
+    assert all(r["automation_id"] == aid
+               for r in client.get("/automations/runs").json()["runs"])
+    assert client.get(f"/automations/{aid}/runs?limit=0").status_code == 400
+    assert client.get(f"/automations/{aid}/runs?limit=101").status_code == 400
+    assert client.get("/automations/99999/runs").status_code == 404
+
+
+def test_automation_run_failure_recorded(monkeypatch, test_db):
+    from backend import rag_sevice
+
+    def boom(**kw):
+        raise RuntimeError("model down")
+
+    monkeypatch.setattr(rag_sevice, "answer_question", boom)
+    aid = automations.create_automation(0, "q", 60)
+    with pytest.raises(RuntimeError):
+        automations.run_automation(aid)
+    runs = automations.list_runs(automation_id=aid)
+    assert len(runs) == 1 and runs[0]["status"] == "error"
+    assert "RuntimeError: model down" in runs[0]["error"]
+    assert runs[0]["elapsed_ms"] is not None
+    row = automations.get_automation(aid)
+    assert row["last_run_at"] is None  # 失败不更新时间，下一轮仍会重试
