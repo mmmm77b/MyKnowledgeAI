@@ -7,6 +7,7 @@
 
 ### Improved
 
+- **项目实战任务**：新增 `backend/learning.py` 的 `build_project(topic, level, top_k, user_id)` 与 `POST /learn/project`：基于知识库检索资料 + LLM 生成标题/目标/场景/交付物/3–5 步任务（含做法与验收）/整体验收标准/来源，模型输出做字段清洗与非法值兜底，无资料/模型不可用/非法 JSON 返回明确 error；知识库页学习区新增「生成实战项目」按钮与结果卡片（library.js v48）
 - **学习提醒**：新增 `backend/learning.py` 的 `reminders`（规则驱动：样本不足/正确率 <60%/超过 3 天未复习的主题 + 未完成学习计划，返回优先级、建议难度、下一步与原因）与 `notify_due_reminders`（写入站内通知，每用户每天最多一条，加锁防并发重复）；新增 `GET /learn/reminders` 与 `POST /learn/reminders/notify`；automations 后台循环每轮顺带检查并发送学习提醒；知识库页新增「学习提醒」区域（展示待复习/未完成计划、可重新学习/查看计划、一键发送到通知中心并刷新侧边栏徽标，library.js v47）
 - **全局未读通知徽标与首页通知条跳转**：新增轻量接口 `GET /notifications/unread-count`；侧边栏「通知中心」显示未读数徽标（>99 显示 99+，无未读隐藏），页面加载、窗口聚焦、每 60 秒以及通知中心操作后自动刷新（`shell.js` v37，全部页面缓存版本同步）；首页顶部通知条改为“有 N 条新通知…点击查看通知中心 →”并跳转 `notifications.html`（app.js v40）
 - **知识库标签统计与语义搜索元数据筛选**：新增 `GET /tags?limit=`（当前用户标签统计，按文档数降序、同文档重复标签只计一次、1–200 校验）；知识库页新增标签筛选条（`/tags` 前 16 个标签可点击切换过滤文档列表）与语义搜索筛选区（标签 datalist、来源域名、开始/结束日期、清空筛选），语义搜索把 `tag/source/date_from/date_to` 传给 `/search` 并展示当前筛选条件与日期范围校验；新增纯函数 `frontend/js/search-filters.js` 与 node:test 单测；`library.js` v46

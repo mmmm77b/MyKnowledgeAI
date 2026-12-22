@@ -1249,6 +1249,8 @@ async function loadLearningReminders() {
 }
 
 document.getElementById("learn-btn").addEventListener("click", learnTopic);
+const learnProjectBtn = document.getElementById("learn-project-btn");
+if (learnProjectBtn) learnProjectBtn.addEventListener("click", learnProject);
 document.getElementById("learn-topic").addEventListener("keydown", function (event) {
     if (event.key === "Enter") { event.preventDefault(); learnTopic(); }
 });
@@ -1363,6 +1365,121 @@ function renderPlan(box, data) {
         row.appendChild(mark);
         wrap.appendChild(row);
     });
+    box.appendChild(wrap);
+}
+
+async function learnProject() {
+    const topicEl = document.getElementById("learn-topic");
+    const levelEl = document.getElementById("learn-level");
+    const box = document.getElementById("learn-project-result");
+    const topic = topicEl.value.trim();
+    if (!topic) { alert("请输入想学的主题"); return; }
+    const btn = document.getElementById("learn-project-btn");
+    btn.disabled = true;
+    box.innerHTML = '<div class="msg">正在生成项目实战任务（可能要十几秒）…</div>';
+    try {
+        const response = await fetch(API + "/learn/project", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ topic: topic, level: levelEl.value, top_k: 3 }),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "HTTP " + response.status);
+        renderProject(box, data);
+    } catch (error) {
+        box.innerHTML = "";
+        const msg = document.createElement("div");
+        msg.className = "msg err";
+        msg.textContent = "生成失败：" + error.message;
+        box.appendChild(msg);
+    } finally {
+        btn.disabled = false;
+    }
+}
+
+function renderProject(box, data) {
+    box.innerHTML = "";
+    const wrap = document.createElement("div");
+    wrap.className = "note-block";
+    if (data.error) {
+        const err = document.createElement("p");
+        err.className = "msg err";
+        err.textContent = data.error;
+        wrap.appendChild(err);
+    }
+    const h = document.createElement("h3");
+    h.textContent = "项目实战 · " + (data.title || data.topic || "");
+    wrap.appendChild(h);
+    if (data.goal) {
+        const goal = document.createElement("p");
+        goal.textContent = "目标：" + data.goal;
+        wrap.appendChild(goal);
+    }
+    if (data.scenario) {
+        const scenario = document.createElement("div");
+        scenario.className = "msg";
+        scenario.textContent = "场景：" + data.scenario;
+        wrap.appendChild(scenario);
+    }
+    if ((data.deliverables || []).length) {
+        const title = document.createElement("div");
+        title.className = "msg";
+        title.style.fontWeight = "600";
+        title.textContent = "交付物";
+        wrap.appendChild(title);
+        const list = document.createElement("ul");
+        data.deliverables.forEach(function (item) {
+            const li = document.createElement("li");
+            li.className = "msg";
+            li.textContent = item;
+            list.appendChild(li);
+        });
+        wrap.appendChild(list);
+    }
+    (data.tasks || []).forEach(function (task, i) {
+        const row = document.createElement("div");
+        row.className = "note-block";
+        const t = document.createElement("p");
+        t.style.fontWeight = "600";
+        t.textContent = (i + 1) + ". " + task.title;
+        row.appendChild(t);
+        if (task.detail) {
+            const d = document.createElement("div");
+            d.className = "msg";
+            d.textContent = "要做：" + task.detail;
+            row.appendChild(d);
+        }
+        if (task.acceptance) {
+            const a = document.createElement("div");
+            a.className = "msg";
+            a.textContent = "验收：" + task.acceptance;
+            row.appendChild(a);
+        }
+        wrap.appendChild(row);
+    });
+    if ((data.acceptance || []).length) {
+        const title = document.createElement("div");
+        title.className = "msg";
+        title.style.fontWeight = "600";
+        title.textContent = "整体验收标准";
+        wrap.appendChild(title);
+        const list = document.createElement("ul");
+        data.acceptance.forEach(function (item) {
+            const li = document.createElement("li");
+            li.className = "msg";
+            li.textContent = item;
+            list.appendChild(li);
+        });
+        wrap.appendChild(list);
+    }
+    if ((data.sources || []).length) {
+        const src = document.createElement("div");
+        src.className = "msg";
+        src.textContent = "参考来源：" + data.sources.map(function (s) {
+            return s.title || ("文档 #" + (s.document_id || ""));
+        }).join("、");
+        wrap.appendChild(src);
+    }
     box.appendChild(wrap);
 }
 

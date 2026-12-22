@@ -1772,6 +1772,26 @@ def learn_plan(payload: LearnPlanRequest, request: Request):
     return plan
 
 
+class LearnProjectRequest(BaseModel):
+    topic: str
+    level: str = "beginner"
+    top_k: int = 3
+
+
+@app.post("/learn/project")
+def learn_project(payload: LearnProjectRequest, request: Request):
+    """基于知识库生成项目实战任务（标题/目标/场景/产物/分步任务与验收/整体验收）。"""
+    if not payload.topic.strip():
+        raise HTTPException(status_code=400, detail="学习主题不能为空")
+    if payload.level not in ("beginner", "intermediate", "advanced"):
+        raise HTTPException(status_code=400, detail="level 必须是 beginner / intermediate / advanced")
+    if payload.top_k < 1 or payload.top_k > 10:
+        raise HTTPException(status_code=400, detail="top_k 必须在 1 到 10 之间")
+    from backend import learning
+    return learning.build_project(payload.topic, level=payload.level,
+                                  top_k=payload.top_k, user_id=_uid(request))
+
+
 @app.get("/learn/plans")
 def learn_plans(request: Request, limit: int = 10):
     """最近保存的学习计划（含步骤）。"""

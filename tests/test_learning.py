@@ -97,6 +97,69 @@ def test_reminders_endpoint_and_notify_dedupe(client, test_db):
     assert learning.notify_due_reminders() == 0
 
 
+def test_build_project_no_sources_returns_error(monkeypatch):
+    monkeypatch.setattr(learning, "hybrid_search", lambda **kw: [])
+    out = learning.build_project("RAG 实战")
+    assert out["tasks"] == [] and out["deliverables"] == []
+    assert "没有找到" in out["error"]
+
+
+def test_build_project_returns_normalized_tasks(monkeypatch):
+    monkeypatch.setattr(learning, "hybrid_search", lambda **kw: RESULTS)
+    payload = ('{"title":"RAG 小助手","goal":"能做检索问答","scenario":"本地文档问答",'
+               '"deliverables":["可运行的检索脚本","评测报告","","额外"],'
+               '"tasks":[{"title":"准备数据","detail":"收集文档","acceptance":"能检索到片段"},'
+               '{"title":"实现检索","detail":"向量+BM25"},{"title":""},"bad"],'
+               '"acceptance":["回答带来源","负例不编造","第三","第四","第五"]}')
+    monkeypatch.setattr(learning, "chat_with_llm", lambda prompt, think=False: payload)
+
+    out = learning.build_project("RAG 实战", level="advanced")
+
+    assert out["title"] == "RAG 小助手"
+    assert out["goal"] == "能做检索问答"
+    assert out["scenario"] == "本地文档问答"
+    assert out["deliverables"] == ["可运行的检索脚本", "评测报告", "额外"]
+    assert [t["title"] for t in out["tasks"]] == ["准备数据", "实现检索"]
+    assert out["tasks"][0]["acceptance"] == "能检索到片段"
+    assert len(out["acceptance"]) == 4
+    assert out["sources"] == RESULTS and out["level"] == "advanced"
+    assert "error" not in out
+
+
+def test_build_project_invalid_model_output_returns_error(monkeypatch):
+    monkeypatch.setattr(learning, "hybrid_search", lambda **kw: RESULTS)
+    monkeypatch.setattr(learning, "chat_with_llm", lambda prompt, think=False: "not json")
+    out = learning.build_project("RAG 实战")
+    assert "没有返回合法" in out["error"] and out["tasks"] == []
+
+
+def test_build_project_model_error_returns_error(monkeypatch):
+    monkeypatch.setattr(learning, "hybrid_search", lambda **kw: RESULTS)
+
+    def boom(prompt, think=False):
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(learning, "chat_with_llm", boom)
+    out = learning.build_project("RAG 实战")
+    assert "模型不可用" in out["error"] and out["sources"] == RESULTS
+
+
+def test_learn_project_endpoint(client, monkeypatch):
+    assert client.post("/learn/project", json={"topic": "  "}).status_code == 400
+    assert client.post("/learn/project", json={"topic": "x", "level": "expert"}).status_code == 400
+    assert client.post("/learn/project", json={"topic": "x", "top_k": 0}).status_code == 400
+    monkeypatch.setattr(learning, "hybrid_search", lambda **kw: RESULTS)
+    monkeypatch.setattr(learning, "chat_with_llm", lambda prompt, think=False: (
+        '{"title":"RAG 小助手","goal":"g","scenario":"s",'
+        '"deliverables":["d"],"tasks":[{"title":"t","detail":"x","acceptance":"a"}],'
+        '"acceptance":["ok"]}'))
+    r = client.post("/learn/project", json={"topic": "RAG 实战", "level": "intermediate"})
+    assert r.status_code == 200
+    data = r.json()
+    assert data["title"] == "RAG 小助手" and data["tasks"][0]["title"] == "t"
+    assert data["level"] == "intermediate" and data["sources"] == RESULTS
+
+
 def test_extract_json_handles_code_fence():
     raw = '```json\n{"explanation": "hi", "quiz": []}\n```'
     assert learning._extract_json(raw) == {"explanation": "hi", "quiz": []}

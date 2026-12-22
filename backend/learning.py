@@ -613,6 +613,120 @@ def build_plan(topic, level="beginner", top_k=3, user_id=None):
     }
 
 
+PROJECT_PROMPT_TEMPLATE = """你是一位注重实践的技术导师。请只依据下面给出的知识库资料，为主题设计一个小而完整的项目实战任务。
+
+主题：{topic}
+难度：{level_label}
+知识库资料：
+{context}
+
+只输出一个 JSON 对象，不要输出其他文字或代码块：
+{{
+  "title": "实战项目标题（不超过 30 字）",
+  "goal": "完成后能做什么（一句话）",
+  "scenario": "项目背景/使用场景（1-2 句）",
+  "deliverables": ["可验收的产物 1", "可验收的产物 2"],
+  "tasks": [
+    {{"title": "任务标题", "detail": "具体要做的事", "acceptance": "怎么验收这一步"}}
+  ],
+  "acceptance": ["整体验收标准 1", "整体验收标准 2"]
+}}
+
+要求：
+1. 严格依据资料，不要编造资料里没有的技术细节；资料不足时在 goal 里说明。
+2. tasks 给 3-5 步，由准备到实现再到验收；deliverables 与 acceptance 各 2-4 条。
+3. 难度适配：{level_focus}
+4. 全程使用中文。
+"""
+
+
+def _normalize_str_list(items, limit=4):
+    out = []
+    for item in items if isinstance(items, list) else []:
+        text = str(item or "").strip()
+        if text:
+            out.append(text)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _normalize_project_tasks(items):
+    out = []
+    for item in items if isinstance(items, list) else []:
+        if not isinstance(item, dict):
+            continue
+        title = str(item.get("title") or "").strip()
+        if not title:
+            continue
+        out.append({
+            "title": title,
+            "detail": str(item.get("detail") or "").strip(),
+            "acceptance": str(item.get("acceptance") or "").strip(),
+        })
+        if len(out) >= 6:
+            break
+    return out
+
+
+def build_project(topic, level="beginner", top_k=3, user_id=None):
+    """生成项目实战任务（不落库）。返回 {topic, level, title, goal, scenario, deliverables, tasks, acceptance, sources}。"""
+    topic = (topic or "").strip()
+    if not topic:
+        raise ValueError("学习主题不能为空")
+    if level not in LEVELS:
+        raise ValueError("难度必须是 beginner / intermediate / advanced")
+    top_k = max(1, min(int(top_k or 3), 10))
+    results = hybrid_search(query=topic, top_k=top_k,
+                            use_rerank=app_settings.use_rerank(), user_id=user_id)
+    if not results:
+        return {"topic": topic, "level": level, "title": topic, "goal": "",
+                "scenario": "", "deliverables": [], "tasks": [], "acceptance": [],
+                "sources": [],
+                "error": "知识库中暂时没有找到与该主题相关的资料，无法生成实战项目。"}
+    guide = LEVEL_GUIDES[level]
+    prompt = PROJECT_PROMPT_TEMPLATE.format(
+        topic=topic, level_label=LEVEL_LABELS[level],
+        context=_build_context(results),
+        level_focus=guide.get("focus", ""))
+    try:
+        raw = chat_with_llm(prompt, think=False)
+    except Exception as exc:
+        return {"topic": topic, "level": level, "title": topic, "goal": "",
+                "scenario": "", "deliverables": [], "tasks": [], "acceptance": [],
+                "sources": results,
+                "error": f"模型不可用：{type(exc).__name__}: {exc}"}
+    data = _extract_json(raw)
+    if not data:
+        try:
+            raw = chat_with_llm(prompt + "\n\n注意：只输出一个合法 JSON 对象，不要代码块。",
+                                think=False)
+            data = _extract_json(raw)
+        except Exception:
+            data = None
+    if not data:
+        return {"topic": topic, "level": level, "title": topic, "goal": "",
+                "scenario": "", "deliverables": [], "tasks": [], "acceptance": [],
+                "sources": results,
+                "error": "模型没有返回合法的实战项目，请重试。"}
+    tasks = _normalize_project_tasks(data.get("tasks"))
+    if not tasks:
+        return {"topic": topic, "level": level, "title": topic, "goal": "",
+                "scenario": "", "deliverables": [], "tasks": [], "acceptance": [],
+                "sources": results,
+                "error": "模型返回的实战项目没有可用任务，请重试。"}
+    return {
+        "topic": topic, "level": level,
+        "title": str(data.get("title") or topic).strip(),
+        "goal": str(data.get("goal") or "").strip(),
+        "scenario": str(data.get("scenario") or "").strip(),
+        "deliverables": _normalize_str_list(data.get("deliverables")),
+        "tasks": tasks,
+        "acceptance": _normalize_str_list(data.get("acceptance")),
+        "sources": results,
+    }
+
+
 def save_plan(user_id, topic, level, title, goal, steps, sources=None):
     """保存学习计划，返回 plan_id。"""
     import json as _json
