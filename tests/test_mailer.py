@@ -2,6 +2,7 @@
 
 import json
 import threading
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -23,9 +24,10 @@ SMTP_ENV_KEYS = (
 
 
 @pytest.fixture(autouse=True)
-def _clean_smtp_env(monkeypatch):
+def _clean_smtp_env(monkeypatch, tmp_path):
     for key in SMTP_ENV_KEYS:
         monkeypatch.delenv(key, raising=False)
+    monkeypatch.setattr(mailer, "STATE_DIR", tmp_path)
     yield
 
 
@@ -206,6 +208,12 @@ def test_notify_subject_and_async_uses_config(monkeypatch):
     msg = created[0].message
     assert msg["Subject"].startswith("[MyKnowledgeAI] 🤖 定时研究有结果了")
     assert "第二行内容" in msg.get_content()
+    deadline = time.time() + 2
+    while time.time() < deadline and mailer.last_status()["last_source"] != "notify":
+        time.sleep(0.01)
+    st = mailer.last_status()
+    assert st["last_source"] == "notify"
+    assert st["last_attempt_at"] and st["last_error"] == ""
 
 
 def test_notifications_add_persists_and_pushes_email(test_db, monkeypatch):
@@ -257,6 +265,55 @@ def test_settings_email_status_never_returns_password(test_db, monkeypatch):
     assert email["has_password"] is True
     assert "password" not in email
     assert "super-secret-pass" not in json.dumps(data, ensure_ascii=False)
+    assert email["last_send"]["last_attempt_at"] == ""
+    assert email["last_send"]["last_error"] == ""
+
+
+def test_send_email_records_sanitized_last_status(monkeypatch):
+    monkeypatch.setattr(mailer.smtplib, "SMTP_SSL",
+                        lambda host, port, timeout=None: FakeServer([]))
+    _configure(monkeypatch)
+    assert mailer.send_email("主题", "正文", source="test") is True
+    st = mailer.last_status()
+    assert st["last_source"] == "test"
+    assert st["last_attempt_at"]
+    assert st["last_success_at"]
+    assert st["last_error"] == ""
+    first_success = st["last_success_at"]
+
+    def boom(host, port, timeout=None):
+        raise OSError("auth rejected super-secret-pass")
+
+    monkeypatch.setattr(mailer.smtplib, "SMTP_SSL", boom)
+    assert mailer.send_email("主题", "正文", source="notify") is False
+    st2 = mailer.last_status()
+    assert st2["last_source"] == "notify"
+    assert st2["last_attempt_at"]
+    assert st2["last_success_at"] == first_success
+    assert "OSError" in st2["last_error"] and "***" in st2["last_error"]
+    assert "super-secret-pass" not in st2["last_error"]
+    raw = (mailer._state_path()).read_text(encoding="utf-8")
+    assert "super-secret-pass" not in raw
+
+
+def test_settings_email_status_exposes_last_send_without_password(test_db, monkeypatch):
+    done = threading.Event()
+    monkeypatch.setattr(mailer.smtplib, "SMTP_SSL",
+                        lambda host, port, timeout=None: FakeServer([], done=done))
+    _configure(monkeypatch)
+    with TestClient(app) as client:
+        r = client.post("/settings/email/test")
+        assert r.status_code == 200
+        assert done.wait(timeout=5)
+        data = client.get("/settings").json()
+    email = data["system"]["email"]
+    last = email["last_send"]
+    assert last["last_source"] == "test"
+    assert last["last_attempt_at"] and last["last_success_at"]
+    assert last["last_error"] == ""
+    dumped = json.dumps(data, ensure_ascii=False)
+    assert "super-secret-pass" not in dumped
+    assert "password" not in email
 
 
 def test_settings_email_test_endpoint_disabled(test_db, monkeypatch):

@@ -751,6 +751,7 @@ def test_email_settings():
         "[MyKnowledgeAI] 测试邮件",
         "这是一封来自 MyKnowledgeAI 的测试邮件，说明当前 SMTP 配置可用。",
         cfg=cfg,
+        source="test",
     )
     if not ok:
         raise HTTPException(

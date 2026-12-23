@@ -14,15 +14,84 @@
 - MKAI_SMTP_TIMEOUT    连接超时秒数（默认 10）
 """
 
+import json
 import os
 import smtplib
 import threading
+from datetime import datetime, timezone
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
 
+from backend import database
 from backend.logging_utils import get_logger
 
 log = get_logger("mailer")
+
+EMAIL_STATE_NAME = "email_state.json"
+STATE_DIR = database.DATA_DIR
+_STATE_LOCK = threading.Lock()
+
+
+def _now_iso():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _state_path():
+    return STATE_DIR / EMAIL_STATE_NAME
+
+
+def load_last_status():
+    """读取最近一次 SMTP 发信状态（文件损坏/不存在按空状态）。"""
+    try:
+        data = json.loads(_state_path().read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_last_status(state):
+    path = _state_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(state or {}, ensure_ascii=False, indent=2) + "\n",
+                   encoding="utf-8")
+    tmp.replace(path)
+
+
+def last_status():
+    """给设置页/接口看的最近一次发信状态：绝不含密码等敏感配置。"""
+    st = load_last_status()
+    return {
+        "last_attempt_at": st.get("last_attempt_at") or "",
+        "last_success_at": st.get("last_success_at") or "",
+        "last_error": st.get("last_error") or "",
+        "last_source": st.get("last_source") or "",
+    }
+
+
+def _sanitize_error(exc, password=""):
+    text = f"{type(exc).__name__}: {exc}"
+    if password:
+        text = text.replace(str(password), "***")
+    return text[:300]
+
+
+def _record_result(ok, source="", error=""):
+    """记录最近一次发信结果（旁路状态，失败不影响发信本身）。"""
+    try:
+        with _STATE_LOCK:
+            st = load_last_status()
+            now = _now_iso()
+            st["last_attempt_at"] = now
+            st["last_source"] = str(source or "")[:20]
+            if ok:
+                st["last_success_at"] = now
+                st["last_error"] = ""
+            else:
+                st["last_error"] = str(error or "")[:300]
+            _save_last_status(st)
+    except Exception as exc:
+        log.warning("SMTP 发信状态写入失败（忽略）：%s", type(exc).__name__)
 
 
 def _env_bool(name, default):
@@ -87,6 +156,7 @@ def enabled():
 def public_status():
     """给设置页/接口看的配置状态：绝不包含密码原文。"""
     cfg = config()
+    last = last_status()
     if not cfg:
         return {
             "enabled": False,
@@ -98,6 +168,7 @@ def public_status():
             "from": "",
             "to": [],
             "has_password": False,
+            "last_send": last,
         }
     return {
         "enabled": True,
@@ -109,6 +180,7 @@ def public_status():
         "from": cfg["from_addr"],
         "to": list(cfg["to"]),
         "has_password": bool(cfg["password"]),
+        "last_send": last,
     }
 
 
@@ -121,7 +193,7 @@ def _subject_for(text):
     return f"[MyKnowledgeAI] {first}"
 
 
-def send_email(subject, body, cfg=None):
+def send_email(subject, body, cfg=None, source="smtp"):
     """同步发送一封邮件；失败只记日志（不抛错，不影响站内通知）。"""
     cfg = cfg or config()
     if not cfg:
@@ -150,15 +222,18 @@ def send_email(subject, body, cfg=None):
                 server.quit()
             except Exception:
                 pass
+        _record_result(True, source)
         return True
     except Exception as exc:
-        # 不带出 password：异常文本里只可能是服务器/网络信息
-        log.warning("SMTP 发送失败（站内通知已保存）：%s: %s", type(exc).__name__, exc)
+        # 不带出 password：日志与状态里的错误文本都先做脱敏
+        safe_error = _sanitize_error(exc, cfg.get("password") or "")
+        _record_result(False, source, safe_error)
+        log.warning("SMTP 发送失败（站内通知已保存）：%s", safe_error)
         return False
 
 
 def _send_in_thread(subject, body, cfg):
-    send_email(subject, body, cfg=cfg)
+    send_email(subject, body, cfg=cfg, source="notify")
 
 
 def notify(text):

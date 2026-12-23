@@ -456,6 +456,16 @@ async function renderSettings(s) {
         emailCard.appendChild(row("收件人", (email.to || []).join(", ") || "—"));
         emailCard.appendChild(row("密码", email.has_password ? "已配置（不回显）" : "未设置"));
     }
+    const lastSend = email.last_send || {};
+    if (lastSend.last_attempt_at) {
+        const sourceLabel = lastSend.last_source === "test" ? "测试发送"
+            : (lastSend.last_source === "notify" ? "通知推送" : "发送");
+        emailCard.appendChild(row("最近发信", sourceLabel + " · " + lastSend.last_attempt_at));
+        emailCard.appendChild(row("上次成功", lastSend.last_success_at || "暂无"));
+        if (lastSend.last_error) {
+            emailCard.appendChild(row("最近错误", lastSend.last_error));
+        }
+    }
     const emailMsg = document.createElement("div");
     emailMsg.className = "msg";
     if (email.enabled) {

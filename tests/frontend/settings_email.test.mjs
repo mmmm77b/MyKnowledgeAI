@@ -31,6 +31,16 @@ test("settings: 邮件状态绝不读取或展示密码原文", () => {
     assert.doesNotMatch(settingsJs, /\.password\b/);
 });
 
-test("settings: 引入升级后的 settings.js?v=48", () => {
-    assert.match(settingsHtml, /<script src="js\/settings\.js\?v=48"><\/script>/);
+test("settings: 邮件卡片展示最近发信状态与脱敏错误", () => {
+    assert.match(settingsJs, /const lastSend = email\.last_send \|\| \{\};/);
+    assert.match(settingsJs, /emailCard\.appendChild\(row\("最近发信", sourceLabel \+ " · " \+ lastSend\.last_attempt_at\)\);/);
+    assert.match(settingsJs, /emailCard\.appendChild\(row\("上次成功", lastSend\.last_success_at \|\| "暂无"\)\);/);
+    assert.match(settingsJs, /if \(lastSend\.last_error\) \{/);
+    assert.match(settingsJs, /emailCard\.appendChild\(row\("最近错误", lastSend\.last_error\)\);/);
+    assert.match(settingsJs, /lastSend\.last_source === "test" \? "测试发送"/);
+    assert.match(settingsJs, /lastSend\.last_source === "notify" \? "通知推送" : "发送"/);
+});
+
+test("settings: 引入升级后的 settings.js?v=49", () => {
+    assert.match(settingsHtml, /<script src="js\/settings\.js\?v=49"><\/script>/);
 });
