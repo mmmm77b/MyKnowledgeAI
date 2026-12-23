@@ -620,13 +620,21 @@ async function runWebSearch() {
             const box = document.createElement("div");
             box.className = "step";
 
-            const a = document.createElement("a");
-            a.href = r.url;
-            a.target = "_blank";
-            a.rel = "noopener";
-            a.textContent = "[" + (i + 1) + "] " + (r.title || r.url);
-            a.style.cssText = "font-weight:600;color:#1d4ed8;text-decoration:none;";
-            box.appendChild(a);
+            const safeUrl = MKAI_HTML.safeHttpUrl(r.url);
+            if (safeUrl) {
+                const a = document.createElement("a");
+                a.href = safeUrl;
+                a.target = "_blank";
+                a.rel = "noopener";
+                a.textContent = "[" + (i + 1) + "] " + (r.title || r.url);
+                a.style.cssText = "font-weight:600;color:#1d4ed8;text-decoration:none;";
+                box.appendChild(a);
+            } else {
+                const title = document.createElement("div");
+                title.style.cssText = "font-weight:600;";
+                title.textContent = "[" + (i + 1) + "] " + (r.title || r.url || "");
+                box.appendChild(title);
+            }
 
             const sn = document.createElement("div");
             sn.textContent = r.snippet || "";
