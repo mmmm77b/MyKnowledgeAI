@@ -1296,6 +1296,29 @@ def document_enrich_status(document_id: int, request: Request):
     return ingest_pipeline.enrich_status(document_id)
 
 
+@app.post("/documents/{document_id}/reanalyze")
+def reanalyze_document(document_id: int, request: Request):
+    """重新生成一篇文档的 AI 笔记与主线判定（仅本人；分析进行中返回 409 防并发）。"""
+    from backend import ingest_pipeline
+    uid = _uid(request)
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT id, title, content, enrich FROM documents WHERE id = ? AND user_id = ?",
+            (document_id, uid),
+        ).fetchone()
+    finally:
+        conn.close()
+    if row is None:
+        raise HTTPException(status_code=404, detail="文档不存在")
+    if (row["enrich"] or "") in ("pending", "running"):
+        raise HTTPException(status_code=409, detail="文档分析进行中，请稍后再试")
+    ingest_pipeline.start_analyze(
+        document_id, row["title"] or "", row["content"] or "", uid
+    )
+    return {"ok": True, "document_id": document_id, "enrich": "pending"}
+
+
 class NoteEdit(BaseModel):
     """PATCH /documents/{id}/note 的请求体：只改传了的字段（model_dump(exclude_unset)）。"""
     tldr: str | None = None

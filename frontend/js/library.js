@@ -479,6 +479,25 @@ function renderActions(container, data, card) {
 
     const msg = document.createElement("span");
     msg.className = "msg";
+
+    const reBtn = document.createElement("button");
+    reBtn.textContent = "重新生成笔记";
+    reBtn.addEventListener("click", async function () {
+        reBtn.disabled = true;
+        msg.textContent = "已提交，正在重新生成笔记…";
+        try {
+            const resp = await fetch(API + "/documents/" + data.id + "/reanalyze", {
+                method: "POST",
+            });
+            const result = await resp.json();
+            if (!resp.ok) throw new Error(result.detail || ("HTTP " + resp.status));
+            msg.textContent = "已提交，笔记与分类判定会在后台重新生成，稍后点「刷新」查看";
+        } catch (error) {
+            msg.textContent = "提交失败：" + error.message;
+            reBtn.disabled = false;
+        }
+    });
+    actions.appendChild(reBtn);
     actions.appendChild(msg);
 
     container.appendChild(actions);
