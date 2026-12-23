@@ -29,6 +29,12 @@ EMBED_MODEL = "bge-m3"
 results = []
 
 
+def data_dir():
+    """数据目录：MKAI_DATA_DIR 优先，否则项目下 data/（与后端 database.data_dir 一致）。"""
+    env = os.environ.get("MKAI_DATA_DIR", "").strip()
+    return Path(env) if env else (ROOT / "data")
+
+
 def ok(name, detail=""):
     results.append(("ok", name, detail, ""))
 
@@ -145,16 +151,33 @@ def check_models(ollama_up):
                  f"如果显存不够可忽略；否则执行 ollama pull {model}")
 
 
+def check_data_dir():
+    path = data_dir()
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        probe = path / f".doctor_probe_{os.getpid()}"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink()
+    except Exception as exc:
+        fail("数据目录不可写", f"{path}: {type(exc).__name__}: {exc}",
+             "检查 MKAI_DATA_DIR 路径和目录权限")
+        return
+    detail = str(path)
+    if os.environ.get("MKAI_DATA_DIR", "").strip():
+        detail += "（来自 MKAI_DATA_DIR）"
+    ok("数据目录", detail)
+
+
 def check_sources_config():
-    path = ROOT / "data" / "sources.json"
+    path = data_dir() / "sources.json"
     if not path.exists():
-        fail("缺少 data/sources.json", "采集源配置",
+        fail("缺少 sources.json", str(path),
              "从 GitHub 重新拉取该文件，或 git checkout data/sources.json")
         return
     try:
         config = json.loads(path.read_text(encoding="utf-8"))
     except Exception as exc:
-        fail("data/sources.json 不是合法 JSON", str(exc)[:80],
+        fail("sources.json 不是合法 JSON", str(exc)[:80],
              "检查文件内容，或用 git checkout 恢复")
         return
 
@@ -170,8 +193,17 @@ def check_sources_config():
         ok("采集源配置", f"{len(enabled)}/{len(sources)} 个启用")
 
 
+def _latest_schema_version():
+    """当前代码期望的最新 schema 版本（读 backend.database.MIGRATIONS）。"""
+    try:
+        from backend.database import MIGRATIONS
+        return max(version for version, _name, _fn in MIGRATIONS)
+    except Exception:
+        return None
+
+
 def check_database():
-    path = ROOT / "data" / "knowledge.db"
+    path = data_dir() / "knowledge.db"
     if not path.exists():
         warn("数据库还不存在", str(path),
              "正常：首次启动后端会自动创建")
@@ -190,6 +222,12 @@ def check_database():
                 counts[table] = conn.execute(
                     f"SELECT COUNT(*) FROM {table}"
                 ).fetchone()[0]
+        schema_version = 0
+        if "schema_migrations" in tables:
+            row = conn.execute(
+                "SELECT MAX(version) FROM schema_migrations"
+            ).fetchone()
+            schema_version = int(row[0] or 0) if row else 0
         conn.close()
     except Exception as exc:
         fail("数据库打不开", str(exc)[:80],
@@ -205,7 +243,98 @@ def check_database():
         ok("数据库",
            f"文档 {counts.get('documents', 0)} / "
            f"片段 {counts.get('chunks', 0)} / "
-           f"热点 {counts.get('items', 0)}")
+           f"热点 {counts.get('items', 0)} / "
+           f"schema v{schema_version}")
+
+    latest = _latest_schema_version()
+    if latest and schema_version < latest:
+        warn("数据库 schema 版本落后",
+             f"当前 v{schema_version}，最新 v{latest}",
+             "启动一次后端会自动跑迁移；可先备份数据库")
+
+
+def _sqlite_caps():
+    """探测 SQLite 能力：FTS5 关键词索引、sqlite-vec 向量扩展。"""
+    fts5_ok = False
+    try:
+        conn = sqlite3.connect(":memory:")
+        try:
+            conn.execute("CREATE VIRTUAL TABLE t_fts USING fts5(x)")
+            fts5_ok = True
+        finally:
+            conn.close()
+    except Exception:
+        fts5_ok = False
+
+    vec_ok = False
+    try:
+        import sqlite_vec
+        conn = sqlite3.connect(":memory:")
+        try:
+            conn.enable_load_extension(True)
+            sqlite_vec.load(conn)
+            vec_ok = True
+        finally:
+            try:
+                conn.enable_load_extension(False)
+            except Exception:
+                pass
+            conn.close()
+    except Exception:
+        vec_ok = False
+    return fts5_ok, vec_ok
+
+
+def check_sqlite_caps():
+    fts5_ok, vec_ok = _sqlite_caps()
+    if fts5_ok:
+        ok("SQLite FTS5", "关键词检索可用")
+    else:
+        warn("SQLite 缺 FTS5", "关键词检索会降级",
+             "确认所用 Python 的 sqlite3 编译了 FTS5")
+    if vec_ok:
+        ok("sqlite-vec", "向量 KNN 可用")
+    else:
+        warn("sqlite-vec 不可用", "向量检索会回退全表余弦（较慢但可用）",
+             "执行 pip install sqlite-vec 后重试")
+
+
+def check_security_config():
+    # 鉴权（MKAI_AUTH=1；密钥来自 MKAI_AUTH_SECRET 或数据目录 .auth_secret）
+    if os.environ.get("MKAI_AUTH", "0").strip() == "1":
+        if os.environ.get("MKAI_AUTH_SECRET", "").strip():
+            ok("鉴权已开启", "MKAI_AUTH=1（MKAI_AUTH_SECRET 已设置）")
+        elif (data_dir() / ".auth_secret").exists():
+            ok("鉴权已开启", "MKAI_AUTH=1（密钥来自 .auth_secret）")
+        else:
+            warn("鉴权已开启但密钥未显式设置", "MKAI_AUTH_SECRET 为空",
+                 "首次启动会自动生成 .auth_secret；建议显式设置 MKAI_AUTH_SECRET")
+    else:
+        warn("未开启鉴权", "单机默认关闭（MKAI_AUTH=0）",
+             "多用户或公网暴露时设置 MKAI_AUTH=1")
+
+    # SMTP 配置（只报主机/端口/收件人数，绝不输出密码/授权码）
+    host = (os.environ.get("MKAI_SMTP_HOST") or "").strip()
+    to = [x.strip() for x in (os.environ.get("MKAI_SMTP_TO") or "").split(",") if x.strip()]
+    if not host and not to:
+        warn("SMTP 邮件推送未配置", "可选功能，站内通知照常",
+             "需要邮件通知时设置 MKAI_SMTP_HOST / PORT / USER / PASSWORD / TO")
+    elif not host or not to:
+        missing = "MKAI_SMTP_HOST" if not host else "MKAI_SMTP_TO"
+        warn("SMTP 配置不完整", f"缺少 {missing}",
+             "补全 MKAI_SMTP_HOST 与 MKAI_SMTP_TO 后在设置页测试发送")
+    else:
+        port_env = (os.environ.get("MKAI_SMTP_PORT") or "").strip()
+        port = port_env if port_env.isdigit() else "默认(465/587)"
+        user = (os.environ.get("MKAI_SMTP_USER") or "").strip()
+        detail = f"{host}:{port}，收件人 {len(to)} 个，" + (
+            "带登录认证" if user else "无认证")
+        if user and not (os.environ.get("MKAI_SMTP_PASSWORD") or "").strip():
+            warn("SMTP 配置疑似缺密码",
+                 detail + "（已设 MKAI_SMTP_USER 但未设 MKAI_SMTP_PASSWORD）",
+                 "补全 MKAI_SMTP_PASSWORD（授权码不要写进仓库/日志）")
+        else:
+            ok("SMTP 邮件推送", detail)
 
 
 def check_ports():
@@ -255,10 +384,13 @@ def main():
     check_python()
     check_venv()
     check_dependencies()
+    check_data_dir()
     ollama_up = check_ollama_service()
     check_models(ollama_up)
     check_sources_config()
     check_database()
+    check_sqlite_caps()
+    check_security_config()
     check_ports()
     check_optional()
 
