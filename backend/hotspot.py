@@ -14,6 +14,7 @@ import re
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -260,6 +261,22 @@ def save_items(source, items):
 # ---------------------------------------------------------------- 跨进程抓取锁
 
 CRAWL_LOCK_TTL_SECONDS = 600   # 拿锁后 10 分钟有效期（防 worker 崩了锁不还）
+CRAWL_MAX_WORKERS = 3          # 单次抓取的并发源数上限（默认 3，防止打满本机/被目标站限流）
+MAX_CRAWL_WORKERS = 8          # 环境变量允许调高的硬上限
+
+
+def crawl_max_workers():
+    """抓取并发线程数：MKAI_CRAWL_WORKERS，默认 3，非法或 <1 回退 3，>8 截到 8。"""
+    raw = (os.environ.get("MKAI_CRAWL_WORKERS") or "").strip()
+    if not raw:
+        return CRAWL_MAX_WORKERS
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return CRAWL_MAX_WORKERS
+    if value < 1:
+        return CRAWL_MAX_WORKERS
+    return min(value, MAX_CRAWL_WORKERS)
 
 
 def _try_acquire_crawl_lock(owner, ttl_seconds=CRAWL_LOCK_TTL_SECONDS):
@@ -304,7 +321,8 @@ def crawl_all(only=None):
 
     抓取状态落在 crawl_status 表（多 worker 共享）；跨进程互斥仍用
     crawl_lock 表做 CAS 抢锁：抢不到说明别的进程在抓，直接返回 running，
-    不覆盖对方写入的状态。
+    不覆盖对方写入的状态。源之间用 ThreadPoolExecutor 有限并发（默认 3），
+    逐源结果按配置顺序落 status；单个源抛错只记在它自己头上，不影响其他源。
     """
     lock_owner = f"{os.getpid()}-{uuid.uuid4().hex[:8]}"
     if not _try_acquire_crawl_lock(lock_owner):
@@ -314,19 +332,14 @@ def crawl_all(only=None):
     status.update(running=True, started_at=now_iso())
     with _status_lock:
         _write_crawl_status(status)
-    try:
-        config = load_config()
-        settings = config.get("settings", {})
-        total = 0
-        for source in config.get("sources", []):
-            if not source.get("enabled"):
-                continue
-            if only and source["id"] not in only:
-                continue
+
+    def run_one(index, source, settings, results):
+        """抓一个源：抓取 → 入库 → 记健康 → 写进度；异常隔离在该源内。"""
+        local_error = ""
+        try:
             items, backend, latency, error = crawl_source(source, settings)
             ok = backend is not None
             added_here = save_items(source, items) if ok else 0
-            total += added_here
             record_health(
                 source["id"],
                 source.get("name", source["id"]),
@@ -336,27 +349,72 @@ def crawl_all(only=None):
                 latency,
                 error,
             )
-            status["sources"].append(
-                {
-                    "id": source["id"],
-                    "ok": ok,
-                    "backend": backend,
-                    "count": len(items),
-                    "added": added_here,
-                    "latency_ms": latency,
-                    "error": error,
-                }
-            )
-            status["added"] = total
-            with _status_lock:
-                _write_crawl_status(status)
+            entry = {
+                "id": source["id"],
+                "ok": ok,
+                "backend": backend,
+                "count": len(items),
+                "added": added_here,
+                "latency_ms": latency,
+                "error": error,
+            }
+        except Exception as exc:
+            entry = {
+                "id": source["id"],
+                "ok": False,
+                "backend": None,
+                "count": 0,
+                "added": 0,
+                "latency_ms": 0,
+                "error": f"{type(exc).__name__}: {exc}",
+            }
+            local_error = f"{source.get('name', source['id'])}: {entry['error']}"
+        with _status_lock:
+            results[index] = entry
+            completed = [item for item in results if item is not None]
+            status["sources"] = completed
+            status["added"] = sum(int(item.get("added") or 0) for item in completed)
+            if local_error:
+                status["error"] = (
+                    f"{status['error']} | {local_error}"
+                    if status.get("error") else local_error
+                )
+            _write_crawl_status(status)
+
+    try:
+        config = load_config()
+        settings = config.get("settings", {})
+        sources = [
+            source
+            for source in config.get("sources", [])
+            if source.get("enabled") and (not only or source["id"] in only)
+        ]
+        results = [None] * len(sources)
+        workers = min(crawl_max_workers(), len(sources)) if sources else 1
+        if workers <= 1:
+            for index, source in enumerate(sources):
+                run_one(index, source, settings, results)
+        else:
+            with ThreadPoolExecutor(
+                max_workers=workers, thread_name_prefix="crawl"
+            ) as pool:
+                futures = [
+                    pool.submit(run_one, index, source, settings, results)
+                    for index, source in enumerate(sources)
+                ]
+                for future in futures:
+                    future.result()
     except Exception as exc:
-        status["error"] = f"{type(exc).__name__}: {exc}"
+        with _status_lock:
+            message = f"{type(exc).__name__}: {exc}"
+            status["error"] = (
+                f"{status['error']} | {message}" if status.get("error") else message
+            )
     finally:
         _release_crawl_lock(lock_owner)
-        status["running"] = False
-        status["finished_at"] = now_iso()
         with _status_lock:
+            status["running"] = False
+            status["finished_at"] = now_iso()
             _write_crawl_status(status)
 
     return {"status": "done", "added": status["added"]}

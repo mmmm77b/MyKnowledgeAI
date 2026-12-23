@@ -9,6 +9,7 @@ import re
 import ipaddress
 import socket
 import ssl
+import threading
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -37,18 +38,23 @@ class _SystemTrustAdapter(HTTPAdapter):
         return super().init_poolmanager(*args, **kwargs)
 
 
-_session = None
+_session_local = threading.local()
 
 
 def get_session():
-    """全局复用一个 Session，避免每次请求都重建连接池。"""
-    global _session
-    if _session is None:
-        _session = requests.Session()
+    """每个线程复用一个 Session，避免每次请求都重建连接池。
+
+    抓取现在是有限并发（多线程），requests.Session 不保证线程安全，
+    按线程隔离后各线程有自己的连接池/Cookie 状态，互不串扰。
+    """
+    session = getattr(_session_local, "session", None)
+    if session is None:
+        session = requests.Session()
         adapter = _SystemTrustAdapter()
-        _session.mount("https://", adapter)
-        _session.mount("http://", HTTPAdapter())
-    return _session
+        session.mount("https://", adapter)
+        session.mount("http://", HTTPAdapter())
+        _session_local.session = session
+    return session
 
 
 def _is_private_ip(ip):
