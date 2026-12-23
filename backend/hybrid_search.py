@@ -16,6 +16,7 @@
 import json
 import logging
 import math
+import os
 import re
 
 from backend import retryeval
@@ -247,9 +248,32 @@ from collections import OrderedDict as _OrderedDict
 _RERANK_CACHE = _OrderedDict()     # (query, ids, prompt_hash) -> (expire_at, order_list)（LRU）
 _RERANK_CACHE_TTL = 600   # 秒
 _RERANK_CACHE_MAX = 256
+# 候选预算与超时：只把前 N 条候选交给模型（控制提示长度），超时则回退原顺序，
+# 避免一次相关性判断卡住整条检索链（默认 20 秒；MKAI_RERANK_* 可覆盖）。
+_RERANK_MAX_CANDIDATES = 12
+_RERANK_TIMEOUT = 20
 # 缓存键带 prompt 版本哈希：改了提示词后旧缓存自然失效（不会命中旧结果）
 import hashlib as _hashlib
 _RERANK_PROMPT_HASH = _hashlib.md5(_RERANK_PROMPT.encode("utf-8")).hexdigest()[:8]
+
+
+def _env_positive_int(name, default):
+    raw = (os.environ.get(name) or "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+def _rerank_max_candidates():
+    return _env_positive_int("MKAI_RERANK_MAX_CANDIDATES", _RERANK_MAX_CANDIDATES)
+
+
+def _rerank_timeout():
+    return _env_positive_int("MKAI_RERANK_TIMEOUT", _RERANK_TIMEOUT)
 
 
 def reset_rerank_cache():
@@ -262,43 +286,47 @@ def rerank(results, query):
 
     把 query + 候选片段（编号）发给模型，让它只输出能直接回答问题的编号，
     按这个顺序返回；没有相关候选时模型输出 0，此时返回 []。
-    模型异常、输出无法解析就原样返回（保守，绝不因为重排失败而丢结果）。
+    模型异常、输出无法解析、超时都原样返回（保守，绝不因为重排失败而丢结果）。
+    只把前 MKAI_RERANK_MAX_CANDIDATES（默认 12）条候选交给模型，控制耗时。
     返回结构不变（仍是 [{'chunk_id', content, score', ...}]），顺序变。
     带 TTL 缓存（同样 query + 同样候选序列 → 不再调 LLM）。
     """
     if not results:
         return results
 
+    original = results
+    judged = list(results[:max(1, _rerank_max_candidates())])
+
     import time as _time
-    ids = tuple(r.get("chunk_id") for r in results)
+    ids = tuple(r.get("chunk_id") for r in judged)
     cache_key = (query, ids, _RERANK_PROMPT_HASH)
     hit = _RERANK_CACHE.get(cache_key)
     if hit and hit[0] > _time.time():
         _RERANK_CACHE.move_to_end(cache_key)   # LRU：命中移到最新
-        return _apply_rerank_selection(results, list(hit[1]))
+        return _apply_rerank_selection(judged, list(hit[1]))
 
-    n = len(results)
+    n = len(judged)
     snippets = "\n".join(
         f'<candidate id="{i + 1}">'
         f'{item.get("content", "")[:300].replace(chr(10), " ")}'
         f'</candidate>'
-        for i, item in enumerate(results)
+        for i, item in enumerate(judged)
     )
     prompt = _RERANK_PROMPT.format(query=query, snippets=snippets)
 
     try:
-        raw = chat_with_llm(prompt, think=False)
+        raw = chat_with_llm(prompt, think=False, timeout=_rerank_timeout())
     except Exception:
-        return results
+        return original
 
     selected = _parse_rerank_selection(raw, n)
     if selected is None:
-        return results
+        return original
 
     if len(_RERANK_CACHE) >= _RERANK_CACHE_MAX:
         _RERANK_CACHE.popitem(last=False)   # LRU：淘汰最久未用的那条，不再全清
     _RERANK_CACHE[cache_key] = (_time.time() + _RERANK_CACHE_TTL, list(selected))
-    return _apply_rerank_selection(results, selected)
+    return _apply_rerank_selection(judged, selected)
 
 
 def _allowed_document_ids(user_id=None, filters=None):

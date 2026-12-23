@@ -67,6 +67,31 @@ def test_chat_with_llm_still_ollama_by_default(monkeypatch):
     assert captured["url"].endswith("/api/chat")
 
 
+def test_chat_with_llm_timeout_override(monkeypatch):
+    """timeout 参数可覆盖默认 300 秒（rerank 等短任务用）。"""
+    monkeypatch.delenv("MKAI_LLM_BASE_URL", raising=False)
+    captured = {}
+
+    def fake_post(url, **kw):
+        captured["timeout"] = kw.get("timeout")
+        return _FakeResp({"message": {"content": "ok"}})
+
+    monkeypatch.setattr(llm.requests, "post", fake_post)
+    assert llm.chat_with_llm("hi", think=False, timeout=20) == "ok"
+    assert captured["timeout"] == 20
+
+    assert llm.chat_with_llm("hi") == "ok"
+    assert captured["timeout"] == 300
+
+    monkeypatch.setenv("MKAI_LLM_BASE_URL", "http://x/v1")
+    captured.clear()
+    monkeypatch.setattr(llm.requests, "post", lambda url, **kw: (
+        captured.update(timeout=kw.get("timeout")) or
+        _FakeResp({"choices": [{"message": {"content": "ok2"}}]})))
+    assert llm.chat_with_llm("hi", timeout=9) == "ok2"
+    assert captured["timeout"] == 9
+
+
 class _FakeStreamResp:
     """context manager + iter_lines（模拟 SSE）。"""
 

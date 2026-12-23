@@ -148,3 +148,25 @@ def test_internal_error_helper_without_request(caplog):
     assert exc.status_code == 500
     assert exc.detail == "备份失败，请查看服务日志"
     assert "secret-internal-detail" in caplog.text
+
+
+def test_chat_stream_error_event_is_generic(client, monkeypatch, caplog):
+    """SSE 对话错误事件不回传异常类型/消息，只给通用文案 + request_id。"""
+    from backend import main
+
+    def boom(**kwargs):
+        raise RuntimeError("secret-internal-detail ollama http://10.0.0.1:11434")
+        yield  # pragma: no cover —— 保持生成器语义
+
+    monkeypatch.setattr(main, "answer_question_stream", boom)
+    with caplog.at_level(logging.ERROR):
+        r = client.post("/chat/stream", json={"question": "测试问题"})
+    assert r.status_code == 200
+    text = r.text
+    assert "生成回答失败" in text
+    assert "secret-internal-detail" not in text
+    assert "RuntimeError" not in text
+    rid = r.headers.get("X-Request-ID")
+    assert rid
+    assert rid in text
+    assert "secret-internal-detail" in caplog.text   # 完整异常仍进服务日志

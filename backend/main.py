@@ -120,18 +120,23 @@ def _rid(request):
     return getattr(request.state, "request_id", "")
 
 
-def _internal_error(message: str, exc: Exception, request: Request | None = None,
-                    status_code: int = 500) -> HTTPException:
-    """内部异常统一出口：完整异常只写日志，HTTP detail 不回传内部细节。
+def _internal_error_text(message: str, exc: Exception, request: Request | None = None) -> str:
+    """内部异常统一文案：完整异常只写日志，对外只给通用文案 + request_id。
 
-    不把 type(exc)/str(exc) 拼进 detail（可能泄露文件路径、SQL、上游地址等），
-    只返回通用文案 + request_id，排查时用 request_id 在日志里查完整异常。
+    不把 type(exc)/str(exc) 拼进对外文本（可能泄露文件路径、SQL、上游地址等），
+    排查时用 request_id 在日志里查完整异常。HTTP detail 与 SSE error 事件共用。
     """
     rid = _rid(request) if request is not None else ""
     log.error("%s request_id=%s: %s: %s", message, rid, type(exc).__name__, exc)
     suffix = f"（request_id={rid}）" if rid else ""
+    return f"{message}，请查看服务日志{suffix}"
+
+
+def _internal_error(message: str, exc: Exception, request: Request | None = None,
+                    status_code: int = 500) -> HTTPException:
+    """内部异常统一出口：HTTP detail 只回通用文案 + request_id。"""
     return HTTPException(status_code=status_code,
-                         detail=f"{message}，请查看服务日志{suffix}")
+                         detail=_internal_error_text(message, exc, request))
 
 
 def _uid(request) -> int:
@@ -1613,7 +1618,7 @@ def chat_stream(payload: ChatRequest, request: Request):
         except Exception as exc:
             event_queue.put({
                 "type": "error",
-                "message": f"{type(exc).__name__}: {exc}",
+                "message": _internal_error_text("生成回答失败", exc, request),
             })
         finally:
             # 无论前端是否断开、生成是否出错，都把已生成的答案存库

@@ -99,7 +99,7 @@ def test_rerank_prompt_uses_candidate_boundaries(monkeypatch):
     hs.reset_rerank_cache()
     prompts = []
 
-    def fake(prompt, think=None):
+    def fake(prompt, think=None, timeout=None):
         prompts.append(prompt)
         return "1"
 

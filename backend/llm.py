@@ -75,13 +75,13 @@ def _openai_headers():
     return headers
 
 
-def _openai_chat(messages) -> str:
+def _openai_chat(messages, timeout=300) -> str:
     response = requests.post(
         _openai_base_url() + "/chat/completions",
         headers=_openai_headers(),
         json={"model": _openai_model(), "messages": messages,
               "temperature": 0.2, "stream": False},
-        timeout=300,
+        timeout=timeout,
     )
     response.raise_for_status()
     data = response.json()
@@ -217,15 +217,17 @@ def chat_with_tools(messages, tools):
     return {"tool_calls": out, "content": msg.get("content") or ""}
 
 
-def chat_with_llm(prompt: str, think=None) -> str:
+def chat_with_llm(prompt: str, think=None, timeout=None) -> str:
     """
     调用 Ollama 本地对话模型生成回答
     参数 prompt：用户提问的文字
     参数 think：True 开思考模式；False 直接回答；None 用模型默认
+    参数 timeout：请求超时秒数；None 用默认 300 秒（短任务如 rerank 可传更小值）
     返回：模型输出的回答字符串
     """
     if _openai_base_url():
-        return _openai_chat([{"role": "user", "content": prompt}])
+        return _openai_chat([{"role": "user", "content": prompt}],
+                            timeout=300 if timeout is None else timeout)
 
     payload = {
         "model": CHAT_MODEL,
@@ -248,7 +250,7 @@ def chat_with_llm(prompt: str, think=None) -> str:
     response = requests.post(
         OLLAMA_CHAT_URL,   # 请求地址
         json=payload,      # 请求体，自动转成 json
-        timeout=300  # 超时时间，最多等待 300 秒
+        timeout=300 if timeout is None else timeout
     )
     # 如果 http 状态码是 4xx、5xx，直接抛出异常
     response.raise_for_status()

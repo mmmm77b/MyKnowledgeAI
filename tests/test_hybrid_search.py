@@ -60,7 +60,7 @@ def test_rerank_drops_candidates_the_model_does_not_select(monkeypatch):
         {"chunk_id": 3, "content": "关于兔子的文章"},
     ]
     hybrid_search.reset_rerank_cache()
-    monkeypatch.setattr(hybrid_search, "chat_with_llm", lambda prompt, think=None: "3")
+    monkeypatch.setattr(hybrid_search, "chat_with_llm", lambda prompt, think=None, timeout=None: "3")
 
     out = hybrid_search.rerank(data, "兔子")
 
@@ -73,7 +73,7 @@ def test_rerank_zero_returns_no_sources(monkeypatch):
         {"chunk_id": 2, "content": "关于狗的讲解"},
     ]
     hybrid_search.reset_rerank_cache()
-    monkeypatch.setattr(hybrid_search, "chat_with_llm", lambda prompt, think=None: "0")
+    monkeypatch.setattr(hybrid_search, "chat_with_llm", lambda prompt, think=None, timeout=None: "0")
 
     assert hybrid_search.rerank(data, "量子计算") == []
 
@@ -83,7 +83,7 @@ def test_rerank_zero_is_cached(monkeypatch):
     hybrid_search.reset_rerank_cache()
     calls = []
 
-    def fake(prompt, think=None):
+    def fake(prompt, think=None, timeout=None):
         calls.append(prompt)
         return "0"
 
@@ -101,7 +101,7 @@ def test_rerank_prompt_uses_longer_snippets(monkeypatch):
     prompts = []
     long_text = "开头" + ("无关内容" * 40) + "Redis 用 sorted set 做共享限流计数"
 
-    def fake(prompt, think=None):
+    def fake(prompt, think=None, timeout=None):
         prompts.append(prompt)
         return "1"
 
@@ -126,7 +126,7 @@ def test_rerank_reorders_by_llm(monkeypatch):
         {"chunk_id": 3, "content": "关于兔子的文章"},
     ]
     # 让模型回复"编号 3,1,2"：chunk3 排最前
-    monkeypatch.setattr(hybrid_search, "chat_with_llm", lambda prompt, think=None: "3,1,2")
+    monkeypatch.setattr(hybrid_search, "chat_with_llm", lambda prompt, think=None, timeout=None: "3,1,2")
 
     out = hybrid_search.rerank(data, "兔子")
 
@@ -137,13 +137,13 @@ def test_rerank_falls_back_to_original_when_llm_breaks(monkeypatch):
     """LLM 挂了/输出解析不了 -> 原样返回，不丢结果。"""
     data = [{"chunk_id": 1, "content": "a"}, {"chunk_id": 2, "content": "b"}]
 
-    def boom(prompt, think=None):
+    def boom(prompt, think=None, timeout=None):
         raise RuntimeError("模型不可用")
 
     monkeypatch.setattr(hybrid_search, "chat_with_llm", boom)
     assert hybrid_search.rerank(data, "q") == data
 
-    monkeypatch.setattr(hybrid_search, "chat_with_llm", lambda prompt, think=None: "胡言乱语")
+    monkeypatch.setattr(hybrid_search, "chat_with_llm", lambda prompt, think=None, timeout=None: "胡言乱语")
     assert hybrid_search.rerank(data, "q") == data
 
 
@@ -151,7 +151,7 @@ def test_rerank_single_result_still_checks_relevance(monkeypatch):
     """只有 1 条候选也要判断相关性，否则无关内容会绕过门控。"""
     called = []
 
-    def fake(prompt, think=None):
+    def fake(prompt, think=None, timeout=None):
         called.append(1)
         return "0"
 
@@ -159,6 +159,62 @@ def test_rerank_single_result_still_checks_relevance(monkeypatch):
     data = [{"chunk_id": 1, "content": "x"}]
     assert hybrid_search.rerank(data, "q") == []
     assert called == [1]
+
+
+def test_rerank_limits_candidates_to_budget(monkeypatch):
+    """候选预算：只把前 N 条交给模型，减少提示长度与耗时。"""
+    hybrid_search.reset_rerank_cache()
+    prompts = []
+
+    def fake(prompt, think=None, timeout=None):
+        prompts.append(prompt)
+        return "1"
+
+    monkeypatch.setattr(hybrid_search, "chat_with_llm", fake)
+    monkeypatch.setenv("MKAI_RERANK_MAX_CANDIDATES", "2")
+    data = [{"chunk_id": i, "content": f"片段{i}"} for i in range(1, 6)]
+
+    out = hybrid_search.rerank(data, "q")
+
+    assert [item["chunk_id"] for item in out] == [1]
+    assert '<candidate id="2">' in prompts[0]
+    assert '<candidate id="3">' not in prompts[0]
+    hybrid_search.reset_rerank_cache()
+
+
+def test_rerank_passes_timeout_to_llm(monkeypatch):
+    """rerank 走短超时（默认 20 秒），不让相关性判断卡住整条检索链。"""
+    hybrid_search.reset_rerank_cache()
+    seen = {}
+
+    def fake(prompt, think=None, timeout=None):
+        seen["think"] = think
+        seen["timeout"] = timeout
+        return "1"
+
+    monkeypatch.setattr(hybrid_search, "chat_with_llm", fake)
+    data = [{"chunk_id": 1, "content": "x"}]
+    hybrid_search.rerank(data, "q")
+    assert seen == {"think": False, "timeout": 20}
+
+    monkeypatch.setenv("MKAI_RERANK_TIMEOUT", "7")
+    hybrid_search.reset_rerank_cache()
+    hybrid_search.rerank(data, "q")
+    assert seen["timeout"] == 7
+    hybrid_search.reset_rerank_cache()
+
+
+def test_rerank_timeout_falls_back_to_original(monkeypatch):
+    """模型超时（requests.Timeout 等）→ 回退原顺序，不丢候选。"""
+    hybrid_search.reset_rerank_cache()
+
+    def boom(prompt, think=None, timeout=None):
+        raise TimeoutError("read timed out")
+
+    monkeypatch.setattr(hybrid_search, "chat_with_llm", boom)
+    data = [{"chunk_id": 1, "content": "a"}, {"chunk_id": 2, "content": "b"}]
+    assert hybrid_search.rerank(data, "q") == data
+    hybrid_search.reset_rerank_cache()
 
 
 def test_keyword_search_returns_chunk_id(test_db):
@@ -197,7 +253,7 @@ def test_rerank_cache_avoids_second_llm_call(monkeypatch):
     hs.reset_rerank_cache()
     calls = []
 
-    def fake(prompt, think=None):
+    def fake(prompt, think=None, timeout=None):
         calls.append(1)
         return "3,1,2"
 
@@ -220,7 +276,7 @@ def test_rerank_cache_lru_evicts_oldest_not_all(monkeypatch):
 
     hs.reset_rerank_cache()
     monkeypatch.setattr(hs, "_RERANK_CACHE_MAX", 2)
-    monkeypatch.setattr(hs, "chat_with_llm", lambda prompt, think=None: "1")
+    monkeypatch.setattr(hs, "chat_with_llm", lambda prompt, think=None, timeout=None: "1")
     data = [{"chunk_id": 1, "content": "x"}, {"chunk_id": 2, "content": "y"}]
     hs.rerank(data, "q1")
     hs.rerank(data, "q2")
