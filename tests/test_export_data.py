@@ -59,3 +59,36 @@ def test_export_json_is_serializable(test_db):
     _seed(test_db)
     text = json.dumps(export_data.export_json(), ensure_ascii=False)
     assert "测试文档" in text
+
+
+def test_export_json_includes_status_space_parse_meta_and_created_at(test_db):
+    from backend import spaces
+    from backend.database import get_connection
+
+    space = spaces.create_space("导出空间", user_id=0)
+    meta = {
+        "format": "pdf", "pages": 2, "ocr": True, "tables": 1,
+        "warnings": ["第 2 页文本抽取失败"], "chars": 88,
+    }
+    conn = get_connection()
+    try:
+        conn.execute(
+            "INSERT INTO documents "
+            "(filename, content, title, status, space_id, parse_meta, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (
+                "scan.pdf", "带解析元数据的正文", "扫描文档", "skipped",
+                space["id"], json.dumps(meta, ensure_ascii=False),
+                "2026-01-02 03:04:05",
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    data = export_data.export_json(user_id=0)
+    doc = next(d for d in data["documents"] if d["title"] == "扫描文档")
+    assert doc["status"] == "skipped"
+    assert doc["space_id"] == space["id"]
+    assert doc["created_at"] == "2026-01-02 03:04:05"
+    assert json.loads(doc["parse_meta"]) == meta

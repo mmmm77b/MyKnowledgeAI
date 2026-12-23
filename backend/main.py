@@ -1003,9 +1003,69 @@ def _normalize_import_summary(item: dict):
     return summary
 
 
+def _normalize_import_parse_meta(item: dict):
+    """导入的解析元数据：dict 或 JSON 字符串；不合法/缺失按 None。"""
+    raw = item.get("parse_meta")
+    meta = None
+    if isinstance(raw, dict):
+        meta = raw
+    elif isinstance(raw, str) and raw.strip():
+        try:
+            parsed = json.loads(raw)
+        except (TypeError, ValueError):
+            parsed = None
+        if isinstance(parsed, dict):
+            meta = parsed
+    if meta is None:
+        return None
+    try:
+        return json.dumps(meta, ensure_ascii=False)
+    except Exception:
+        return None
+
+
+def _normalize_import_space_id(item: dict, uid: int) -> int:
+    """导入的空间归属：只接受属于当前用户的空间，否则回退未分组 0。"""
+    raw = item.get("space_id")
+    if isinstance(raw, bool):
+        return 0
+    try:
+        space_id = int(raw)
+    except (TypeError, ValueError):
+        return 0
+    if space_id <= 0:
+        return 0
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT id FROM spaces WHERE id = ? AND user_id = ?",
+            (space_id, uid),
+        ).fetchone()
+    return space_id if row else 0
+
+
+def _normalize_import_created_at(item: dict):
+    """导入的 created_at：合法的 ISO / SQLite 时间字符串才保留，否则用当前时间。"""
+    raw = item.get("created_at")
+    if not isinstance(raw, str):
+        return None
+    value = raw.strip()
+    if not value or len(value) > 40:
+        return None
+    try:
+        text = value[:-1] + "+00:00" if value.endswith("Z") else value
+        datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    return value
+
+
 @app.post("/documents/import")
 def import_documents(payload: dict, request: Request):
-    """从 GET /export 的 JSON 导入恢复文档（按 md5 去重，保留标题/来源/笔记/标签/状态）。"""
+    """从 GET /export 的 JSON 导入恢复文档。
+
+    按 md5 去重，保留标题/来源/笔记/标签/状态、所属知识空间（仅本人）、
+    解析元数据 parse_meta 与 created_at（非法字段忽略并回退默认值）。
+    """
     import hashlib
 
     documents = payload.get("documents")
@@ -1052,17 +1112,21 @@ def import_documents(payload: dict, request: Request):
         if status not in ("active", "pending", "skipped"):
             status = "active"
         summary = _normalize_import_summary(item)
+        space_id = _normalize_import_space_id(item, uid)
+        parse_meta = _normalize_import_parse_meta(item)
+        created_at = _normalize_import_created_at(item)
 
         try:
             with get_connection() as conn:
                 cursor = conn.execute(
                     """
                     INSERT INTO documents
-                    (filename, content, user_id, title, source_url, summary, status, md5, enrich)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'done')
+                    (filename, content, user_id, title, source_url, summary, status, md5,
+                     enrich, space_id, parse_meta, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'done', ?, ?, COALESCE(?, CURRENT_TIMESTAMP))
                     """,
                     (filename, content, uid, title, source_url or None,
-                     summary, status, md5),
+                     summary, status, md5, space_id, parse_meta, created_at),
                 )
                 document_id = cursor.lastrowid
         except Exception as exc:

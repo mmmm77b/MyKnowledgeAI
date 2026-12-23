@@ -17,8 +17,10 @@ def _rows(conn, sql, params=()):
         return []
 
 
-_DOC_SQL = ("SELECT id, filename, title, source_url, summary, content, created_at "
-            "FROM documents")
+_DOC_SQL = (
+    "SELECT id, filename, title, source_url, summary, content, created_at, "
+    "status, space_id, parse_meta FROM documents"
+)
 
 
 def export_json(user_id=None, space_id=None):

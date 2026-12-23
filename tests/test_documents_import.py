@@ -173,3 +173,133 @@ def test_import_vector_failure_marks_missing_without_blocking(client, monkeypatc
     finally:
         conn.close()
     assert exists == 1
+
+
+def test_import_restores_space_parse_meta_created_at_and_fallbacks(client, monkeypatch):
+    from backend import main as main_mod, spaces
+
+    monkeypatch.setattr(main_mod, "save_document_chunks", lambda doc_id, text: 1)
+    mine = spaces.create_space("导入空间", user_id=0)
+    others = spaces.create_space("别人的空间", user_id=99)
+    meta = {
+        "format": "pdf", "pages": 3, "ocr": True, "tables": 2,
+        "warnings": ["第 2 页文本抽取失败"], "chars": 120,
+    }
+    r = client.post("/documents/import", json={"documents": [
+        {
+            "title": "带元数据",
+            "content": "带元数据的导入正文",
+            "status": "skipped",
+            "space_id": mine["id"],
+            "parse_meta": meta,
+            "created_at": "2026-01-02 03:04:05",
+        },
+        {
+            "title": "非法字段",
+            "content": "非法字段回退正文",
+            "status": "weird",
+            "space_id": others["id"],
+            "parse_meta": "not-json",
+            "created_at": "not-a-date",
+        },
+        {
+            "title": "字符串元数据",
+            "content": "字符串元数据正文",
+            "space_id": 999999,
+            "parse_meta": json.dumps(meta, ensure_ascii=False),
+        },
+    ]})
+    assert r.status_code == 200, r.text
+    assert r.json() == {"ok": True, "imported": 3, "skipped": 0, "failed": 0}
+
+    conn = get_connection()
+    try:
+        rows = {row["title"]: row for row in conn.execute(
+            "SELECT title, status, space_id, parse_meta, created_at "
+            "FROM documents WHERE user_id = 0").fetchall()}
+    finally:
+        conn.close()
+    first = rows["带元数据"]
+    assert first["status"] == "skipped"
+    assert first["space_id"] == mine["id"]
+    assert json.loads(first["parse_meta"]) == meta
+    assert first["created_at"] == "2026-01-02 03:04:05"
+
+    second = rows["非法字段"]
+    assert second["status"] == "active"
+    assert (second["space_id"] or 0) == 0      # 别人的空间不能导入，回退未分组
+    assert second["parse_meta"] is None
+    assert second["created_at"] and second["created_at"] != "not-a-date"
+
+    third = rows["字符串元数据"]
+    assert (third["space_id"] or 0) == 0
+    assert json.loads(third["parse_meta"]) == meta
+    assert third["created_at"]
+
+
+def test_export_then_import_round_trip_preserves_document_fields(test_db, monkeypatch):
+    from backend import export_data, main as main_mod, spaces
+    from backend.database import get_connection
+
+    monkeypatch.setattr(main_mod, "save_document_chunks", lambda doc_id, text: 1)
+    space = spaces.create_space("往返空间", user_id=0)
+    meta = {
+        "format": "pdf", "pages": 1, "ocr": False, "tables": 0,
+        "warnings": [], "chars": 6,
+    }
+    note = {"tldr": "往返摘要", "tags": ["RAG", "导出"]}
+    conn = get_connection()
+    try:
+        cur = conn.execute(
+            "INSERT INTO documents "
+            "(filename, content, title, source_url, summary, status, md5, "
+            " space_id, parse_meta, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)",
+            (
+                "roundtrip.pdf", "往返导入正文", "往返文档",
+                "https://example.com/roundtrip",
+                json.dumps(note, ensure_ascii=False), "skipped",
+                space["id"], json.dumps(meta, ensure_ascii=False),
+                "2026-01-03 04:05:06",
+            ),
+        )
+        doc_id = cur.lastrowid
+        conn.commit()
+    finally:
+        conn.close()
+
+    exported = export_data.export_json(user_id=0)
+    exported_doc = next(d for d in exported["documents"] if d["title"] == "往返文档")
+    assert exported_doc["status"] == "skipped"
+    assert exported_doc["space_id"] == space["id"]
+    assert json.loads(exported_doc["parse_meta"]) == meta
+    assert exported_doc["created_at"] == "2026-01-03 04:05:06"
+
+    # 删除原文档后仅靠导出 JSON 恢复
+    conn = get_connection()
+    try:
+        conn.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
+        conn.commit()
+    finally:
+        conn.close()
+
+    with TestClient(app) as client:
+        r = client.post("/documents/import", json=exported)
+    assert r.status_code == 200, r.text
+    assert r.json() == {"ok": True, "imported": 1, "skipped": 0, "failed": 0}
+
+    conn = get_connection()
+    try:
+        restored = conn.execute(
+            "SELECT filename, title, source_url, summary, status, space_id, "
+            "parse_meta, created_at FROM documents WHERE title = '往返文档'"
+        ).fetchone()
+    finally:
+        conn.close()
+    assert restored["filename"] == "roundtrip.pdf"
+    assert restored["source_url"] == "https://example.com/roundtrip"
+    assert json.loads(restored["summary"]) == note
+    assert restored["status"] == "skipped"
+    assert restored["space_id"] == space["id"]
+    assert json.loads(restored["parse_meta"]) == meta
+    assert restored["created_at"] == "2026-01-03 04:05:06"
