@@ -1,13 +1,19 @@
-"""上传文件的文本抽取：.txt / .md / .pdf / .docx / .srt / .vtt -> 纯文本。
+"""上传文件的文本抽取：.txt / .md / .pdf / .docx / .srt / .vtt / .html / .htm -> 纯文本。
 
 PDF 用 pypdf，docx 用 python-docx（都是纯 Python，没系统依赖）。
 字幕 (.srt/.vtt) 转成带时间戳的文本（见 video_source）。
+本地 HTML 用标准库 html.parser 抽 <title> 与正文，跳过 script/style 等。
 """
 
 import os
+import re
+from html.parser import HTMLParser
 from pathlib import Path
 
-SUPPORTED_EXTS = (".txt", ".pdf", ".docx", ".md", ".srt", ".vtt", ".png", ".jpg", ".jpeg")
+SUPPORTED_EXTS = (
+    ".txt", ".pdf", ".docx", ".md", ".srt", ".vtt", ".html", ".htm",
+    ".png", ".jpg", ".jpeg",
+)
 
 
 def _env_positive_int(name: str, default: int) -> int:
@@ -50,6 +56,87 @@ def _extract_txt(data: bytes) -> str:
             return data.decode("gb18030")   # 常见中文 txt 是 GBK/GB18030
         except UnicodeDecodeError:
             raise ValueError("文件编码必须为 UTF-8 或 GBK/GB18030")
+
+
+class _HTMLTextExtractor(HTMLParser):
+    """把 HTML 转成按块分行的纯文本：跳过 script/style/noscript/template/svg。"""
+
+    _SKIP_TAGS = {"script", "style", "noscript", "template", "svg"}
+    _BLOCK_TAGS = {
+        "p", "div", "br", "li", "ul", "ol", "tr", "td", "th", "table",
+        "h1", "h2", "h3", "h4", "h5", "h6", "article", "section",
+        "header", "footer", "main", "aside", "nav", "blockquote", "pre", "hr", "title",
+    }
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self._skip_depth = 0
+        self._in_title = False
+        self.title_parts = []
+        self.parts = []
+
+    def handle_starttag(self, tag, attrs):
+        tag = (tag or "").lower()
+        if tag in self._SKIP_TAGS:
+            self._skip_depth += 1
+            return
+        if tag == "title":
+            self._in_title = True
+        if tag in self._BLOCK_TAGS:
+            self.parts.append("\n")
+
+    def handle_startendtag(self, tag, attrs):
+        if (tag or "").lower() in ("br", "hr"):
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag):
+        tag = (tag or "").lower()
+        if tag in self._SKIP_TAGS:
+            if self._skip_depth > 0:
+                self._skip_depth -= 1
+            return
+        if tag == "title":
+            self._in_title = False
+            self.parts.append("\n")
+            return
+        if tag in self._BLOCK_TAGS:
+            self.parts.append("\n")
+
+    def handle_data(self, data):
+        if self._skip_depth > 0:
+            return
+        if self._in_title:
+            self.title_parts.append(data)
+            return
+        self.parts.append(data)
+
+
+def _extract_html(data: bytes) -> str:
+    """本地 .html/.htm → 纯文本：优先 <title> 作为首行，正文按块分行并压缩空白。"""
+    try:
+        raw_html = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        try:
+            raw_html = data.decode("gb18030")
+        except UnicodeDecodeError:
+            raise ValueError("HTML 文件编码必须为 UTF-8 或 GBK/GB18030")
+    parser = _HTMLTextExtractor()
+    parser.feed(raw_html)
+    parser.close()
+    title = re.sub(r"\s+", " ", "".join(parser.title_parts)).strip()
+    body_lines = []
+    for line in "".join(parser.parts).splitlines():
+        cleaned = re.sub(r"[^\S\n]+", " ", line).strip()
+        if cleaned:
+            body_lines.append(cleaned)
+    out = []
+    if title:
+        out.append(title)
+    if body_lines:
+        if out:
+            out.append("")
+        out.extend(body_lines)
+    return "\n".join(out).strip()
 
 
 def _format_table(table):
@@ -227,6 +314,8 @@ def extract_text(filename: str, data: bytes) -> str:
         return _extract_docx(data)
     if suffix in (".srt", ".vtt"):
         return _extract_subtitle(data)
+    if suffix in (".html", ".htm"):
+        return _extract_html(data)
     if suffix in (".png", ".jpg", ".jpeg"):
         return _extract_image(data)
 

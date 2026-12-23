@@ -893,12 +893,12 @@ def upload_document(request: Request, file: UploadFile = File(...)):
     import os as _os
     from backend import doc_parse
 
-    # 只允许支持的扩展名：txt / md / pdf / docx
+    # 只允许支持的扩展名：txt / md / pdf / docx / srt / vtt / html / htm / 图片
     suffix = Path(file.filename or "").suffix.lower()
     if suffix not in doc_parse.SUPPORTED_EXTS:
         raise HTTPException(
             status_code=400,
-            detail="只支持 .txt / .md / .pdf / .docx 文件",
+            detail="只支持 .txt / .md / .pdf / .docx / .srt / .vtt / .html / .htm / 图片文件",
         )
 
     # 读取上传文件（限制大小，防止超大文件打满内存/CPU）
