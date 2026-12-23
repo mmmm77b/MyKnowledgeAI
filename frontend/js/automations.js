@@ -17,13 +17,19 @@ function setMsg(text, isErr) {
 }
 
 function updateKindUI() {
-    const isBriefing = kindEl && kindEl.value === "briefing";
+    const kind = kindEl ? kindEl.value : "qa";
+    const isBriefing = kind === "briefing";
+    const isAgent = kind === "agent";
     if (hoursEl) hoursEl.style.display = isBriefing ? "" : "none";
     if (saveRowEl) saveRowEl.style.display = isBriefing ? "" : "none";
     if (qEl) {
-        qEl.placeholder = isBriefing
-            ? "简报标题（可留空，自动生成）"
-            : "要定期研究的问题，比如「本周 AI 热点」";
+        if (isBriefing) {
+            qEl.placeholder = "简报标题（可留空，自动生成）";
+        } else if (isAgent) {
+            qEl.placeholder = "交给 Agent 的任务，比如「总结知识库里关于 RAG 的文章要点」";
+        } else {
+            qEl.placeholder = "要定期研究的问题，比如「本周 AI 热点」";
+        }
     }
 }
 
@@ -55,7 +61,8 @@ function renderList(items) {
 
         const q = document.createElement("div");
         q.className = "q";
-        q.textContent = (a.kind === "briefing" ? "行业简报：" : "") + (a.query || "");
+        q.textContent = (a.kind === "briefing" ? "行业简报："
+            : (a.kind === "agent" ? "Agent 任务：" : "")) + (a.query || "");
         box.appendChild(q);
 
         const meta = document.createElement("div");
@@ -63,7 +70,7 @@ function renderList(items) {
         meta.textContent =
             (a.kind === "briefing"
                 ? "近 " + (a.hours || 24) + " 小时" + (a.save_to_kb ? " · 保存到知识库" : "")
-                : "RAG 问答")
+                : (a.kind === "agent" ? "Agent 任务" : "RAG 问答"))
             + " · 每 " + a.interval_minutes + " 分钟 · 上次：" + fmtTime(a.last_run_at) +
             (a.enabled ? "" : " · 已停用");
         box.appendChild(meta);
@@ -234,7 +241,10 @@ createBtn.addEventListener("click", async function () {
     const query = qEl.value.trim();
     const minutes = Number(minEl.value) || 1440;
     const hours = Number(hoursEl && hoursEl.value) || 24;
-    if (kind === "qa" && !query) { setMsg("请先填问题", true); return; }
+    if (kind !== "briefing" && !query) {
+        setMsg(kind === "agent" ? "请先填 Agent 任务内容" : "请先填问题", true);
+        return;
+    }
     try {
         await api("/automations", {
             method: "POST",
@@ -248,7 +258,8 @@ createBtn.addEventListener("click", async function () {
             }),
         });
         qEl.value = "";
-        setMsg(kind === "briefing" ? "已新建定时行业简报" : "已新建定时研究");
+        setMsg(kind === "briefing" ? "已新建定时行业简报"
+            : (kind === "agent" ? "已新建定时 Agent 任务" : "已新建定时研究"));
         await load();
     } catch (e) { setMsg("新建失败：" + e.message, true); }
 });

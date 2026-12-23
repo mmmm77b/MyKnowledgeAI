@@ -312,3 +312,73 @@ def test_automation_run_failure_recorded(monkeypatch, test_db):
     assert runs[0]["elapsed_ms"] is not None
     row = automations.get_automation(aid)
     assert row["last_run_at"] is None  # 失败不更新时间，下一轮仍会重试
+
+
+def test_create_agent_automation_and_validation(client):
+    r = client.post("/automations", json={
+        "kind": "agent", "query": "总结知识库里关于 RAG 的要点", "interval_minutes": 120,
+    })
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["kind"] == "agent"
+    assert body["query"] == "总结知识库里关于 RAG 的要点"
+    assert client.post("/automations", json={"kind": "agent", "query": " "}).status_code == 400
+    assert client.post("/automations", json={"kind": "agent"}).status_code == 400
+    assert client.post("/automations", json={"kind": "nope", "query": "x"}).status_code == 400
+
+
+def test_run_agent_automation_success(monkeypatch, test_db):
+    from backend import agent, notifications
+
+    seen = {}
+
+    def fake_run(question, **kwargs):
+        seen["question"] = question
+        seen.update(kwargs)
+        return {
+            "answer": "Agent 结果",
+            "steps": [{"type": "tool"}, {"type": "answer"}],
+            "status": "ok",
+        }
+
+    monkeypatch.setattr(agent, "run_agent", fake_run)
+    aid = automations.create_automation(0, "总结知识库", 60, kind="agent")
+    res = automations.run_automation(aid)
+    assert res["kind"] == "agent"
+    assert res["answer"] == "Agent 结果"
+    assert res["steps"] == 2
+    assert seen["question"] == "总结知识库"
+    assert seen["user_id"] == 0 and seen["max_steps"] == 3 and seen["role"] == "auto"
+
+    row = automations.get_automation(aid)
+    assert row["last_result"] == "Agent 结果" and row["last_run_at"]
+    notes = notifications.list_notifications(user_id=0)
+    assert any("定时 Agent 任务完成" in n["text"] for n in notes)
+    runs = automations.list_runs(automation_id=aid, limit=5)
+    assert runs[0]["status"] == "ok"
+    assert runs[0]["kind"] == "agent"
+    assert runs[0]["result"] == "Agent 结果"
+
+
+def test_run_agent_automation_failure_records_error(monkeypatch, test_db):
+    from backend import agent, notifications
+
+    cases = [
+        ({"answer": "", "steps": [], "status": "error", "error": "boom"}, "boom"),
+        ({"answer": "请确认", "steps": [], "status": "pending_approval"}, "人工审批"),
+        ({"answer": "没做完", "steps": [], "status": "max_steps", "error": "max_steps"}, "max_steps"),
+    ]
+    for result, fragment in cases:
+        monkeypatch.setattr(agent, "run_agent", lambda *a, **k: dict(result))
+        aid = automations.create_automation(0, "任务", 60, kind="agent")
+        with pytest.raises(RuntimeError) as exc_info:
+            automations.run_automation(aid)
+        assert fragment in str(exc_info.value)
+        runs = automations.list_runs(automation_id=aid, limit=1)
+        assert runs[0]["status"] == "error"
+        assert runs[0]["kind"] == "agent"
+        assert fragment in runs[0]["error"]
+        row = automations.get_automation(aid)
+        assert row["last_result"] is None
+    assert not any("定时 Agent 任务完成" in n["text"]
+                   for n in notifications.list_notifications(user_id=0))

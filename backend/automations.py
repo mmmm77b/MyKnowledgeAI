@@ -242,8 +242,41 @@ def _run_qa(row):
     return {"id": row["id"], "kind": "qa", "query": row["query"], "answer": answer}
 
 
+def _run_agent(row):
+    """跑一次定时 Agent 任务：让 Agent 自主调用工具完成 query → 存结果并发通知。"""
+    from backend import agent, notifications
+
+    result = agent.run_agent(
+        row["query"], max_steps=3, user_id=row["user_id"], role="auto"
+    )
+    answer = result.get("answer") or ""
+    status = result.get("status") or "ok"
+    if status == "pending_approval":
+        raise RuntimeError("Agent 需要人工审批才能继续，请在 Agent 页处理")
+    if status != "ok":
+        raise RuntimeError(result.get("error") or f"Agent 执行失败（{status}）")
+
+    conn = get_connection()
+    try:
+        conn.execute(
+            "UPDATE automations SET last_run_at = ?, last_result = ? WHERE id = ?",
+            (_now().isoformat(), answer, row["id"]),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    text = f"🤖 定时 Agent 任务完成：{row['query']}\n{answer[:200]}"
+    notifications.add(row["user_id"], text)
+    _maybe_webhook(text)
+    return {
+        "id": row["id"], "kind": "agent", "query": row["query"], "answer": answer,
+        "status": status, "steps": len(result.get("steps") or []),
+    }
+
+
 def run_automation(aid):
-    """立刻跑一次：按 kind 跑 RAG 问答或行业简报 → 存 last_result → 插通知 → 记执行历史。"""
+    """立刻跑一次：按 kind 跑 RAG 问答、行业简报或 Agent 任务 → 存 last_result → 插通知 → 记执行历史。"""
     row = get_automation(aid)
     if row is None:
         return None
@@ -252,6 +285,8 @@ def run_automation(aid):
     try:
         if kind == "briefing":
             out = _run_briefing(row)
+        elif kind == "agent":
+            out = _run_agent(row)
         else:
             out = _run_qa(row)
     except Exception as exc:

@@ -42,7 +42,7 @@ const PAGES = [
     ["notifications.html", "notifications.js", "1"],
     ["settings.html", "settings.js", "44"],
     ["admin.html", "admin.js", "35"],
-    ["automations.html", "automations.js", "37"],
+    ["automations.html", "automations.js", "38"],
     ["index.html", "app.js", "42"],
 ];
 

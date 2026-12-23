@@ -59,7 +59,8 @@
         <div class="page-head">
             <h1>定时研究</h1>
             <p class="sub">
-                设置一条定时任务：可以是定时 RAG 问答，也可以是定时行业简报（热点聚合 + LLM 摘要，可选保存到知识库）。
+                设置一条定时任务：可以是定时 RAG 问答、定时行业简报（热点聚合 + LLM 摘要，可选保存到知识库），
+                也可以是定时 Agent 任务（Agent 自主调用知识库/联网等工具执行任务）。
                 后台每隔 N 分钟自动跑一次，结果存在这里（跑完会出站内通知）。
             </p>
         </div>
@@ -68,6 +69,7 @@
             <select id="auto-kind" title="任务类型">
                 <option value="qa">定时研究（RAG 问答）</option>
                 <option value="briefing">行业简报（热点 + LLM 摘要）</option>
+                <option value="agent">Agent 任务（自主调用工具）</option>
             </select>
             <input id="auto-q" type="text" placeholder="要定期研究的问题，比如「本周 AI 热点」">
             <input id="auto-hours" type="number" value="24" min="1" max="720"
@@ -89,7 +91,7 @@
 
 <script src="js/shell.js?v=39"></script>
 <script src="js/html-escape.js?v=2"></script>
-<script src="js/automations.js?v=38"></script>
+<script src="js/automations.js?v=39"></script>
 
 </body>
 
