@@ -1149,40 +1149,83 @@ if (spaceShowArchivedEl) {
 const actionMsg = document.getElementById("action-msg");
 
 
-async function uploadFile(file) {
-    actionMsg.textContent = "上传中：" + file.name + " …";
-    actionMsg.className = "msg";
+const uploadInput = document.getElementById("upload-file");
+let uploadBusy = false;
 
+function formatUploadSummary(summary) {
+    if (window.MKAI_UPLOAD && typeof window.MKAI_UPLOAD.formatUploadSummary === "function") {
+        return window.MKAI_UPLOAD.formatUploadSummary(summary);
+    }
+    return "上传完成";
+}
+
+async function postUploadFile(file) {
     const form = new FormData();
     form.append("file", file);
+    const response = await fetch(API + "/documents/upload", {
+        method: "POST",
+        body: form
+    });
+    let data = {};
+    try { data = await response.json(); } catch (e) {}
+    if (!response.ok) throw new Error(data.detail || ("HTTP " + response.status));
+    return data;
+}
 
+async function uploadFiles(fileList) {
+    if (uploadBusy) return;
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+    uploadBusy = true;
+    const uploadLabel = uploadInput ? uploadInput.closest("label") : null;
+    if (uploadInput) uploadInput.disabled = true;
+    if (uploadLabel) {
+        uploadLabel.style.opacity = "0.6";
+        uploadLabel.style.pointerEvents = "none";
+    }
+    const summary = { total: files.length, success: [], duplicate: [], failed: [] };
     try {
-        const response = await fetch(API + "/documents/upload", {
-            method: "POST",
-            body: form
-        });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.detail || "HTTP " + response.status);
-
-        if (data.duplicate) {
-            actionMsg.textContent = "重复内容，已跳过（" + (data.title || "") + "）";
-        } else if (data.skipped) {
-            actionMsg.textContent = data.message;
-        } else {
-            // 笔记 + 主线判定在后台生成 → 轮询直到完成
-            actionMsg.textContent =
-                "已上传：" + data.filename + " → " + data.total_chunks + " 个片段 · 分析中…";
+        for (let i = 0; i < files.length; i++) {
+            const file = files[i];
+            actionMsg.className = "msg";
+            actionMsg.textContent = "上传中（" + (i + 1) + "/" + files.length + "）：" + file.name + " …";
+            try {
+                const data = await postUploadFile(file);
+                if (data.duplicate) {
+                    summary.duplicate.push({ name: file.name, title: data.title || data.filename || "" });
+                } else if (data.skipped) {
+                    summary.duplicate.push({ name: file.name, title: data.title || file.name });
+                } else {
+                    summary.success.push({
+                        id: data.document_id,
+                        name: data.filename || file.name,
+                        chunks: data.total_chunks || 0,
+                    });
+                }
+            } catch (error) {
+                summary.failed.push({ name: file.name, error: error.message });
+            }
+        }
+        if (summary.success.length) {
             load();
             loadStats();
-            pollEnrich(data.document_id, data.filename);
+        }
+        if (files.length === 1 && summary.success.length === 1) {
+            const ok = summary.success[0];
+            // 笔记 + 主线判定在后台生成 → 单文件保持原有的轮询提示
+            actionMsg.textContent =
+                "已上传：" + ok.name + " → " + ok.chunks + " 个片段 · 分析中…";
+            pollEnrich(ok.id, ok.name);
             return;
         }
-        actionMsg.className = "msg";
-        load();
-        loadStats();
-    } catch (error) {
-        actionMsg.textContent = "上传失败：" + error.message;
-        actionMsg.className = "msg";
+        actionMsg.textContent = formatUploadSummary(summary);
+    } finally {
+        uploadBusy = false;
+        if (uploadInput) uploadInput.disabled = false;
+        if (uploadLabel) {
+            uploadLabel.style.opacity = "";
+            uploadLabel.style.pointerEvents = "";
+        }
     }
 }
 
@@ -1224,11 +1267,13 @@ async function pollEnrich(documentId, label) {
 }
 
 
-document.getElementById("upload-file").addEventListener("change", function (event) {
-    const file = event.target.files && event.target.files[0];
-    if (file) uploadFile(file);
-    event.target.value = "";   // 允许重复上传同一个文件
-});
+if (uploadInput) {
+    uploadInput.addEventListener("change", function (event) {
+        const files = event.target.files ? Array.from(event.target.files) : [];
+        event.target.value = "";   // 允许重复上传同一个文件
+        if (files.length) uploadFiles(files);
+    });
+}
 
 
 const pageFallback = document.getElementById("page-fallback");
