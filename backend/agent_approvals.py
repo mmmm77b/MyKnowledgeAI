@@ -1,11 +1,39 @@
 """Agent 工具权限确认：挂起待确认的工具调用、恢复检查点与审批记录管理。"""
 
 import json
+import os
 from datetime import datetime, timedelta, timezone
 
 from backend.database import get_connection
 
 APPROVAL_STATUSES = ("pending", "approved", "rejected", "expired")
+DEFAULT_APPROVAL_TTL_DAYS = 7
+
+
+def approval_ttl_days():
+    """审批挂起有效期（天）：MKAI_APPROVAL_TTL_DAYS，默认 7；非法/<=0 回退默认。"""
+    raw = (os.environ.get("MKAI_APPROVAL_TTL_DAYS") or "").strip()
+    if not raw:
+        return DEFAULT_APPROVAL_TTL_DAYS
+    try:
+        days = int(raw)
+    except ValueError:
+        return DEFAULT_APPROVAL_TTL_DAYS
+    return days if days > 0 else DEFAULT_APPROVAL_TTL_DAYS
+
+
+def _parse_created_at(value):
+    """解析 created_at（SQLite CURRENT_TIMESTAMP 是 UTC 'YYYY-MM-DD HH:MM:SS'）。"""
+    if not value:
+        return None
+    text = str(value).strip().replace(" ", "T")
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
 
 
 def create_approval(user_id, tool, args, state, preview="", session_id=None):
@@ -90,13 +118,16 @@ def list_approvals(user_id=None, status=None, limit=20, offset=0):
     return items, total
 
 
-def cleanup_approvals(keep_days=7, user_id=None):
+def cleanup_approvals(keep_days=None, user_id=None):
     """清理过期审批记录，返回 {"expired": 过期挂起数, "deleted": 删除已处理数}。
 
+    - keep_days 不传时用 approval_ttl_days()（MKAI_APPROVAL_TTL_DAYS，默认 7）
     - pending 且创建超过 keep_days 天 → 标记为 expired（不能再批准/拒绝）；
     - 已处理（approved/rejected/expired）且 decided_at 超过 keep_days 天 → 删除。
     时间比较：created_at 是 SQLite CURRENT_TIMESTAMP（UTC），decided_at 是本地 ISO 时间。
     """
+    if keep_days is None:
+        keep_days = approval_ttl_days()
     now_local = datetime.now()
     cutoff_utc = (datetime.now(timezone.utc) - timedelta(days=keep_days)).strftime(
         "%Y-%m-%d %H:%M:%S")
@@ -123,10 +154,31 @@ def cleanup_approvals(keep_days=7, user_id=None):
     return {"expired": expired, "deleted": deleted}
 
 
-def decide_approval(approval_id, status):
-    """把 pending 记录置为 approved/rejected；已处理过返回 False。"""
+def decide_approval(approval_id, status, now=None, ttl_days=None):
+    """把 pending 记录置为 approved/rejected；已处理/已过期返回 False。
+
+    决定时强制检查 TTL（默认 approval_ttl_days()，可用 now/ttl_days 注入测试）：
+    pending 超过有效期 → 标记为 expired 并返回 False，绝不继续执行挂起工具。
+    """
+    if ttl_days is None:
+        ttl_days = approval_ttl_days()
+    now = now or datetime.now(timezone.utc)
     conn = get_connection()
     try:
+        row = conn.execute(
+            "SELECT status, created_at FROM agent_approvals WHERE id = ?", (approval_id,)
+        ).fetchone()
+        if row is None or row["status"] != "pending":
+            return False
+        created = _parse_created_at(row["created_at"])
+        if created is not None and (now - created) > timedelta(days=ttl_days):
+            conn.execute(
+                "UPDATE agent_approvals SET status = 'expired', decided_at = ? "
+                "WHERE id = ? AND status = 'pending'",
+                (datetime.now().isoformat(timespec="seconds"), approval_id),
+            )
+            conn.commit()
+            return False
         cur = conn.execute(
             "UPDATE agent_approvals SET status = ?, decided_at = ? "
             "WHERE id = ? AND status = 'pending'",

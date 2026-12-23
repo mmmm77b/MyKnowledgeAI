@@ -3,7 +3,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import agent, app_settings
+from backend import agent, agent_approvals, app_settings
 from backend.main import app
 from backend.tools import Tool
 
@@ -455,3 +455,72 @@ def test_approval_decision_writes_answer_back_to_session(client, test_db, monkey
     assert [m["role"] for m in msgs] == ["user", "assistant"]
     assert msgs[1]["content"] == "读完了"
     assert calls == [{"path": "a.txt"}]
+
+
+def _backdate_approval(test_db, aid, days=10):
+    from datetime import datetime, timedelta, timezone
+    from backend.database import get_connection
+
+    created = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
+    conn = get_connection()
+    try:
+        conn.execute("UPDATE agent_approvals SET created_at = ? WHERE id = ?", (created, aid))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_approval_ttl_days_env(monkeypatch):
+    monkeypatch.delenv("MKAI_APPROVAL_TTL_DAYS", raising=False)
+    assert agent_approvals.approval_ttl_days() == 7
+    monkeypatch.setenv("MKAI_APPROVAL_TTL_DAYS", "3")
+    assert agent_approvals.approval_ttl_days() == 3
+    for bad in ("0", "-2", "abc", ""):
+        monkeypatch.setenv("MKAI_APPROVAL_TTL_DAYS", bad)
+        assert agent_approvals.approval_ttl_days() == 7
+
+
+def test_decide_approval_enforces_ttl_at_decision_time(client, test_db, monkeypatch):
+    monkeypatch.setenv("MKAI_APPROVAL_TTL_DAYS", "2")
+    old = agent_approvals.create_approval(0, "save_note", {}, {})
+    recent = agent_approvals.create_approval(0, "save_note", {}, {})
+    _backdate_approval(test_db, old, days=3)
+
+    # 超期 pending：决定时直接标记 expired 并返回 False，不会进入 approved
+    assert agent_approvals.decide_approval(old, "approved") is False
+    got = agent_approvals.get_approval(old, user_id=0)
+    assert got["status"] == "expired"
+    assert got["decided_at"]
+    assert agent_approvals.decide_approval(old, "approved") is False
+    # 未超期照常通过
+    assert agent_approvals.decide_approval(recent, "approved") is True
+    assert agent_approvals.get_approval(recent, user_id=0)["status"] == "approved"
+
+    # HTTP 兜底：超期审批被拒绝执行，返回 409 且明确说已过期
+    old2 = agent_approvals.create_approval(0, "save_note", {}, {})
+    _backdate_approval(test_db, old2, days=5)
+    r = client.post(f"/agent/approvals/{old2}", json={"approved": True})
+    assert r.status_code == 409
+    assert "已过期" in r.json()["detail"]
+    assert agent_approvals.get_approval(old2, user_id=0)["status"] == "expired"
+
+    # 把 TTL 调大后，同样 5 天前的记录可以正常决定
+    monkeypatch.setenv("MKAI_APPROVAL_TTL_DAYS", "30")
+    old3 = agent_approvals.create_approval(0, "save_note", {}, {})
+    _backdate_approval(test_db, old3, days=5)
+    assert agent_approvals.decide_approval(old3, "approved") is True
+
+
+def test_cleanup_default_uses_env_ttl(client, test_db, monkeypatch):
+    monkeypatch.setenv("MKAI_APPROVAL_TTL_DAYS", "3")
+    old = agent_approvals.create_approval(0, "save_note", {}, {})
+    _backdate_approval(test_db, old, days=5)
+    assert agent_approvals.cleanup_approvals(user_id=0) == {"expired": 1, "deleted": 0}
+    assert agent_approvals.get_approval(old, user_id=0)["status"] == "expired"
+
+    old2 = agent_approvals.create_approval(0, "save_note", {}, {})
+    _backdate_approval(test_db, old2, days=5)
+    r = client.post("/agent/approvals/cleanup", json={})
+    assert r.status_code == 200
+    assert r.json()["expired"] == 1
+    assert agent_approvals.get_approval(old2, user_id=0)["status"] == "expired"

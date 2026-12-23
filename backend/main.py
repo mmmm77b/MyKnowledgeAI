@@ -425,7 +425,7 @@ async def startup():
         log.warning("启动时恢复文档分析任务失败（忽略）：%s", exc)
     try:
         from backend import agent_approvals
-        cleaned = agent_approvals.cleanup_approvals(keep_days=7)
+        cleaned = agent_approvals.cleanup_approvals()
         if cleaned["expired"] or cleaned["deleted"]:
             log.info("启动时清理审批记录：过期 %s 条，删除 %s 条",
                      cleaned["expired"], cleaned["deleted"])
@@ -2479,7 +2479,7 @@ def continue_agent_run(run_id: int, payload: AgentContinueRequest, request: Requ
 
 
 class AgentApprovalCleanupIn(BaseModel):
-    keep_days: int = 7
+    keep_days: int | None = None
 
 
 @app.get("/agent/approvals")
@@ -2501,12 +2501,16 @@ def list_agent_approvals(request: Request, status: str = "", limit: int = 20,
 
 @app.post("/agent/approvals/cleanup")
 def cleanup_agent_approvals(payload: AgentApprovalCleanupIn, request: Request):
-    """清理当前用户过期审批：pending 超期标记 expired，已处理超期删除。"""
+    """清理当前用户过期审批：pending 超期标记 expired，已处理超期删除。
+
+    keep_days 不传时使用 MKAI_APPROVAL_TTL_DAYS（默认 7）。
+    """
     from backend import agent_approvals
-    if payload.keep_days < 1 or payload.keep_days > 365:
+    keep_days = payload.keep_days if payload.keep_days is not None else agent_approvals.approval_ttl_days()
+    if keep_days < 1 or keep_days > 365:
         raise HTTPException(status_code=400, detail="keep_days 必须在 1 到 365 之间")
     return agent_approvals.cleanup_approvals(
-        keep_days=payload.keep_days, user_id=_uid(request))
+        keep_days=keep_days, user_id=_uid(request))
 
 
 class AgentApprovalIn(BaseModel):
@@ -2539,6 +2543,9 @@ def decide_agent_approval(approval_id: int, payload: AgentApprovalIn, request: R
         raise HTTPException(status_code=409, detail="该确认已处理")
     new_status = "approved" if payload.approved else "rejected"
     if not agent_approvals.decide_approval(approval_id, new_status):
+        latest = agent_approvals.get_approval(approval_id, user_id=uid)
+        if latest is not None and latest.get("status") == "expired":
+            raise HTTPException(status_code=409, detail="该确认已过期，请重新发起")
         raise HTTPException(status_code=409, detail="该确认已处理")
 
     checkpoint = approval.get("state") or {}
