@@ -89,6 +89,53 @@ def test_html_to_text_drops_script_and_style():
     assert "color:red" not in text
 
 
+NOISY_ARTICLE_SAMPLE = """<!DOCTYPE html>
+<html><head><title>RAG 实战指南</title>
+<style>.site-header{color:red}</style>
+<script>window.analytics = "noise-script";</script></head>
+<body>
+<header class="site-header"><div class="logo">站点首页</div>
+  <nav><a href="/">首页</a><a href="/hot">热门推荐</a></nav>
+</header>
+<div class="layout">
+  <main>
+    <article class="post-content">
+      <h1>RAG 实战指南</h1>
+      <p>检索增强生成（RAG）把检索与生成组合起来，帮助模型基于资料回答并减少编造。</p>
+      <p>第一步是文档切片与向量化，第二步是混合检索与重排，第三步是带引用来源的生成。</p>
+      <p>工程落地还要处理重复内容、上下文预算、失败回退与检索结果的可追溯性。</p>
+    </article>
+  </main>
+  <aside class="sidebar">
+    <h3>相关推荐</h3>
+    <ul><li><a href="/r1">推荐阅读一：另一篇文章</a></li>
+    <li><a href="/r2">推荐阅读二：广告位</a></li></ul>
+  </aside>
+</div>
+<div class="comments"><p>评论区：这篇写得不错，欢迎讨论！</p></div>
+<footer class="site-footer">Copyright 2026 示例站点 联系方式 关于我们</footer>
+</body></html>"""
+
+
+def test_html_to_main_text_keeps_article_and_drops_page_chrome():
+    text = feeds.html_to_main_text(NOISY_ARTICLE_SAMPLE)
+    assert "RAG 实战指南" in text
+    assert "检索增强生成" in text and "带引用来源的生成" in text
+    assert "工程落地还要处理重复内容" in text
+    for noise in ("站点首页", "热门推荐", "相关推荐", "推荐阅读二",
+                  "评论区", "Copyright 2026", "noise-script", "color:red"):
+        assert noise not in text
+
+
+def test_html_to_main_text_returns_empty_for_short_or_link_only_pages():
+    assert feeds.html_to_main_text("") == ""
+    assert feeds.html_to_main_text("<p>太短</p>") == ""
+    links = "".join(
+        f'<li><a href="/{i}">这是一条导航链接标题 {i}</a></li>' for i in range(1, 12)
+    )
+    assert feeds.html_to_main_text(f"<div><ul>{links}</ul></div>") == ""
+
+
 def test_parse_date_handles_rfc822_and_iso():
     rfc = feeds.parse_date("Wed, 02 Dec 2026 10:00:00 GMT")
     iso = feeds.parse_date("2026-12-02T10:00:00Z")

@@ -169,6 +169,221 @@ def html_to_text(html):
     return text.strip()
 
 
+# ---------------------------------------------------------------- 轻量正文提取
+# 纯标准库 readability-lite：建轻量 DOM → 跳过导航/页脚/广告/评论 → 按文本长度、
+# 段落数与链接密度给容器打分 → 选最像正文的节点。失败或太短时调用方回退
+# html_to_text，不引入 lxml / readability-lxml 等依赖。
+
+_VOID_TAGS = {
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link",
+    "meta", "param", "source", "track", "wbr",
+}
+_MAIN_SKIP_TAGS = {
+    "script", "style", "noscript", "template", "svg", "iframe", "canvas",
+    "nav", "aside", "footer", "header", "form", "button", "select",
+    "input", "textarea", "dialog", "menu",
+}
+_MAIN_BLOCK_TAGS = {
+    "p", "div", "section", "article", "main", "li", "tr", "h1", "h2", "h3",
+    "h4", "h5", "h6", "blockquote", "pre", "br", "hr", "table", "ul", "ol",
+    "figure", "figcaption", "dd", "dt",
+}
+_MAIN_CANDIDATE_TAGS = {"article", "main", "div", "section", "td", "body"}
+_NOISE_ID_RE = re.compile(
+    r"(?:^|[-_\s])(comment|comments|sidebar|footer|header|nav|menu|ad|ads|"
+    r"advert|banner|promo|related|recommend|share|social|toolbar|breadcrumb|"
+    r"popup|modal|cookie|subscribe|login|copyright|disclaimer|newsletter|tags)"
+    r"(?:$|[-_\s\d])",
+    re.I,
+)
+_AUTO_CLOSE = {
+    "p": {"p"},
+    "li": {"li"},
+    "tr": {"tr"},
+    "td": {"td", "th"},
+    "th": {"td", "th"},
+}
+
+
+class _Node:
+    __slots__ = ("tag", "attrs", "children", "parent")
+
+    def __init__(self, tag, attrs=None, parent=None):
+        self.tag = tag
+        self.attrs = attrs or {}
+        self.children = []
+        self.parent = parent
+
+
+class _DOMBuilder(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.root = _Node("document")
+        self.stack = [self.root]
+
+    def handle_starttag(self, tag, attrs):
+        tag = (tag or "").lower()
+        if not tag:
+            return
+        closes = _AUTO_CLOSE.get(tag)
+        if closes:
+            while len(self.stack) > 1 and self.stack[-1].tag in closes:
+                self.stack.pop()
+        node = _Node(tag, dict(attrs or []), self.stack[-1])
+        self.stack[-1].children.append(node)
+        if tag not in _VOID_TAGS:
+            self.stack.append(node)
+
+    def handle_startendtag(self, tag, attrs):
+        tag = (tag or "").lower()
+        if tag:
+            node = _Node(tag, dict(attrs or []), self.stack[-1])
+            self.stack[-1].children.append(node)
+
+    def handle_endtag(self, tag):
+        tag = (tag or "").lower()
+        for i in range(len(self.stack) - 1, 0, -1):
+            if self.stack[i].tag == tag:
+                del self.stack[i:]
+                break
+
+    def handle_data(self, data):
+        if data:
+            self.stack[-1].children.append(data)
+
+
+def _node_hidden(node):
+    if node.tag in _MAIN_SKIP_TAGS:
+        return True
+    attrs = node.attrs or {}
+    if "hidden" in attrs or str(attrs.get("aria-hidden", "")).lower() == "true":
+        return True
+    style = str(attrs.get("style") or "").lower().replace(" ", "")
+    if "display:none" in style or "visibility:hidden" in style:
+        return True
+    ident = ((attrs.get("id") or "") + " " + (attrs.get("class") or "")).strip()
+    if ident and node.tag not in ("article", "main", "body", "p"):
+        if _NOISE_ID_RE.search(ident):
+            return True
+    return False
+
+
+def _collect_text(node, in_link=False):
+    if isinstance(node, str):
+        return node
+    if node.tag == "document":
+        return "".join(_collect_text(c, in_link) for c in node.children)
+    if _node_hidden(node):
+        return ""
+    parts = []
+    if node.tag in _MAIN_BLOCK_TAGS:
+        parts.append("\n")
+    for child in node.children:
+        parts.append(_collect_text(child, in_link or node.tag == "a"))
+    if node.tag in _MAIN_BLOCK_TAGS:
+        parts.append("\n")
+    return "".join(parts)
+
+
+def _collect_link_text(node, in_link=False):
+    if isinstance(node, str):
+        return node if in_link else ""
+    if node.tag == "document":
+        return "".join(_collect_link_text(c, in_link) for c in node.children)
+    if _node_hidden(node):
+        return ""
+    inside = in_link or node.tag == "a"
+    return "".join(_collect_link_text(c, inside) for c in node.children)
+
+
+def _count_paragraphs(node):
+    if isinstance(node, str):
+        return 0
+    if node.tag != "document" and _node_hidden(node):
+        return 0
+    total = 1 if node.tag in ("p", "li", "h2", "h3", "h4", "blockquote") else 0
+    return total + sum(_count_paragraphs(c) for c in node.children)
+
+
+def _clean_main_text(text):
+    lines = []
+    for line in str(text or "").replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        cleaned = re.sub(r"[^\S\n]+", " ", line).strip()
+        if cleaned:
+            lines.append(cleaned)
+    return "\n".join(lines).strip()
+
+
+def _find_title(root):
+    title_parts = []
+    h1_parts = []
+
+    def walk(node):
+        if isinstance(node, str):
+            return
+        if node.tag == "title":
+            title_parts.append("".join(_collect_text(c) for c in node.children if isinstance(c, str)))
+            return
+        if node.tag == "h1" and not h1_parts:
+            h1_parts.append(_collect_text(node))
+        for child in node.children:
+            walk(child)
+
+    walk(root)
+    raw = "".join(title_parts).strip() or "".join(h1_parts).strip()
+    return re.sub(r"\s+", " ", raw).strip()
+
+
+def html_to_main_text(html):
+    """轻量正文提取：返回最像文章正文的纯文本；失败/太短返回 ""（调用方回退 html_to_text）。"""
+    if not html or len(html) < 50:
+        return ""
+    builder = _DOMBuilder()
+    try:
+        builder.feed(html)
+        builder.close()
+    except Exception:
+        return ""
+    root = builder.root
+    best = None
+    best_score = 0.0
+
+    def walk(node):
+        nonlocal best, best_score
+        if isinstance(node, str):
+            return
+        if node.tag != "document" and _node_hidden(node):
+            return
+        if node.tag in _MAIN_CANDIDATE_TAGS:
+            text = _clean_main_text(_collect_text(node))
+            if len(text) >= 80:
+                link_len = len(_clean_main_text(_collect_link_text(node)))
+                density = link_len / max(1, len(text))
+                if density <= 0.55:
+                    para = _count_paragraphs(node)
+                    score = len(text) * (1.0 - min(0.8, density)) + 30 * min(para, 20)
+                    if node.tag in ("article", "main"):
+                        score *= 1.15
+                    elif node.tag == "body":
+                        score *= 0.8
+                    if score > best_score:
+                        best_score = score
+                        best = node
+        for child in node.children:
+            walk(child)
+
+    walk(root)
+    if best is None:
+        return ""
+    body = _clean_main_text(_collect_text(best))
+    if len(body) < 80:
+        return ""
+    title = _find_title(root)
+    if title and title.casefold() not in body.casefold()[:1000]:
+        body = title + "\n\n" + body
+    return body
+
+
 # ---------------------------------------------------------------- RSS / Atom
 
 def _local(tag):

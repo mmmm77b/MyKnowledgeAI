@@ -47,7 +47,14 @@ def extract_local(url, fallback=""):
     for attempt in range(2):
         try:
             response = feeds.http_get(url, timeout=12, referer=referer)
-            text = feeds.html_to_text(response.text)
+            raw_html = response.text
+            # 先尝试轻量 readability 正文提取；提取失败/太短才回退整页纯文本
+            text = feeds.html_to_main_text(raw_html)
+            if len(text) >= MIN_TEXT_LENGTH:
+                return text, ""
+            fallback_text = feeds.html_to_text(raw_html)
+            if len(fallback_text) > len(text):
+                text = fallback_text
             if len(text) >= 200:
                 return text, ""
         except Exception as exc:
