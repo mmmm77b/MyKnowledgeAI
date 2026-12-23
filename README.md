@@ -156,7 +156,7 @@ python -m http.server 5500 --directory frontend
 
 339 个用例，不依赖网络和 Ollama（完全离线）。改了后端代码建议先跑一遍。
 
-推送到 `main` 或提 PR 时，GitHub Actions 会自动跑同一套检查（`.github/workflows/test.yml`）：pytest + 后端编译 + 前端 JS 语法。
+推送到 `main` 或提 PR 时，GitHub Actions 会自动跑同一套检查（`.github/workflows/test.yml`）：pytest + 后端编译 + 前端 JS 语法；同时 `.github/workflows/docker.yml` 构建后端镜像做导入冒烟（`docker/build-push-action`，`push: false`，不推送镜像）。
 
 ### 6. 环境体检（跑不起来先跑这个）
 
