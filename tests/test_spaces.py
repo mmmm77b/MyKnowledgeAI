@@ -320,6 +320,14 @@ def test_chat_routes_forward_space_filter(client, monkeypatch):
 
     assert client.post("/chat", json={"question": "q", "space_id": -1}).status_code == 400
 
+    # 不传 space_id（问答页选「全部知识」）→ 不设过滤，保持全库检索兼容
+    plain = client.post("/chat", json={"question": "q"})
+    assert plain.status_code == 200
+    assert captured["chat"] is None
+    plain_stream = client.post("/chat/stream", json={"question": "q"})
+    assert plain_stream.status_code == 200
+    assert captured["stream"] is None
+
 
 def test_agent_search_kb_forwards_space(monkeypatch):
     """Agent 的 search_kb 在 _CURRENT_SPACE 有值时按空间过滤。"""

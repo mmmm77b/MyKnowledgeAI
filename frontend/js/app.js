@@ -36,6 +36,21 @@ function setStoredPublishedWindow(value) {
     } catch (e) { /* 隐私模式等场景忽略 */ }
 }
 
+// 知识空间筛选也持久化："" = 全部知识，0 = 未分组，N = 空间 id。
+const CHAT_SPACE_KEY = "mkai_chat_space";
+function getStoredChatSpace() {
+    try { return localStorage.getItem(CHAT_SPACE_KEY) || ""; } catch (e) { return ""; }
+}
+function setStoredChatSpace(value) {
+    try {
+        if (value) {
+            localStorage.setItem(CHAT_SPACE_KEY, String(value));
+        } else {
+            localStorage.removeItem(CHAT_SPACE_KEY);
+        }
+    } catch (e) { /* 隐私模式等场景忽略 */ }
+}
+
 // 当前会话 id（从 localStorage 恢复；null = 还没开始）
 let currentSessionId = getStoredSessionId();
 
@@ -54,6 +69,56 @@ if (publishedWindow) {
     publishedWindow.addEventListener("change", function () {
         setStoredPublishedWindow(publishedWindow.value);
     });
+}
+
+// 知识空间下拉："" = 全部知识（不传 space_id，后端默认全库检索）、0 = 未分组、N = 空间
+const chatSpace = document.getElementById("chat-space");
+if (chatSpace) {
+    chatSpace.addEventListener("change", function () {
+        setStoredChatSpace(chatSpace.value);
+    });
+}
+
+function currentChatSpaceId() {
+    if (!chatSpace || chatSpace.value === "") return null;
+    const n = Number(chatSpace.value);
+    return Number.isFinite(n) ? n : null;
+}
+
+async function loadChatSpaces() {
+    if (!chatSpace) return;
+    let spaces = [];
+    let ungrouped = 0;
+    try {
+        const data = await apiGet("/spaces");
+        spaces = data.spaces || [];
+        ungrouped = data.ungrouped || 0;
+    } catch (e) {
+        spaces = [];
+        ungrouped = 0;
+    }
+    const prev = chatSpace.value || getStoredChatSpace();
+    chatSpace.innerHTML = "";
+    const allOpt = document.createElement("option");
+    allOpt.value = "";
+    allOpt.textContent = "全部知识";
+    chatSpace.appendChild(allOpt);
+    const ungroupedOpt = document.createElement("option");
+    ungroupedOpt.value = "0";
+    ungroupedOpt.textContent = "未分组 (" + ungrouped + ")";
+    chatSpace.appendChild(ungroupedOpt);
+    spaces.forEach(function (item) {
+        const opt = document.createElement("option");
+        opt.value = String(item.id);
+        opt.textContent = item.name + " (" + (item.document_count || 0) + ")";
+        chatSpace.appendChild(opt);
+    });
+    const exists = !!prev && [...chatSpace.options].some(function (o) { return o.value === prev; });
+    chatSpace.value = exists ? prev : "";
+    if (prev && !exists) {
+        // 记住的空间已被删除/归档不可见 → 回退全部知识并清掉记忆
+        setStoredChatSpace("");
+    }
 }
 
 // 添加聊天消息（scroll=false 时批量渲染历史不逐条滚动）
@@ -246,15 +311,18 @@ async function sendMessage() {
             setTimeout(() => renderSessionList(), 2500);
         }
 
+        const chatBody = {
+            question: question,
+            top_k: 3,
+            session_id: currentSessionId,   // 多轮：带上会话 id
+            published_within_hours: Number(publishedWindow.value) || 0,
+        };
+        const chatSpaceId = currentChatSpaceId();
+        if (chatSpaceId !== null) chatBody.space_id = chatSpaceId;
         const response = await fetch(CHAT_STREAM_URL, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                question: question,
-                top_k: 3,
-                session_id: currentSessionId,   // 多轮：带上会话 id
-                published_within_hours: Number(publishedWindow.value) || 0,
-            }),
+            body: JSON.stringify(chatBody),
             signal: controller.signal,   // 允许中断
         });
 
@@ -525,3 +593,4 @@ loadSessions();
 loadNotifications();
 loadLlmInfo();
 loadFeedback();
+loadChatSpaces();
