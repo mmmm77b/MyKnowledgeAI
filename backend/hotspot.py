@@ -32,14 +32,72 @@ _TRACKING_PREFIXES = ("utm_", "spm", "fbclid", "gclid", "yclid", "mc_cid", "ref_
 _TRACKING_KEYS = {"ref", "referrer", "source", "from", "share", "share_token", "scene", "sr_share"}
 
 _status_lock = threading.Lock()
-_status = {
-    "running": False,
-    "started_at": None,
-    "finished_at": None,
-    "added": 0,
-    "sources": [],
-    "error": "",
-}
+
+
+def _empty_crawl_status():
+    """抓取状态的默认结构（字段名与历史接口返回保持一致）。"""
+    return {
+        "running": False,
+        "started_at": None,
+        "finished_at": None,
+        "added": 0,
+        "sources": [],
+        "error": "",
+    }
+
+
+def _read_crawl_status():
+    """从 crawl_status 单行表读抓取状态（多 worker / 多进程共享同一份）。"""
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT running, started_at, finished_at, added, sources, error "
+            "FROM crawl_status WHERE id = 1"
+        ).fetchone()
+    finally:
+        conn.close()
+    if row is None:
+        return _empty_crawl_status()
+    try:
+        sources = json.loads(row["sources"] or "[]")
+    except (TypeError, ValueError):
+        sources = []
+    if not isinstance(sources, list):
+        sources = []
+    return {
+        "running": bool(row["running"]),
+        "started_at": row["started_at"],
+        "finished_at": row["finished_at"],
+        "added": int(row["added"] or 0),
+        "sources": sources,
+        "error": row["error"] or "",
+    }
+
+
+def _write_crawl_status(status):
+    """把抓取状态写回 crawl_status 表（id=1，UPSERT）。"""
+    conn = get_connection()
+    try:
+        conn.execute(
+            "INSERT INTO crawl_status "
+            "(id, running, started_at, finished_at, added, sources, error) "
+            "VALUES (1, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(id) DO UPDATE SET "
+            "running = excluded.running, started_at = excluded.started_at, "
+            "finished_at = excluded.finished_at, added = excluded.added, "
+            "sources = excluded.sources, error = excluded.error",
+            (
+                1 if status.get("running") else 0,
+                status.get("started_at"),
+                status.get("finished_at"),
+                int(status.get("added") or 0),
+                json.dumps(status.get("sources") or [], ensure_ascii=False),
+                status.get("error") or "",
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
 
 
 # ---------------------------------------------------------------- 基础工具
@@ -244,29 +302,18 @@ def _release_crawl_lock(owner):
 def crawl_all(only=None):
     """抓所有启用的源。only 传 id 列表可以只抓指定的几个。
 
-    多 worker 下的互斥：进程内的 `_status["running"]` 只管本进程，
-    所以外层再用 DB 的 crawl_lock 做跨进程 CAS 抢锁（抢不到就跳过）。
+    抓取状态落在 crawl_status 表（多 worker 共享）；跨进程互斥仍用
+    crawl_lock 表做 CAS 抢锁：抢不到说明别的进程在抓，直接返回 running，
+    不覆盖对方写入的状态。
     """
-    with _status_lock:
-        if _status["running"]:
-            return {"status": "running"}
-        _status.update(
-            running=True,
-            started_at=now_iso(),
-            finished_at=None,
-            added=0,
-            sources=[],
-            error="",
-        )
-
     lock_owner = f"{os.getpid()}-{uuid.uuid4().hex[:8]}"
     if not _try_acquire_crawl_lock(lock_owner):
-        # 别的进程在抓：把本进程状态回滚，直接跳过
-        with _status_lock:
-            _status["running"] = False
-            _status["finished_at"] = now_iso()
         return {"status": "running"}
 
+    status = _empty_crawl_status()
+    status.update(running=True, started_at=now_iso())
+    with _status_lock:
+        _write_crawl_status(status)
     try:
         config = load_config()
         settings = config.get("settings", {})
@@ -289,35 +336,66 @@ def crawl_all(only=None):
                 latency,
                 error,
             )
+            status["sources"].append(
+                {
+                    "id": source["id"],
+                    "ok": ok,
+                    "backend": backend,
+                    "count": len(items),
+                    "added": added_here,
+                    "latency_ms": latency,
+                    "error": error,
+                }
+            )
+            status["added"] = total
             with _status_lock:
-                _status["sources"].append(
-                    {
-                        "id": source["id"],
-                        "ok": ok,
-                        "backend": backend,
-                        "count": len(items),
-                        "added": added_here,
-                        "latency_ms": latency,
-                        "error": error,
-                    }
-                )
-        with _status_lock:
-            _status["added"] = total
+                _write_crawl_status(status)
     except Exception as exc:
-        with _status_lock:
-            _status["error"] = f"{type(exc).__name__}: {exc}"
+        status["error"] = f"{type(exc).__name__}: {exc}"
     finally:
         _release_crawl_lock(lock_owner)
+        status["running"] = False
+        status["finished_at"] = now_iso()
         with _status_lock:
-            _status["running"] = False
-            _status["finished_at"] = now_iso()
+            _write_crawl_status(status)
 
-    return {"status": "done", "added": _status["added"]}
+    return {"status": "done", "added": status["added"]}
 
 
 def crawl_status():
+    """当前抓取状态（读 crawl_status 表，多 worker 看到同一份）。"""
+    return _read_crawl_status()
+
+
+def _crawl_lock_active():
+    """crawl_lock 当前是否被某个未过期的 owner 持有。"""
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT owner, expires_at FROM crawl_lock WHERE id = 1"
+        ).fetchone()
+    finally:
+        conn.close()
+    if not row or not row["owner"] or not row["expires_at"]:
+        return False
+    return row["expires_at"] >= now_iso()
+
+
+def recover_crawl_status():
+    """启动时清理残留的 running：上次进程中途退出但锁已释放/过期 → 标回未运行。
+
+    返回是否做了清理（True 表示发现并修正了残留状态）。
+    """
+    status = _read_crawl_status()
+    if not status["running"] or _crawl_lock_active():
+        return False
+    status["running"] = False
+    status["finished_at"] = now_iso()
+    if not status.get("error"):
+        status["error"] = "上次抓取中断（进程退出时未完成）"
     with _status_lock:
-        return dict(_status)
+        _write_crawl_status(status)
+    return True
 
 
 # ---------------------------------------------------------------- 打分

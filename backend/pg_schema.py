@@ -117,6 +117,16 @@ CREATE TABLE IF NOT EXISTS crawl_lock (
     expires_at TEXT
 );
 
+CREATE TABLE IF NOT EXISTS crawl_status (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    running INTEGER DEFAULT 0,
+    started_at TEXT,
+    finished_at TEXT,
+    added INTEGER DEFAULT 0,
+    sources TEXT,
+    error TEXT
+);
+
 CREATE TABLE IF NOT EXISTS scheduler_state (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     enabled INTEGER NOT NULL DEFAULT 1,
@@ -295,4 +305,5 @@ PG_MIGRATION_ROWS = [
     (24, "spaces: 知识空间（spaces 表 + documents.space_id）"),
     (25, "embedding_meta: chunks.vector_status/vector_error + embedding_meta 模型版本"),
     (26, "chunk_vec_user: chunk_vec 加 user_id 元数据列（多用户 KNN 过滤）"),
+    (27, "crawl_status: 抓取状态落库（多 worker 共享）"),
 ]

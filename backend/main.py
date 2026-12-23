@@ -412,6 +412,11 @@ async def startup():
     if recovered:
         log.info("启动时清理了 %s 个未完成的收录任务", recovered)
     try:
+        if hotspot.recover_crawl_status():
+            log.info("启动时清理了残留的抓取运行状态")
+    except Exception as exc:
+        log.warning("启动时清理抓取状态失败（忽略）：%s", exc)
+    try:
         from backend import ingest_pipeline as _ingest_pipeline
         n = _ingest_pipeline.recover_enrich_tasks()
         if n:

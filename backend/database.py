@@ -656,6 +656,22 @@ def _migration_026_chunk_vec_user(conn):
             continue
 
 
+def _migration_027_crawl_status(conn):
+    """抓取状态落库：crawl_status 单行表（id=1），多 worker / 多进程共享同一份状态。"""
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS crawl_status (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            running INTEGER DEFAULT 0,
+            started_at TEXT,
+            finished_at TEXT,
+            added INTEGER DEFAULT 0,
+            sources TEXT,
+            error TEXT
+        )
+    """)
+    conn.execute("INSERT OR IGNORE INTO crawl_status (id) VALUES (1)")
+
+
 MIGRATIONS = [
     (1, "baseline: documents/chunks/sources/items/ingest_tasks/sessions/messages/chunk_vec/crawl_lock",
      _migration_001_baseline),
@@ -688,6 +704,7 @@ MIGRATIONS = [
      _migration_025_embedding_meta),
     (26, "chunk_vec_user: chunk_vec 加 user_id 元数据列（多用户 KNN 过滤）",
      _migration_026_chunk_vec_user),
+    (27, "crawl_status: 抓取状态落库（多 worker 共享）", _migration_027_crawl_status),
 ]
 
 
@@ -787,6 +804,7 @@ def _pg_init():
                 (version, name),
             )
         conn.execute("INSERT INTO crawl_lock (id) VALUES (1) ON CONFLICT DO NOTHING")
+        conn.execute("INSERT INTO crawl_status (id) VALUES (1) ON CONFLICT DO NOTHING")
         conn.commit()
     finally:
         conn.close()
