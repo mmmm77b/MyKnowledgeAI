@@ -19,6 +19,8 @@
 - search_kb(query, top_k=5) → 混合检索（向量+BM25+重排），返回片段列表
 - ask_kb(question, top_k=3) → RAG 问答，带引用来源
 - kb_stats() → 知识库规模（文档数 / 片段数）
+- list_documents(query="", limit=20, offset=0, space_id=None) → 列出知识库文档（可按标题/文件名/摘要过滤与知识空间筛选）
+- get_document(document_id, max_chars=8000) → 读取单篇文档详情（正文可截断）
 
 资源（Resources）：
 - kb://documents → 知识库文档列表（id / 标题 / 来源 / 状态 / 片段数）
@@ -209,6 +211,181 @@ def kb_stats() -> str:
     _ensure_backend_path()
     from backend import mcp_audit
     return mcp_audit.audited("tool", "kb_stats", _kb_stats_impl)
+
+
+def _list_documents_impl(query="", limit=20, offset=0, space_id=None):
+    _ensure_backend_path()
+    uid, err = _require_uid()
+    if err:
+        return err
+    try:
+        limit_i = int(limit)
+    except (TypeError, ValueError):
+        return json.dumps({"error": "limit 必须是 1-100 的整数"}, ensure_ascii=False)
+    if limit_i < 1 or limit_i > 100:
+        return json.dumps({"error": "limit 必须是 1-100 的整数"}, ensure_ascii=False)
+    try:
+        offset_i = int(offset)
+    except (TypeError, ValueError):
+        return json.dumps({"error": "offset 必须是非负整数"}, ensure_ascii=False)
+    if offset_i < 0:
+        return json.dumps({"error": "offset 必须是非负整数"}, ensure_ascii=False)
+    if isinstance(query, str):
+        query_s = query.strip()[:200]
+    elif query is None:
+        query_s = ""
+    else:
+        return json.dumps({"error": "query 必须是字符串"}, ensure_ascii=False)
+
+    space_i = None
+    if space_id is not None:
+        try:
+            space_i = int(space_id)
+        except (TypeError, ValueError):
+            return json.dumps({"error": "space_id 必须是非负整数"}, ensure_ascii=False)
+        if space_i < 0:
+            return json.dumps({"error": "space_id 必须是非负整数"}, ensure_ascii=False)
+
+    where = ["d.user_id = ?"]
+    params = [uid]
+    if query_s:
+        like = f"%{query_s}%"
+        where.append(
+            "(COALESCE(d.title, '') LIKE ? OR COALESCE(d.filename, '') LIKE ? "
+            "OR COALESCE(d.summary, '') LIKE ?)"
+        )
+        params.extend([like, like, like])
+    if space_i is not None:
+        where.append("COALESCE(d.space_id, 0) = ?")
+        params.append(space_i)
+    where_sql = " AND ".join(where)
+
+    from backend.database import get_connection
+    conn = get_connection()
+    try:
+        total = conn.execute(
+            f"SELECT COUNT(*) FROM documents d WHERE {where_sql}", params
+        ).fetchone()[0]
+        rows = conn.execute(
+            f"""
+            SELECT d.id, d.title, d.filename, d.source_url, d.status, d.summary,
+                   d.space_id, d.created_at,
+                   (SELECT COUNT(*) FROM chunks c WHERE c.document_id = d.id) AS chunk_count
+            FROM documents d
+            WHERE {where_sql}
+            ORDER BY d.id DESC
+            LIMIT ? OFFSET ?
+            """,
+            params + [limit_i, offset_i],
+        ).fetchall()
+    finally:
+        conn.close()
+    docs = [
+        {
+            "id": row["id"],
+            "title": row["title"] or row["filename"] or f"文档 #{row['id']}",
+            "filename": row["filename"] or "",
+            "source_url": row["source_url"] or "",
+            "status": row["status"] or "",
+            "summary": (row["summary"] or "")[:300],
+            "space_id": int(row["space_id"] or 0),
+            "chunk_count": row["chunk_count"],
+            "created_at": str(row["created_at"] or ""),
+        }
+        for row in rows
+    ]
+    return json.dumps(
+        {
+            "query": query_s,
+            "limit": limit_i,
+            "offset": offset_i,
+            "total": total,
+            "count": len(docs),
+            "documents": docs,
+        },
+        ensure_ascii=False,
+    )
+
+
+@mcp.tool()
+def list_documents(query: str = "", limit: int = 20, offset: int = 0,
+                   space_id: int | None = None) -> str:
+    """列出 MyKnowledgeAI 知识库中的文档（新的在前，可按关键词/知识空间过滤）。
+
+    参数 query：可选关键词（匹配标题、文件名、摘要）
+    参数 limit：返回几条，1-100，默认 20
+    参数 offset：跳过前几条，默认 0
+    参数 space_id：可选，只看指定知识空间（0 = 未分组，不传 = 全部）
+    返回：JSON 字符串，包含 total / count / documents（id、标题、来源、状态、摘要、片段数）
+    """
+    _ensure_backend_path()
+    from backend import mcp_audit
+    return mcp_audit.audited("tool", "list_documents", _list_documents_impl,
+                             query=query, limit=limit, offset=offset, space_id=space_id)
+
+
+def _get_document_impl(document_id, max_chars=8000):
+    _ensure_backend_path()
+    uid, err = _require_uid()
+    if err:
+        return err
+    raw = "" if document_id is None else str(document_id).strip()
+    try:
+        doc_id = int(raw)
+    except (TypeError, ValueError):
+        return json.dumps({"error": "document_id 必须是正整数"}, ensure_ascii=False)
+    if doc_id <= 0:
+        return json.dumps({"error": "document_id 必须是正整数"}, ensure_ascii=False)
+    try:
+        max_i = int(max_chars)
+    except (TypeError, ValueError):
+        return json.dumps({"error": "max_chars 必须是 100-20000 的整数"}, ensure_ascii=False)
+    if max_i < 100 or max_i > 20000:
+        return json.dumps({"error": "max_chars 必须是 100-20000 的整数"}, ensure_ascii=False)
+
+    from backend.database import get_connection
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT id, title, filename, source_url, status, summary, content, "
+            "space_id, created_at FROM documents WHERE id = ? AND user_id = ?",
+            (doc_id, uid),
+        ).fetchone()
+    finally:
+        conn.close()
+    if row is None:
+        return json.dumps({"error": f"文档 {doc_id} 不存在"}, ensure_ascii=False)
+    content = row["content"] or ""
+    return json.dumps(
+        {
+            "id": row["id"],
+            "title": row["title"] or row["filename"] or f"文档 #{row['id']}",
+            "filename": row["filename"] or "",
+            "source_url": row["source_url"] or "",
+            "status": row["status"] or "",
+            "summary": row["summary"] or "",
+            "space_id": int(row["space_id"] or 0),
+            "created_at": str(row["created_at"] or ""),
+            "content": content[:max_i],
+            "content_length": len(content),
+            "truncated": len(content) > max_i,
+        },
+        ensure_ascii=False,
+    )
+
+
+@mcp.tool()
+def get_document(document_id: str, max_chars: int = 8000) -> str:
+    """读取 MyKnowledgeAI 知识库中单篇文档的详情。
+
+    参数 document_id：文档 id（正整数）
+    参数 max_chars：正文最多返回多少字，100-20000，默认 8000
+    返回：JSON 字符串，包含标题、来源、状态、摘要、正文（可能截断标记 truncated）
+    """
+    _ensure_backend_path()
+    from backend import mcp_audit
+    return mcp_audit.audited("tool", "get_document", _get_document_impl,
+                             document_id=document_id, max_chars=max_chars)
 
 
 def _documents_impl():
