@@ -5,10 +5,15 @@
     .venv\\Scripts\\python.exe scripts\\eval_retrieval.py --k 5
     .venv\\Scripts\\python.exe scripts\\eval_retrieval.py --no-rerank
     .venv\\Scripts\\python.exe scripts\\eval_retrieval.py --json
+    .venv\\Scripts\\python.exe scripts\\eval_retrieval.py --ids 1,5,10 --detail
+    .venv\\Scripts\\python.exe scripts\\eval_retrieval.py --ids q1,q5 --limit 2 --no-rerank
 
 评分口径：一道题在返回的 top-k 片段里，只要有任意一条包含任一 expect_keyword
 就算「命中」；第一个命中所在的排名 r 贡献 1/r 给 MRR。JSON 输出包括
 summary、by_category、news_coverage、details。
+--ids 按题号（1 起）/ q1 题号（也支持题目自带 id）选取，--limit 只跑前 N 题，
+便于小批诊断 top1 miss；--detail 在 details 里补 matched_keyword 与 top 候选的
+分数/文档 id/标题（不含片段正文）。
 注意：需要 Ollama 在跑（hybrid_search 要算向量；开重排还要调 qwen3）。
 """
 
@@ -35,19 +40,89 @@ def load_eval_set(path=EVAL_SET):
         return json.load(fh)
 
 
-def hit_rank(results, keywords):
-    """返回第一个命中的排名 (1-based)；没命中返回 None。"""
-    lowered = [k.lower() for k in keywords]
+def item_key(item, index):
+    """一道题的可引用标识：优先题目自带的 id，否则用 1 起的题号 q{index}。"""
+    raw = item.get("id")
+    if raw is not None and str(raw).strip():
+        return str(raw).strip()
+    return f"q{index + 1}"
+
+
+def select_items(items, ids=None, limit=0):
+    """按 --ids（逗号分隔）和 --limit 挑选要跑的题。
+
+    --ids 支持：题号（1,2）、q 题号（q1,q2）、题目自带的 id；按传入顺序返回，
+    未知标识抛 ValueError（避免拼错导致静默跑 0 题）。
+    """
+    raw = (ids or "").strip()
+    if raw:
+        wanted = [x.strip() for x in raw.split(",") if x.strip()]
+        by_key = {}
+        for idx, it in enumerate(items, 1):
+            for key in (item_key(it, idx - 1), str(idx), f"q{idx}"):
+                if key and key not in by_key:
+                    by_key[key] = it
+        unknown = [x for x in wanted if x not in by_key]
+        if unknown:
+            raise ValueError(f"未知的评估题标识：{', '.join(unknown)}")
+        seen = set()
+        selected = []
+        for x in wanted:
+            obj = by_key[x]
+            if id(obj) not in seen:
+                seen.add(id(obj))
+                selected.append(obj)
+        items = selected
+    if limit > 0:
+        items = items[:limit]
+    return items
+
+
+def match_keyword(results, keywords):
+    """返回 (第一个命中的排名 1-based, 命中的关键词)；没命中返回 (None, None)。"""
+    lowered = [(k, k.lower()) for k in keywords if k]
     for i, r in enumerate(results):
         text = (r.get("content") or "").lower()
-        for k in lowered:
+        for original, k in lowered:
             if k and k in text:
-                return i + 1
-    return None
+                return i + 1, original
+    return None, None
 
 
-def evaluate(items, top_k=3, use_rerank=True):
-    """跑一遍题。普通题记 hit；negative 题记「泄漏」（不该命中却命中了）。"""
+def hit_rank(results, keywords):
+    """返回第一个命中的排名 (1-based)；没命中返回 None。"""
+    rank, _ = match_keyword(results, keywords)
+    return rank
+
+
+def result_preview(results, keywords, top_k):
+    """把 top-k 候选压成不含片段正文的明细（分数/文档/标题/是否命中关键词）。"""
+    lowered = [(k, k.lower()) for k in keywords if k]
+    preview = []
+    for i, r in enumerate(results[:top_k]):
+        text = (r.get("content") or "").lower()
+        matched = None
+        for original, k in lowered:
+            if k and k in text:
+                matched = original
+                break
+        preview.append({
+            "rank": i + 1,
+            "score": round(float(r.get("score") or 0), 4),
+            "document_id": r.get("document_id"),
+            "chunk_id": r.get("chunk_id"),
+            "title": r.get("title") or "",
+            "matched": matched,
+        })
+    return preview
+
+
+def evaluate(items, top_k=3, use_rerank=True, detail=False):
+    """跑一遍题。普通题记 hit；negative 题记「泄漏」（不该命中却命中了）。
+
+    detail=True 时每题额外带 matched_keyword（负例为 leaked_keyword）与
+    top（top-k 候选的分数/文档 id/标题/是否命中，不含片段正文）。
+    """
     from backend.hybrid_search import hybrid_search
 
     details = []
@@ -68,23 +143,30 @@ def evaluate(items, top_k=3, use_rerank=True):
                 "error": f"{type(exc).__name__}: {exc}",
             })
             continue
-        rank = hit_rank(results, keywords)
+        rank, matched = match_keyword(results, keywords)
         if negative:
-            details.append({
+            entry = {
                 "question": question,
                 "category": category,
                 "negative": True,
                 "leaked": rank is not None,
                 "leak_rank": rank,
-            })
+            }
+            if detail:
+                entry["leaked_keyword"] = matched if rank is not None else None
+                entry["top"] = result_preview(results, keywords, top_k)
         else:
-            details.append({
+            entry = {
                 "question": question,
                 "category": category,
                 "negative": False,
                 "hit": rank is not None,
                 "rank": rank,
-            })
+            }
+            if detail:
+                entry["matched_keyword"] = matched if rank is not None else None
+                entry["top"] = result_preview(results, keywords, top_k)
+        details.append(entry)
     return details
 
 
@@ -178,14 +260,24 @@ def main():
     parser.add_argument("--k", type=int, default=3, help="top_k (默认 3)")
     parser.add_argument("--no-rerank", action="store_true", help="关掉 LLM 重排")
     parser.add_argument("--json", action="store_true", help="输出 JSON")
+    parser.add_argument("--ids", default="", help="只跑指定题目（逗号分隔：题号 1,3 或 q1,q3，或题目自带 id）")
+    parser.add_argument("--limit", type=int, default=0, help="只跑前 N 题（分批）")
+    parser.add_argument("--detail", action="store_true",
+                        help="逐题明细：命中关键词 + top 候选分数/标题（不含片段正文）")
     parser.add_argument("--eval-set", default=str(EVAL_SET))
     args = parser.parse_args()
 
     data = load_eval_set(args.eval_set)
-    items = data.get("items", [])
+    all_items = data.get("items", [])
+    total_items = len(all_items)
+    try:
+        items = select_items(all_items, ids=args.ids, limit=args.limit)
+    except ValueError as exc:
+        print(f"选择评估题失败：{exc}", file=sys.stderr)
+        return 2
     use_rerank = not args.no_rerank
 
-    details = evaluate(items, top_k=args.k, use_rerank=use_rerank)
+    details = evaluate(items, top_k=args.k, use_rerank=use_rerank, detail=args.detail)
     summary = summarize(details, args.k)
     by_category = summarize_by_category(details, args.k)
     news_coverage = recent_news_coverage()
@@ -196,7 +288,10 @@ def main():
                          ensure_ascii=False, indent=2))
         return 1 if summary.get("hit_at_k", 0) < 1.0 else 0
 
-    print(f"评估集：{len(items)} 题（正例 {summary.get('n', 0)} / "
+    scope = f"{len(items)} 题"
+    if len(items) != total_items:
+        scope += f"（从 {total_items} 题中选取）"
+    print(f"评估集：{scope}（正例 {summary.get('n', 0)} / "
           f"负例 {summary.get('negative_total', 0)}）· top_k={args.k} · "
           f"rerank={'on' if use_rerank else 'off'}")
     print("=" * 56)
@@ -210,6 +305,15 @@ def main():
         print(f"{i:2}. {mark} [{rank}] {d['question']}")
         if d.get("error"):
             print("      error:", d["error"])
+        if args.detail:
+            keyword = d.get("leaked_keyword") if d.get("negative") else d.get("matched_keyword")
+            if keyword:
+                print(f"      命中关键词：{keyword}")
+            for t in d.get("top") or []:
+                hit_mark = " ←命中" if t.get("matched") else ""
+                title = t.get("title") or "（无标题）"
+                print(f"      top{t['rank']} score={t['score']} doc={t.get('document_id')} "
+                      f"{title}{hit_mark}")
     print("-" * 56)
     print(f"hit@{args.k} = {summary.get('hit_at_k', 0):.1%}   "
           f"hit@1 = {summary.get('hit_at_1', 0):.1%}   "
