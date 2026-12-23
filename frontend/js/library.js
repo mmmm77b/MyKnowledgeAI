@@ -106,7 +106,7 @@ function renderList() {
         let emptyText = "没有匹配的内容";
         if (ACTIVE_TAG) emptyText += "（当前标签：" + ACTIVE_TAG + "）";
         if (!DOCS.length) emptyText = "知识库还是空的。去热点榜收录几篇试试。";
-        listEl.innerHTML = '<div class="empty">' + emptyText + "</div>";
+        listEl.innerHTML = '<div class="empty">' + escapeHtml(emptyText) + "</div>";
         return;
     }
 
@@ -815,7 +815,7 @@ async function load() {
         renderList();
         await openDocumentFromQuery();
     } catch (error) {
-        listEl.innerHTML = '<div class="empty">加载失败：' + error.message +
+        listEl.innerHTML = '<div class="empty">加载失败：' + escapeHtml(error.message) +
             "<br>确认后端已启动（uvicorn backend.main:app --reload）</div>";
     }
 }
@@ -1067,7 +1067,7 @@ async function semanticSearch() {
     if (helper) {
         const dateError = helper.validateDateRange(filters);
         if (dateError) {
-            box.innerHTML = '<div class="msg">' + dateError + "</div>";
+            box.innerHTML = '<div class="msg">' + escapeHtml(dateError) + "</div>";
             return;
         }
     }
@@ -1148,7 +1148,7 @@ async function semanticSearch() {
             box.appendChild(empty);
         }
     } catch (error) {
-        box.innerHTML = '<div class="msg">搜索失败：' + error.message + "</div>";
+        box.innerHTML = '<div class="msg">搜索失败：' + escapeHtml(error.message) + "</div>";
     }
 }
 

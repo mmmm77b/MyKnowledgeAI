@@ -369,7 +369,7 @@ async function load() {
     } catch (error) {
         coverageLabel = "";
         listEl.innerHTML =
-            '<div class="empty">加载失败：' + error.message +
+            '<div class="empty">加载失败：' + escapeHtml(error.message) +
             '<br>确认后端已启动（uvicorn backend.main:app --reload）</div>';
         statusEl.textContent = "";
         updateBatchButton();
