@@ -320,6 +320,7 @@ MyKnowledgeAI/
 | `MKAI_LOG_LEVEL` | 日志级别（DEBUG/INFO/WARNING/ERROR） | 否 |
 | `MKAI_AUTH` | 设为 `1` 开启登录鉴权（默认 0 = 单机不鉴权）；登录页 `login.html` | 否 |
 | `MKAI_AUTH_SECRET` | JWT 签名密钥（不设会自动生成存 `data/.auth_secret`） | 否 |
+| `MKAI_LOGIN_MAX_FAILS` / `MKAI_LOGIN_LOCK_SECONDS` | 登录失败限流：同一用户名连续失败阈值（默认 5）与锁定时长秒数（默认 600）；设了 `MKAI_REDIS_URL` 时多 worker 共享计数 | 否 |
 | `MKAI_RATE_LIMIT` / `MKAI_RATE_WINDOW` | 限流（默认 120 次/60 秒/IP；0=关） | 否 |
 | `MKAI_REDIS_URL` | 设了就把长任务（收录/抓取）丢 Redis 队列 `mkai:tasks`，由 `python -m backend.worker` 做；不设=线程（默认） | 否 |
 | `MKAI_DB_URL` | 设了就用 Postgres（如 `postgresql://mkai:mkai@postgres:5432/mkai`）；不设=SQLite（默认） | 否 |
