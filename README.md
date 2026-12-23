@@ -309,6 +309,8 @@ MyKnowledgeAI/
 | `JINA_API_KEY` | 启用 Jina Reader 作为正文抽取的第二个后端 | 否 |
 | `OLLAMA_HOST` | Ollama 地址（默认 `http://localhost:11434`）；Docker 里设 `http://host.docker.internal:11434` | 否 |
 | `MKAI_RERANK` | 设为 `0` 关掉 LLM 重排（省时间） | 否 |
+| `MKAI_RERANK_MAX_CANDIDATES` | 交给重排模型的候选上限（默认 12） | 否 |
+| `MKAI_RERANK_TIMEOUT` | 重排调用超时秒数（默认 20；超时回退原顺序） | 否 |
 | `MKAI_LLM_BASE_URL` | 设了 → OpenAI 兼容 `/chat/completions`（DeepSeek / vLLM / LM Studio / OpenAI…）；不设 → Ollama | 否 |
 | `MKAI_LLM_API_KEY` | OpenAI 兼容接口的 key | 否 |
 | `MKAI_LLM_MODEL` | 用哪个模型（不设 → qwen3:8b） | 否 |
