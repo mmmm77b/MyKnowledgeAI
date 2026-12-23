@@ -52,7 +52,7 @@
 | **引用直达原文** | ✅ | 问答回答的来源片段显示编号、文档标题和正文，可点「查看原文档」跳到知识库对应文档自动展开；不再展示易误读的原始融合分；文档已删除时有提示 |
 | **学习讲解与自测** | ✅ | 知识库页输入主题选难度（入门/进阶/高阶各有讲解策略），生成分级讲解、要点和 3 道带解析的选择题，来源可点回原文档；答题记录与掌握度统计保存到数据库；按掌握度给出复习建议；可生成循序渐进的学习计划并勾选步骤记录进度 |
 | 流式输出 | ✅ | 边生成边显示，首字约 4 秒 |
-| 上传 .txt / .md / .pdf / .docx / .srt / .vtt | ✅ | 都能解析入库（PDF 用 pypdf，docx 用 python-docx，字幕转带时间戳文本；PDF 默认最多解析 200 页、OCR 最多 20 页，`MKAI_MAX_PDF_PAGES`/`MKAI_MAX_OCR_PAGES` 可调，超限会在文本尾部注明） |
+| 上传 .txt / .md / .pdf / .docx / .srt / .vtt / .html / .htm | ✅ | 都能解析入库（PDF 用 pypdf，docx 用 python-docx，字幕转带时间戳文本，本地 HTML 提取标题/正文并剥离 script/style；PDF 默认最多解析 200 页、OCR 最多 20 页，`MKAI_MAX_PDF_PAGES`/`MKAI_MAX_OCR_PAGES` 可调，超限会在文本尾部注明） |
 | **混合检索** | ✅ | 关键词 + 向量双路召回，RRF 融合 + LLM 相关性门控/重排（只保留能直接回答的候选，无相关返回空；`MKAI_RERANK=0` 可关） |
 | **多轮对话** | ✅ | 会话记忆（sessions/messages），能追问上下文 |
 | **Agent 工具调用** | ✅ | LangGraph StateGraph ReAct，可调 search_kb / fetch_url / summarize / web_search + MCP |
@@ -362,7 +362,7 @@ curl -X PUT http://127.0.0.1:8000/scheduler \
 | CSDN 文章页有验证码 | 已用「手动粘贴」兜底；配 `JINA_API_KEY` 可再自动一层 |
 | 向量索引 | sqlite-vec（`chunk_vec` KNN）；PG 模式 pgvector（`embedding_vec` + hnsw）；都没就回退全表余弦 |
 | 调度多进程 | 有 `crawl_lock` 表（DB CAS 锁），多 worker 只抓一份 |
-| 上传格式 | .txt / .md / .pdf / .docx / .srt / .vtt 均可（`doc_parse.py`）；旧版只支持 .txt |
+| 上传格式 | .txt / .md / .pdf / .docx / .srt / .vtt / .html / .htm 均可（`doc_parse.py`）；旧版只支持 .txt |
 | 测试覆盖 | 339 个 pytest 用例 + CI + 前端 JS 纯逻辑单测（node:test 4 个）；真 Ollama 调用 / DOM 交互未覆盖 |
 | 限流 | 默认进程内滑窗；`MKAI_REDIS_URL` 设了走 Redis sorted set（多 worker 共享），挂了回退内存 |
 | 分页 | `/documents` `/sessions` `/hotspots` `/automations` 都有 limit/offset；items 等没有 |
