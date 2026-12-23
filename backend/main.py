@@ -1369,6 +1369,106 @@ def delete_document(document_id: int, request: Request):
     return {"ok": True, "deleted": document_id}
 
 
+MAX_BULK_DOCUMENTS = 100
+
+
+class DocumentBulkIn(BaseModel):
+    ids: list[int] = []
+    action: str = ""
+    space_id: int | None = None
+
+
+@app.post("/documents/bulk")
+def bulk_documents(payload: DocumentBulkIn, request: Request):
+    """批量操作文档：action=delete 批量硬删；action=move_space 批量移动知识空间。
+
+    - ids 去重保序，最多 MAX_BULK_DOCUMENTS 条；只影响当前用户自己的文档，
+      不存在或不属于当前用户的 id 计入 skipped（不报错）
+    - move_space 的 space_id：0=未分组，>0 必须是当前用户已有的知识空间
+    - delete 与单篇删除一致：先删 FTS/chunks，再删 documents，items.document_id 置空
+    """
+    action = (payload.action or "").strip()
+    if action not in ("delete", "move_space"):
+        raise HTTPException(status_code=400, detail="action 只支持 delete 或 move_space")
+
+    ids = []
+    seen = set()
+    for raw in payload.ids or []:
+        try:
+            doc_id = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if doc_id > 0 and doc_id not in seen:
+            seen.add(doc_id)
+            ids.append(doc_id)
+    if not ids:
+        raise HTTPException(status_code=400, detail="ids 不能为空")
+    if len(ids) > MAX_BULK_DOCUMENTS:
+        raise HTTPException(
+            status_code=400, detail=f"最多批量操作 {MAX_BULK_DOCUMENTS} 篇文档"
+        )
+
+    uid = _uid(request)
+    space_id = payload.space_id
+    if action == "move_space":
+        if space_id is None:
+            raise HTTPException(status_code=400, detail="move_space 需要 space_id（0=未分组）")
+        try:
+            space_id = int(space_id)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="space_id 必须是整数")
+        if space_id < 0:
+            raise HTTPException(status_code=400, detail="space_id 不能为负")
+        if space_id > 0 and spaces.get_space(space_id, user_id=uid) is None:
+            raise HTTPException(status_code=400, detail="知识空间不存在")
+
+    affected = 0
+    conn = get_connection()
+    try:
+        placeholders = ",".join("?" for _ in ids)
+        rows = conn.execute(
+            f"SELECT id FROM documents WHERE id IN ({placeholders}) AND user_id = ?",
+            [*ids, uid],
+        ).fetchall()
+        owned = [row["id"] for row in rows]
+        if owned:
+            owned_marks = ",".join("?" for _ in owned)
+            if action == "move_space":
+                conn.execute(
+                    f"UPDATE documents SET space_id = ? WHERE id IN ({owned_marks}) "
+                    "AND user_id = ?",
+                    [space_id, *owned, uid],
+                )
+            else:
+                from backend import fts_index
+                for doc_id in owned:
+                    fts_index.delete_document_chunks(conn, doc_id)
+                conn.execute(f"DELETE FROM chunks WHERE document_id IN ({owned_marks})", owned)
+                conn.execute(
+                    f"DELETE FROM documents WHERE id IN ({owned_marks}) AND user_id = ?",
+                    [*owned, uid],
+                )
+                conn.execute(
+                    f"UPDATE items SET document_id = NULL WHERE document_id IN ({owned_marks})",
+                    owned,
+                )
+            affected = len(owned)
+        conn.commit()
+    finally:
+        conn.close()
+
+    out = {
+        "ok": True,
+        "action": action,
+        "requested": len(ids),
+        "affected": affected,
+        "skipped": len(ids) - affected,
+    }
+    if action == "move_space":
+        out["space_id"] = space_id
+    return out
+
+
 @app.get("/stats")
 def library_stats(request: Request):
     """知识库概览数字：顶部那一排卡片用（按当前用户过滤）。"""

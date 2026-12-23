@@ -532,6 +532,16 @@
         </label>
         <span id="space-msg" class="msg"></span>
     </div>
+    <div class="toolbar" id="bulk-bar" aria-label="批量操作文档">
+        <label style="font-size:13px;color:#656d76;display:inline-flex;align-items:center;gap:4px;white-space:nowrap;">
+            <input id="bulk-select-all" type="checkbox"> 全选当前列表
+        </label>
+        <span id="bulk-count" class="msg" style="margin:0;">已选 0 篇</span>
+        <select id="bulk-space" style="font-size:13px;padding:8px 10px;border:1px solid #d0d7de;border-radius:8px;font-family:inherit;background:#fff;"></select>
+        <button id="bulk-move" type="button">批量移动</button>
+        <button id="bulk-delete" type="button">批量删除</button>
+        <span id="bulk-msg" class="msg" style="margin:0;"></span>
+    </div>
     <div id="tag-filter" class="tag-filter-bar" aria-label="按标签筛选文档"></div>
 
     <!-- 上传 / 网页 / 视频 / 导出 / 语义搜索 -->
@@ -617,7 +627,7 @@
 <script src="js/html-escape.js?v=2"></script>
 <script src="js/source-links.js?v=1"></script>
 <script src="js/search-filters.js?v=2"></script>
-<script src="js/library.js?v=55"></script>
+<script src="js/library.js?v=56"></script>
 
 </body>
 

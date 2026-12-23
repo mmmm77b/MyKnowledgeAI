@@ -14,6 +14,9 @@ let UNGROUPED_COUNT = 0;
 let ACTIVE_SPACE = null;
 // 是否在空间下拉里显示已归档空间（仅影响管理/筛选，不影响「全部知识库」检索）
 let SHOW_ARCHIVED = false;
+// 批量操作：已勾选的文档 id 与当前筛选下可见的文档
+let SELECTED = new Set();
+let VISIBLE_DOCS = [];
 
 
 // ---------------------------------------------------------------- 工具
@@ -96,11 +99,21 @@ function matches(doc, keyword, tag) {
 }
 
 
+function pruneSelected() {
+    const existing = new Set(DOCS.map(function (doc) { return doc.id; }));
+    [...SELECTED].forEach(function (id) {
+        if (!existing.has(id)) SELECTED.delete(id);
+    });
+}
+
+
 function renderList() {
     const keyword = qEl.value.trim();
     const visible = DOCS.filter(function (doc) {
         return matches(doc, keyword, ACTIVE_TAG);
     });
+    VISIBLE_DOCS = visible;
+    pruneSelected();
 
     listEl.innerHTML = "";
 
@@ -109,12 +122,14 @@ function renderList() {
         if (ACTIVE_TAG) emptyText += "（当前标签：" + ACTIVE_TAG + "）";
         if (!DOCS.length) emptyText = "知识库还是空的。去热点榜收录几篇试试。";
         listEl.innerHTML = '<div class="empty">' + MKAI_HTML.escapeHtml(emptyText) + "</div>";
+        updateBulkBar();
         return;
     }
 
     visible.forEach(function (doc) {
         listEl.appendChild(renderCard(doc));
     });
+    updateBulkBar();
 }
 
 
@@ -123,6 +138,20 @@ function renderCard(doc) {
     card.className = "card";
     card.dataset.documentId = String(doc.id);
     if (doc.status === "skipped") card.style.opacity = "0.55";
+
+    const selectBox = document.createElement("input");
+    selectBox.type = "checkbox";
+    selectBox.className = "doc-select";
+    selectBox.checked = SELECTED.has(doc.id);
+    selectBox.title = "选择这篇文档";
+    selectBox.setAttribute("aria-label", "选择文档 " + (doc.title || doc.filename || ("#" + doc.id)));
+    selectBox.addEventListener("click", function (e) { e.stopPropagation(); });
+    selectBox.addEventListener("change", function () {
+        if (selectBox.checked) SELECTED.add(doc.id);
+        else SELECTED.delete(doc.id);
+        updateBulkBar();
+    });
+    card.appendChild(selectBox);
 
     const title = document.createElement("h2");
     title.textContent = doc.title || "（无标题）";
@@ -531,6 +560,126 @@ async function removeDocument(data, card, button) {
 }
 
 
+// ---------------------------------------------------------------- 批量操作
+
+function updateBulkBar() {
+    const countEl = document.getElementById("bulk-count");
+    const selectAll = document.getElementById("bulk-select-all");
+    const moveBtn = document.getElementById("bulk-move");
+    const delBtn = document.getElementById("bulk-delete");
+    const n = SELECTED.size;
+    if (countEl) countEl.textContent = "已选 " + n + " 篇";
+    if (moveBtn) moveBtn.disabled = n === 0;
+    if (delBtn) delBtn.disabled = n === 0;
+    if (selectAll) {
+        const visibleIds = VISIBLE_DOCS.map(function (doc) { return doc.id; });
+        const selectedVisible = visibleIds.filter(function (id) { return SELECTED.has(id); }).length;
+        selectAll.checked = visibleIds.length > 0 && selectedVisible === visibleIds.length;
+        selectAll.indeterminate = selectedVisible > 0 && selectedVisible < visibleIds.length;
+        selectAll.disabled = visibleIds.length === 0;
+    }
+}
+
+
+function renderBulkSpaceOptions() {
+    const select = document.getElementById("bulk-space");
+    if (!select) return;
+    const prev = select.value;
+    select.innerHTML = "";
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = "移动到空间…";
+    select.appendChild(placeholder);
+    const ungrouped = document.createElement("option");
+    ungrouped.value = "0";
+    ungrouped.textContent = "未分组";
+    select.appendChild(ungrouped);
+    visibleSpaces().forEach(function (item) {
+        const opt = document.createElement("option");
+        opt.value = String(item.id);
+        opt.textContent = item.name + (item.archived ? "（已归档）" : "");
+        select.appendChild(opt);
+    });
+    if (prev && [...select.options].some(function (o) { return o.value === prev; })) {
+        select.value = prev;
+    } else {
+        select.value = "";
+    }
+}
+
+
+async function bulkMoveSelected() {
+    const msg = document.getElementById("bulk-msg");
+    const spaceSel = document.getElementById("bulk-space");
+    const ids = Array.from(SELECTED);
+    if (!ids.length) return;
+    if (!spaceSel || spaceSel.value === "") {
+        if (msg) msg.textContent = "请先选择要移动到的知识空间";
+        return;
+    }
+    const target = Number(spaceSel.value);
+    const label = target === 0 ? "未分组" : spaceName(target);
+    if (msg) msg.textContent = "移动中…";
+    try {
+        const resp = await fetch(API + "/documents/bulk", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ids: ids, action: "move_space", space_id: target }),
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.detail || ("HTTP " + resp.status));
+        SELECTED = new Set();
+        if (msg) msg.textContent = "已移动 " + (data.affected || 0) + " 篇到「" + label + "」";
+        await load();
+        loadStats();
+    } catch (error) {
+        if (msg) msg.textContent = "批量移动失败：" + error.message;
+    }
+}
+
+
+async function bulkDeleteSelected() {
+    const msg = document.getElementById("bulk-msg");
+    const ids = Array.from(SELECTED);
+    if (!ids.length) return;
+    if (!confirm("确定删除选中的 " + ids.length + " 篇文档？\n" +
+                 "会同时删掉它们的全部知识片段，不可恢复。")) return;
+    if (msg) msg.textContent = "删除中…";
+    try {
+        const resp = await fetch(API + "/documents/bulk", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ids: ids, action: "delete" }),
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.detail || ("HTTP " + resp.status));
+        SELECTED = new Set();
+        if (msg) msg.textContent = "已删除 " + (data.affected || 0) + " 篇文档";
+        await load();
+        loadStats();
+    } catch (error) {
+        if (msg) msg.textContent = "批量删除失败：" + error.message;
+    }
+}
+
+
+const bulkSelectAllEl = document.getElementById("bulk-select-all");
+if (bulkSelectAllEl) {
+    bulkSelectAllEl.addEventListener("change", function () {
+        VISIBLE_DOCS.forEach(function (doc) {
+            if (bulkSelectAllEl.checked) SELECTED.add(doc.id);
+            else SELECTED.delete(doc.id);
+        });
+        renderList();
+    });
+}
+const bulkMoveBtnEl = document.getElementById("bulk-move");
+if (bulkMoveBtnEl) bulkMoveBtnEl.addEventListener("click", bulkMoveSelected);
+const bulkDeleteBtnEl = document.getElementById("bulk-delete");
+if (bulkDeleteBtnEl) bulkDeleteBtnEl.addEventListener("click", bulkDeleteSelected);
+updateBulkBar();
+
+
 // ---------------------------------------------------------------- 知识空间
 
 function spaceName(spaceId) {
@@ -626,6 +775,7 @@ function renderSpaceFilter() {
         archiveBtn.hidden = !hasSpace;
         archiveBtn.textContent = current && current.archived ? "恢复" : "归档";
     }
+    renderBulkSpaceOptions();
 }
 
 
