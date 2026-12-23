@@ -311,6 +311,7 @@ MyKnowledgeAI/
 | `MKAI_RERANK` | 设为 `0` 关掉 LLM 重排（省时间） | 否 |
 | `MKAI_RERANK_MAX_CANDIDATES` | 交给重排模型的候选上限（默认 12） | 否 |
 | `MKAI_RERANK_TIMEOUT` | 重排调用超时秒数（默认 20；超时回退原顺序） | 否 |
+| `MKAI_CRAWL_WORKERS` | 热点抓取并发源数（默认 3，合法 1–8；`1` 为顺序抓取） | 否 |
 | `MKAI_MAX_PDF_PAGES` | 单篇 PDF 最多解析的页数（默认 200；超出只在文本尾部注明未解析页数） | 否 |
 | `MKAI_MAX_OCR_PAGES` | 扫描版 PDF 最多 OCR 的页数（默认 20；超出只在文本尾部注明未 OCR 页数） | 否 |
 | `MKAI_LLM_BASE_URL` | 设了 → OpenAI 兼容 `/chat/completions`（DeepSeek / vLLM / LM Studio / OpenAI…）；不设 → Ollama | 否 |
