@@ -1395,26 +1395,36 @@ def delete_document(document_id: int, request: Request):
 
 
 MAX_BULK_DOCUMENTS = 100
+MAX_BULK_TAGS = 20
+MAX_TAG_LEN = 50
+BULK_TAG_ACTIONS = ("add_tags", "remove_tags")
 
 
 class DocumentBulkIn(BaseModel):
     ids: list[int] = []
     action: str = ""
     space_id: int | None = None
+    tags: list[str] = []
 
 
 @app.post("/documents/bulk")
 def bulk_documents(payload: DocumentBulkIn, request: Request):
-    """批量操作文档：action=delete 批量硬删；action=move_space 批量移动知识空间。
+    """批量操作文档：delete 硬删 / move_space 移动空间 / add_tags、remove_tags 批量标签。
 
     - ids 去重保序，最多 MAX_BULK_DOCUMENTS 条；只影响当前用户自己的文档，
       不存在或不属于当前用户的 id 计入 skipped（不报错）
     - move_space 的 space_id：0=未分组，>0 必须是当前用户已有的知识空间
     - delete 与单篇删除一致：先删 FTS/chunks，再删 documents，items.document_id 置空
+    - add_tags/remove_tags：tags 去空白、去重后 1..MAX_BULK_TAGS 个（单个 ≤ MAX_TAG_LEN 字）；
+      合并/移除写回 documents.summary 的 note.tags；合并后超过 20 个标签的文档不修改并计入 limited；
+      affected 只计标签实际发生变化的本人文档
     """
     action = (payload.action or "").strip()
-    if action not in ("delete", "move_space"):
-        raise HTTPException(status_code=400, detail="action 只支持 delete 或 move_space")
+    if action not in ("delete", "move_space", *BULK_TAG_ACTIONS):
+        raise HTTPException(
+            status_code=400,
+            detail="action 只支持 delete、move_space、add_tags 或 remove_tags",
+        )
 
     ids = []
     seen = set()
@@ -1435,6 +1445,22 @@ def bulk_documents(payload: DocumentBulkIn, request: Request):
 
     uid = _uid(request)
     space_id = payload.space_id
+    tags = []
+    if action in BULK_TAG_ACTIONS:
+        for raw in payload.tags or []:
+            tag = " ".join(str(raw).split()).strip()
+            if not tag:
+                continue
+            if len(tag) > MAX_TAG_LEN:
+                raise HTTPException(
+                    status_code=400, detail=f"单个标签不能超过 {MAX_TAG_LEN} 个字符"
+                )
+            if tag not in tags:
+                tags.append(tag)
+        if not tags:
+            raise HTTPException(status_code=400, detail="tags 不能为空")
+        if len(tags) > MAX_BULK_TAGS:
+            raise HTTPException(status_code=400, detail=f"tags 最多 {MAX_BULK_TAGS} 个")
     if action == "move_space":
         if space_id is None:
             raise HTTPException(status_code=400, detail="move_space 需要 space_id（0=未分组）")
@@ -1448,36 +1474,68 @@ def bulk_documents(payload: DocumentBulkIn, request: Request):
             raise HTTPException(status_code=400, detail="知识空间不存在")
 
     affected = 0
+    limited = 0
     conn = get_connection()
     try:
         placeholders = ",".join("?" for _ in ids)
-        rows = conn.execute(
-            f"SELECT id FROM documents WHERE id IN ({placeholders}) AND user_id = ?",
-            [*ids, uid],
-        ).fetchall()
-        owned = [row["id"] for row in rows]
-        if owned:
-            owned_marks = ",".join("?" for _ in owned)
-            if action == "move_space":
+        if action in BULK_TAG_ACTIONS:
+            rows = conn.execute(
+                f"SELECT id, summary FROM documents WHERE id IN ({placeholders}) "
+                "AND user_id = ?",
+                [*ids, uid],
+            ).fetchall()
+            for row in rows:
+                note = _parse_note(row["summary"]) or {}
+                raw_tags = note.get("tags")
+                existing = []
+                if isinstance(raw_tags, list):
+                    existing = [str(t).strip() for t in raw_tags if str(t).strip()]
+                if action == "add_tags":
+                    merged = list(existing)
+                    for tag in tags:
+                        if tag not in merged:
+                            merged.append(tag)
+                    if len(merged) > MAX_BULK_TAGS:
+                        limited += 1
+                        continue
+                else:
+                    merged = [t for t in existing if t not in tags]
+                if merged == existing:
+                    continue
+                note["tags"] = merged
                 conn.execute(
-                    f"UPDATE documents SET space_id = ? WHERE id IN ({owned_marks}) "
-                    "AND user_id = ?",
-                    [space_id, *owned, uid],
+                    "UPDATE documents SET summary = ? WHERE id = ? AND user_id = ?",
+                    (json.dumps(note, ensure_ascii=False), row["id"], uid),
                 )
-            else:
-                from backend import fts_index
-                for doc_id in owned:
-                    fts_index.delete_document_chunks(conn, doc_id)
-                conn.execute(f"DELETE FROM chunks WHERE document_id IN ({owned_marks})", owned)
-                conn.execute(
-                    f"DELETE FROM documents WHERE id IN ({owned_marks}) AND user_id = ?",
-                    [*owned, uid],
-                )
-                conn.execute(
-                    f"UPDATE items SET document_id = NULL WHERE document_id IN ({owned_marks})",
-                    owned,
-                )
-            affected = len(owned)
+                affected += 1
+        else:
+            rows = conn.execute(
+                f"SELECT id FROM documents WHERE id IN ({placeholders}) AND user_id = ?",
+                [*ids, uid],
+            ).fetchall()
+            owned = [row["id"] for row in rows]
+            if owned:
+                owned_marks = ",".join("?" for _ in owned)
+                if action == "move_space":
+                    conn.execute(
+                        f"UPDATE documents SET space_id = ? WHERE id IN ({owned_marks}) "
+                        "AND user_id = ?",
+                        [space_id, *owned, uid],
+                    )
+                else:
+                    from backend import fts_index
+                    for doc_id in owned:
+                        fts_index.delete_document_chunks(conn, doc_id)
+                    conn.execute(f"DELETE FROM chunks WHERE document_id IN ({owned_marks})", owned)
+                    conn.execute(
+                        f"DELETE FROM documents WHERE id IN ({owned_marks}) AND user_id = ?",
+                        [*owned, uid],
+                    )
+                    conn.execute(
+                        f"UPDATE items SET document_id = NULL WHERE document_id IN ({owned_marks})",
+                        owned,
+                    )
+                affected = len(owned)
         conn.commit()
     finally:
         conn.close()
@@ -1491,6 +1549,9 @@ def bulk_documents(payload: DocumentBulkIn, request: Request):
     }
     if action == "move_space":
         out["space_id"] = space_id
+    if action in BULK_TAG_ACTIONS:
+        out["tags"] = tags
+        out["limited"] = limited
     return out
 
 

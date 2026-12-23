@@ -586,10 +586,14 @@ function updateBulkBar() {
     const selectAll = document.getElementById("bulk-select-all");
     const moveBtn = document.getElementById("bulk-move");
     const delBtn = document.getElementById("bulk-delete");
+    const addTagsBtn = document.getElementById("bulk-add-tags");
+    const removeTagsBtn = document.getElementById("bulk-remove-tags");
     const n = SELECTED.size;
     if (countEl) countEl.textContent = "已选 " + n + " 篇";
     if (moveBtn) moveBtn.disabled = n === 0;
     if (delBtn) delBtn.disabled = n === 0;
+    if (addTagsBtn) addTagsBtn.disabled = n === 0;
+    if (removeTagsBtn) removeTagsBtn.disabled = n === 0;
     if (selectAll) {
         const visibleIds = VISIBLE_DOCS.map(function (doc) { return doc.id; });
         const selectedVisible = visibleIds.filter(function (id) { return SELECTED.has(id); }).length;
@@ -657,6 +661,58 @@ async function bulkMoveSelected() {
 }
 
 
+function parseBulkTagsFromInput() {
+    const input = document.getElementById("bulk-tags");
+    const raw = input ? input.value : "";
+    const out = [];
+    raw.split(/[,，]/).forEach(function (part) {
+        const tag = part.replace(/\s+/g, " ").trim();
+        if (tag && out.indexOf(tag) === -1) out.push(tag);
+    });
+    return out;
+}
+
+
+async function bulkApplyTags(action) {
+    const msg = document.getElementById("bulk-msg");
+    const input = document.getElementById("bulk-tags");
+    const ids = Array.from(SELECTED);
+    if (!ids.length) return;
+    const tags = parseBulkTagsFromInput();
+    if (!tags.length) {
+        if (msg) msg.textContent = "请先输入标签（多个用逗号分隔）";
+        return;
+    }
+    if (tags.length > 20) {
+        if (msg) msg.textContent = "一次最多 20 个标签";
+        return;
+    }
+    const isAdd = action === "add_tags";
+    if (msg) msg.textContent = isAdd ? "加标签中…" : "去标签中…";
+    try {
+        const resp = await fetch(API + "/documents/bulk", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ids: ids, action: action, tags: tags }),
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.detail || ("HTTP " + resp.status));
+        SELECTED = new Set();
+        if (input) input.value = "";
+        let text = "已为 " + (data.affected || 0) + " 篇文档" +
+            (isAdd ? "加标签" : "移除标签") + "：" + tags.join("、");
+        if (data.limited) {
+            text += "（" + data.limited + " 篇因标签超过 20 个被跳过）";
+        }
+        if (msg) msg.textContent = text;
+        await load();
+        loadStats();
+    } catch (error) {
+        if (msg) msg.textContent = (isAdd ? "批量加标签失败：" : "批量去标签失败：") + error.message;
+    }
+}
+
+
 async function bulkDeleteSelected() {
     const msg = document.getElementById("bulk-msg");
     const ids = Array.from(SELECTED);
@@ -696,6 +752,23 @@ const bulkMoveBtnEl = document.getElementById("bulk-move");
 if (bulkMoveBtnEl) bulkMoveBtnEl.addEventListener("click", bulkMoveSelected);
 const bulkDeleteBtnEl = document.getElementById("bulk-delete");
 if (bulkDeleteBtnEl) bulkDeleteBtnEl.addEventListener("click", bulkDeleteSelected);
+const bulkAddTagsBtnEl = document.getElementById("bulk-add-tags");
+if (bulkAddTagsBtnEl) {
+    bulkAddTagsBtnEl.addEventListener("click", function () { bulkApplyTags("add_tags"); });
+}
+const bulkRemoveTagsBtnEl = document.getElementById("bulk-remove-tags");
+if (bulkRemoveTagsBtnEl) {
+    bulkRemoveTagsBtnEl.addEventListener("click", function () { bulkApplyTags("remove_tags"); });
+}
+const bulkTagsInputEl = document.getElementById("bulk-tags");
+if (bulkTagsInputEl) {
+    bulkTagsInputEl.addEventListener("keydown", function (event) {
+        if (event.key === "Enter") {
+            event.preventDefault();
+            bulkApplyTags("add_tags");
+        }
+    });
+}
 updateBulkBar();
 
 
