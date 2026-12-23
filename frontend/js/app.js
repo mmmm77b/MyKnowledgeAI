@@ -449,6 +449,16 @@ function ensureSessionSearch() {
     return input;
 }
 
+function exportSession(sessionId) {
+    const link = document.createElement("a");
+    link.href = API_BASE + "/sessions/" + sessionId + "/export?format=markdown";
+    link.target = "_blank";
+    link.rel = "noopener";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+}
+
 async function renameSession(sessionId, currentTitle) {
     const input = prompt("重命名会话（最多 60 字）", currentTitle || "");
     if (input === null) return;
@@ -510,6 +520,16 @@ function renderSessionItems(sessions) {
             renameSession(s.id, s.title || `对话 ${s.id}`);
         });
 
+        const exp = document.createElement("button");
+        exp.className = "session-delete session-export";
+        exp.textContent = "⇩";
+        exp.title = "导出会话（Markdown）";
+        exp.setAttribute("aria-label", "导出会话");
+        exp.addEventListener("click", function (e) {
+            e.stopPropagation();
+            exportSession(s.id);
+        });
+
         const del = document.createElement("button");
         del.className = "session-delete";
         del.textContent = "✕";
@@ -520,6 +540,7 @@ function renderSessionItems(sessions) {
         });
 
         item.appendChild(title);
+        item.appendChild(exp);
         item.appendChild(rename);
         item.appendChild(del);
         item.addEventListener("click", function () {

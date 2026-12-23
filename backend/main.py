@@ -2259,6 +2259,101 @@ def session_messages(session_id: int, request: Request):
     return {"messages": session_store.get_history(session_id, limit=1000)}
 
 
+@app.get("/sessions/{session_id}/export")
+def export_session(session_id: int, request: Request, format: str = "markdown"):
+    """导出单个会话（Markdown 或 JSON，含消息与引用来源）。仅本人可导出。"""
+    sess = session_store.get_session(session_id)
+    if sess is None or sess.get("user_id") != _uid(request):
+        raise HTTPException(status_code=404, detail="会话不存在")
+    fmt = (format or "markdown").strip().lower()
+    if fmt not in ("markdown", "md", "json"):
+        raise HTTPException(status_code=400, detail="format 只支持 markdown 或 json")
+
+    messages = session_store.get_history(session_id, limit=1000)
+    title = sess.get("title") or f"对话 {session_id}"
+    exported_at = datetime.now(timezone.utc).isoformat()
+
+    if fmt == "json":
+        payload = {
+            "id": session_id,
+            "title": title,
+            "created_at": str(sess.get("created_at") or ""),
+            "exported_at": exported_at,
+            "message_count": len(messages),
+            "messages": [
+                {
+                    "role": msg.get("role") or "",
+                    "content": msg.get("content") or "",
+                    "sources": msg.get("sources") or [],
+                }
+                for msg in messages
+            ],
+        }
+        return Response(
+            content=json.dumps(payload, ensure_ascii=False, indent=2),
+            media_type="application/json; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="session-{session_id}.json"'},
+        )
+
+    role_labels = {"user": "用户", "assistant": "助手"}
+    lines = [
+        f"# 会话：{title}",
+        "",
+        f"- 会话 ID：{session_id}",
+        f"- 导出时间：{exported_at}",
+        f"- 消息数：{len(messages)}",
+        "",
+        "---",
+        "",
+    ]
+    for msg in messages:
+        role = msg.get("role") or ""
+        lines.append(f"## {role_labels.get(role, role)}")
+        lines.append("")
+        content = (msg.get("content") or "").strip()
+        lines.append(content if content else "（空消息）")
+        lines.append("")
+        sources = msg.get("sources") or []
+        if role == "assistant" and isinstance(sources, list) and sources:
+            lines.append("### 引用来源")
+            lines.append("")
+            for idx, src in enumerate(sources, 1):
+                if isinstance(src, dict):
+                    if src.get("title") or src.get("filename"):
+                        src_title = src.get("title") or src.get("filename")
+                    elif src.get("document_id") is not None:
+                        src_title = f"文档 #{src.get('document_id')}"
+                    else:
+                        src_title = "来源片段"
+                    lines.append(f"{idx}. {src_title}")
+                    meta = []
+                    if src.get("document_id") is not None:
+                        meta.append(f"文档 ID {src.get('document_id')}")
+                    score = (src.get("similarity")
+                             if src.get("similarity") is not None else src.get("score"))
+                    if score is not None:
+                        try:
+                            meta.append(f"相似度 {float(score):.4f}")
+                        except (TypeError, ValueError):
+                            meta.append(f"相似度 {score}")
+                    link = src.get("source_url") or src.get("url")
+                    if link:
+                        meta.append(str(link))
+                    if meta:
+                        lines.append("   - " + " · ".join(meta))
+                    snippet = str(src.get("content") or "").strip()
+                    if snippet:
+                        lines.append("   > " + snippet.replace("\r\n", "\n").replace("\n", "\n   > ")[:600])
+                elif isinstance(src, str) and src.strip():
+                    lines.append(f"{idx}. {src.strip()[:300]}")
+            lines.append("")
+    return Response(
+        content="\n".join(lines),
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="session-{session_id}.md"'},
+    )
+
+
 # ==================== Agent（ReAct 工具调用） ====================
 
 class LearnRequest(BaseModel):

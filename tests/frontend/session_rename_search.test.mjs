@@ -10,8 +10,8 @@ const FRONTEND = path.join(ROOT, "frontend");
 const indexHtml = fs.readFileSync(path.join(FRONTEND, "index.html"), "utf8");
 const appJs = fs.readFileSync(path.join(FRONTEND, "js", "app.js"), "utf8");
 
-test("index: 升级到 app.js?v=43", () => {
-    assert.match(indexHtml, /<script src="js\/app\.js\?v=43"><\/script>/);
+test("index: 升级到 app.js?v=44", () => {
+    assert.match(indexHtml, /<script src="js\/app\.js\?v=44"><\/script>/);
 });
 
 test("app.js: 会话列表前动态插入搜索框并本地过滤标题", () => {
