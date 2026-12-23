@@ -117,6 +117,17 @@ def test_agent_eval_set_file_is_valid(ev):
             assert isinstance(it["space_id"], int)
 
 
+def test_select_items_by_ids_and_limit(ev):
+    items = [{"id": "a"}, {"id": "b"}, {"id": "c"}]
+    assert [it["id"] for it in ev.select_items(items, ids="c,a")] == ["c", "a"]
+    # 重复 id 只保留一次
+    assert [it["id"] for it in ev.select_items(items, ids="a,a,b")] == ["a", "b"]
+    assert [it["id"] for it in ev.select_items(items, ids="b,c", limit=1)] == ["b"]
+    assert ev.select_items(items) == items
+    with pytest.raises(ValueError):
+        ev.select_items(items, ids="a,nope")
+
+
 def test_score_run_planning_requires_plan_and_trace(ev):
     item = {"id": "p1", "category": "planning", "with_plan": True,
             "min_plan_steps": 2, "expect_keywords": ["RAG"], "expect_tools": []}

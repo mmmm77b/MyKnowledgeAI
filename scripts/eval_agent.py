@@ -4,6 +4,7 @@
     .venv\\Scripts\\python.exe scripts\\eval_agent.py
     .venv\\Scripts\\python.exe scripts\\eval_agent.py --json
     .venv\\Scripts\\python.exe scripts\\eval_agent.py --max-steps 5
+    .venv\\Scripts\\python.exe scripts\\eval_agent.py --ids rrf_fusion,negative_guitar
 
 评分口径：最终答案包含任一 expect_keywords，且调用了任一 expect_tools（若配置），
 且 status == "ok"；负例题要求不包含任何 forbidden_keywords。
@@ -34,6 +35,30 @@ EVAL_SET = ROOT / "data" / "agent_eval_set.json"
 def load_eval_set(path=EVAL_SET):
     with open(path, encoding="utf-8") as fh:
         return json.load(fh)
+
+
+def select_items(items, ids=None, limit=0):
+    """按 --ids（逗号分隔）和 --limit 挑选要跑的题。
+
+    --ids 按传入顺序返回；有未知 id 抛 ValueError（避免拼错 id 静默跑 0 题）。
+    """
+    raw = (ids or "").strip()
+    if raw:
+        wanted = [x.strip() for x in raw.split(",") if x.strip()]
+        by_id = {it.get("id"): it for it in items}
+        unknown = [x for x in wanted if x not in by_id]
+        if unknown:
+            raise ValueError(f"未知的评估题 id：{', '.join(unknown)}")
+        seen = set()
+        selected = []
+        for x in wanted:
+            if x not in seen:
+                seen.add(x)
+                selected.append(by_id[x])
+        items = selected
+    if limit > 0:
+        items = items[:limit]
+    return items
 
 
 def called_tools(steps):
@@ -226,11 +251,18 @@ def main():
     parser.add_argument("--max-steps", type=int, default=5)
     parser.add_argument("--eval-set", default=str(EVAL_SET))
     parser.add_argument("--limit", type=int, default=0, help="只跑前 N 题")
+    parser.add_argument("--ids", default="", help="只跑指定 id（逗号分隔，如 a,b）")
     args = parser.parse_args()
 
     items = load_eval_set(args.eval_set).get("items", [])
-    if args.limit > 0:
-        items = items[:args.limit]
+    try:
+        items = select_items(items, ids=args.ids, limit=args.limit)
+    except ValueError as exc:
+        print(f"错误：{exc}")
+        return 2
+    if not items:
+        print("没有匹配的评估题")
+        return 2
     details = evaluate(items, max_steps=args.max_steps)
     summary = summarize(details)
 

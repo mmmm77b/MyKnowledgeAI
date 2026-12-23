@@ -120,6 +120,20 @@ def _rid(request):
     return getattr(request.state, "request_id", "")
 
 
+def _internal_error(message: str, exc: Exception, request: Request | None = None,
+                    status_code: int = 500) -> HTTPException:
+    """内部异常统一出口：完整异常只写日志，HTTP detail 不回传内部细节。
+
+    不把 type(exc)/str(exc) 拼进 detail（可能泄露文件路径、SQL、上游地址等），
+    只返回通用文案 + request_id，排查时用 request_id 在日志里查完整异常。
+    """
+    rid = _rid(request) if request is not None else ""
+    log.error("%s request_id=%s: %s: %s", message, rid, type(exc).__name__, exc)
+    suffix = f"（request_id={rid}）" if rid else ""
+    return HTTPException(status_code=status_code,
+                         detail=f"{message}，请查看服务日志{suffix}")
+
+
 def _uid(request) -> int:
     """当前请求的 user_id（多用户数据隔离）。
 
@@ -513,13 +527,13 @@ def db_reindex_vectors(limit: int = 100):
 
 
 @app.post("/db/backup", dependencies=[Depends(require_admin)])
-def db_backup_now():
+def db_backup_now(request: Request):
     """立即做一份一致性备份。"""
     from backend import db_backup
     try:
         path = db_backup.backup_now("manual")
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"备份失败：{type(exc).__name__}: {exc}")
+        raise _internal_error("备份失败", exc, request)
     return {"ok": True, "name": path.name if path else "", "backups": db_backup.list_backups()}
 
 
@@ -528,7 +542,7 @@ class RestoreIn(BaseModel):
 
 
 @app.post("/db/restore", dependencies=[Depends(require_admin)])
-def db_restore(payload: RestoreIn):
+def db_restore(payload: RestoreIn, request: Request):
     """用备份覆盖主库（覆盖前会先把当前状态备份一份）。"""
     from backend import db_backup
     try:
@@ -538,18 +552,18 @@ def db_restore(payload: RestoreIn):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"恢复失败：{type(exc).__name__}: {exc}")
+        raise _internal_error("恢复失败", exc, request)
     return {"ok": True, "restored": payload.name}
 
 
 @app.post("/db/vacuum", dependencies=[Depends(require_admin)])
-def db_vacuum():
+def db_vacuum(request: Request):
     """VACUUM：压缩数据库碎片。"""
     from backend import db_backup
     try:
         sizes = db_backup.vacuum()
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"VACUUM 失败：{type(exc).__name__}: {exc}")
+        raise _internal_error("VACUUM 失败", exc, request)
     return {"ok": True, **sizes}
 
 
@@ -606,7 +620,7 @@ class VisionIn(BaseModel):
 
 
 @app.post("/llm/vision")
-def llm_vision(payload: VisionIn):
+def llm_vision(payload: VisionIn, request: Request):
     """图片理解：base64 图片 + prompt → 模型描述（外部视觉模型或 Ollama 视觉模型）。"""
     import base64 as _b64
     from backend import llm
@@ -617,18 +631,18 @@ def llm_vision(payload: VisionIn):
     try:
         text = llm.chat_with_vision(payload.prompt, image_bytes)
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"视觉模型调用失败：{type(exc).__name__}: {exc}")
+        raise _internal_error("视觉模型调用失败", exc, request, status_code=502)
     return {"text": text}
 
 
 @app.post("/llm/test")
-def llm_test():
+def llm_test(request: Request):
     """测试当前 LLM 连接：发一句「回复 ok」。"""
     from backend import llm
     try:
         reply = llm.chat_with_llm("只回复两个字母：ok")
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"连接失败：{type(exc).__name__}: {exc}")
+        raise _internal_error("连接失败", exc, request, status_code=502)
     return {"ok": True, "reply": reply[:100]}
 
 
@@ -878,7 +892,7 @@ def upload_document(request: Request, file: UploadFile = File(...)):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"解析失败：{type(exc).__name__}: {exc}")
+        raise _internal_error("文件解析失败", exc, request, status_code=400)
 
     if not content.strip():
         raise HTTPException(status_code=400, detail="没能从文件里抽到文本内容")
@@ -2161,7 +2175,7 @@ def run_agent(payload: AgentRequest, request: Request):
             status="error", error=f"{type(exc).__name__}: {exc}",
             max_steps=payload.max_steps, elapsed_ms=elapsed_ms, role=role_hint,
         )
-        raise HTTPException(status_code=500, detail=f"Agent 运行失败：{exc}")
+        raise _internal_error("Agent 运行失败", exc, request)
     elapsed_ms = int((_time.perf_counter() - started) * 1000)
     run_id = agent_runs.record_run(
         user_id=uid,
@@ -2298,7 +2312,7 @@ def continue_agent_run(run_id: int, payload: AgentContinueRequest, request: Requ
             status="error", error=f"{type(exc).__name__}: {exc}",
             max_steps=payload.max_steps, elapsed_ms=elapsed_ms, role=role_hint,
         )
-        raise HTTPException(status_code=500, detail=f"Agent 运行失败：{exc}")
+        raise _internal_error("Agent 运行失败", exc, request)
 
     elapsed_ms = int((_time.perf_counter() - started) * 1000)
     new_id = agent_runs.record_run(
@@ -2404,7 +2418,7 @@ def decide_agent_approval(approval_id: int, payload: AgentApprovalIn, request: R
             max_steps=int(checkpoint.get("max_steps") or 5), elapsed_ms=elapsed_ms,
             role=checkpoint.get("role") or "general",
         )
-        raise HTTPException(status_code=500, detail=f"Agent 继续执行失败：{exc}")
+        raise _internal_error("Agent 继续执行失败", exc, request)
 
     elapsed_ms = int((_time.perf_counter() - started) * 1000)
     run_id = agent_runs.record_run(
@@ -2616,10 +2630,7 @@ def video_ingest(payload: VideoRequest, request: Request):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
-        raise HTTPException(
-            status_code=400,
-            detail=f"抓取视频字幕失败：{type(exc).__name__}: {exc}",
-        )
+        raise _internal_error("抓取视频字幕失败", exc, request, status_code=400)
 
     text = (data.get("text") or "").strip()
     title = (data.get("title") or "视频").strip()
