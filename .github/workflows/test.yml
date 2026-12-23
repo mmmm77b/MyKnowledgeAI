@@ -47,16 +47,4 @@ jobs:
       - name: 前端纯逻辑单测 (node:test)
         run: node --test tests/frontend/*.mjs
 
-  docker-build:
-    name: docker build (Dockerfile 能编过)
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: 检出代码
-        uses: actions/checkout@v4
-
-      - name: 构建后端镜像
-        run: docker build -t mkai-ci:test .
-
-      - name: 镜像能 import 应用
-        run: docker run --rm mkai-ci:test python -c "import backend.main; print('import ok')"
+  # Docker 镜像构建（只构建不推送）已拆分到 .github/workflows/docker.yml
