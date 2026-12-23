@@ -497,6 +497,7 @@ def db_status():
     import os
     from backend import database
     from backend import fts_index
+    from backend import db_backup
     conn = get_connection()
     try:
         version = conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0]
@@ -523,6 +524,7 @@ def db_status():
             "fts_rows": fts_n, "fts_orphans": fts_orphans,
             "journal_mode": journal, "foreign_keys": bool(fk),
             "missing_vectors": missing_vectors, "embedding": emb,
+            "auto_backup": db_backup.auto_backup_status(),
             "size_bytes": size}
 
 

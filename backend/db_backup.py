@@ -9,15 +9,112 @@
 Postgres 模式：这些函数直接返回空/False（PG 有自己的备份手段 pg_dump）。
 """
 
+import json
+import os
 import sqlite3
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from backend import database
 
 BACKUP_DIR = database.DATA_DIR / "backups"
 KEEP_BACKUPS = 10
+AUTO_BACKUP_STATE_NAME = "auto_backup_state.json"
+
+
+def auto_backup_hours():
+    """定时自动备份间隔（小时）：MKAI_AUTO_BACKUP_HOURS > 0 开启，否则/非法=关闭。"""
+    raw = (os.environ.get("MKAI_AUTO_BACKUP_HOURS") or "").strip()
+    if not raw:
+        return 0.0
+    try:
+        hours = float(raw)
+    except (TypeError, ValueError):
+        return 0.0
+    return hours if hours > 0 else 0.0
+
+
+def _auto_state_path():
+    """状态文件放在备份目录旁边（默认 data/auto_backup_state.json；测试可改 BACKUP_DIR 隔离）。"""
+    return BACKUP_DIR.parent / AUTO_BACKUP_STATE_NAME
+
+
+def load_auto_state():
+    try:
+        data = json.loads(_auto_state_path().read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_auto_state(state):
+    path = _auto_state_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(state or {}, ensure_ascii=False, indent=2) + "\n",
+                    encoding="utf-8")
+
+
+def auto_backup_status():
+    """自动备份配置与最近一次状态（给 /db/status 用，不包含任何敏感信息）。"""
+    hours = auto_backup_hours()
+    st = load_auto_state()
+    return {
+        "enabled": hours > 0,
+        "interval_hours": hours,
+        "last_attempt_at": st.get("last_attempt_at") or "",
+        "last_success_at": st.get("last_success_at") or "",
+        "last_backup": st.get("last_backup") or "",
+        "last_error": st.get("last_error") or "",
+    }
+
+
+def _parse_iso(value):
+    if not value:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(value))
+    except (TypeError, ValueError):
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+def auto_backup_if_due(now=None):
+    """定时自动备份检查：到期就 backup_now("auto")。
+
+    返回 {"ran": bool, "reason": ...}。不抛错（后台循环靠它保活）：
+    - disabled：MKAI_AUTO_BACKUP_HOURS 未配置/<=0
+    - postgres：PG 模式跳过（用 pg_dump）
+    - not_due：距上次尝试不足间隔
+    - done / error：本次已尝试（成功/失败都在状态文件记录）
+    """
+    hours = auto_backup_hours()
+    if hours <= 0:
+        return {"ran": False, "reason": "disabled"}
+    if _is_pg():
+        return {"ran": False, "reason": "postgres"}
+    now = now or datetime.now(timezone.utc)
+    st = load_auto_state()
+    last = _parse_iso(st.get("last_attempt_at"))
+    if last is not None:
+        elapsed = (now - last).total_seconds()
+        if elapsed < hours * 3600:
+            return {"ran": False, "reason": "not_due"}
+    stamp = now.isoformat(timespec="seconds")
+    st["last_attempt_at"] = stamp
+    try:
+        path = backup_now("auto")
+        st["last_success_at"] = stamp
+        st["last_backup"] = path.name if path else ""
+        st["last_error"] = ""
+        save_auto_state(st)
+        return {"ran": True, "reason": "done", "backup": st["last_backup"]}
+    except Exception as exc:
+        st["last_error"] = f"{type(exc).__name__}: {exc}"
+        save_auto_state(st)
+        return {"ran": False, "reason": "error", "error": st["last_error"]}
 
 
 def _is_pg():
@@ -33,6 +130,11 @@ def backup_now(reason="manual"):
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     safe_reason = "".join(ch for ch in str(reason) if ch.isalnum() or ch in "-_") or "manual"
     path = BACKUP_DIR / f"knowledge-{stamp}-{safe_reason}.db"
+    counter = 2
+    while path.exists():
+        # 同一秒内多次备份（如自动备份紧挨手动备份）不覆盖已有文件
+        path = BACKUP_DIR / f"knowledge-{stamp}-{safe_reason}-{counter}.db"
+        counter += 1
 
     src = sqlite3.connect(str(database.DB_PATH))
     dst = sqlite3.connect(str(path))
