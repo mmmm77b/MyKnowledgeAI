@@ -2052,6 +2052,31 @@ def remove_session(session_id: int, request: Request):
     return {"ok": True, "deleted": session_id}
 
 
+class SessionRenameIn(BaseModel):
+    title: str = ""
+
+
+MAX_SESSION_TITLE_LEN = 60
+
+
+@app.patch("/sessions/{session_id}")
+def rename_session(session_id: int, payload: SessionRenameIn, request: Request):
+    """重命名会话标题（仅本人，去首尾/合并空白，1..60 字）。"""
+    sess = session_store.get_session(session_id)
+    if sess is None or sess.get("user_id") != _uid(request):
+        raise HTTPException(status_code=404, detail="会话不存在")
+    title = " ".join((payload.title or "").split()).strip()
+    if not title:
+        raise HTTPException(status_code=400, detail="会话标题不能为空")
+    if len(title) > MAX_SESSION_TITLE_LEN:
+        raise HTTPException(
+            status_code=400,
+            detail=f"会话标题不能超过 {MAX_SESSION_TITLE_LEN} 个字符",
+        )
+    session_store.update_title(session_id, title)
+    return {"ok": True, "id": session_id, "title": title}
+
+
 @app.get("/sessions/{session_id}/messages")
 def session_messages(session_id: int, request: Request):
     """某会话的消息历史（前端恢复上下文用）。"""

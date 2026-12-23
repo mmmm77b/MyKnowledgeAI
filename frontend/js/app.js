@@ -422,6 +422,116 @@ function highlightSession(sessionId) {
     });
 }
 
+// 历史会话搜索与重命名
+let SESSION_QUERY = "";
+let SESSION_CACHE = [];
+
+function ensureSessionSearch() {
+    const container = document.getElementById("session-list");
+    if (!container || !container.parentNode) return null;
+    let input = document.getElementById("session-search");
+    if (!input) {
+        input = document.createElement("input");
+        input.type = "search";
+        input.id = "session-search";
+        input.className = "session-search";
+        input.placeholder = "搜索会话标题…";
+        input.setAttribute("aria-label", "搜索历史会话");
+        input.style.cssText = "width:100%;box-sizing:border-box;font-size:12px;" +
+            "padding:6px 8px;margin:0 0 8px;border:1px solid #d0d7de;" +
+            "border-radius:6px;background:#fff;";
+        container.parentNode.insertBefore(input, container);
+        input.addEventListener("input", function () {
+            SESSION_QUERY = input.value.trim().toLowerCase();
+            renderSessionItems(SESSION_CACHE);
+        });
+    }
+    return input;
+}
+
+async function renameSession(sessionId, currentTitle) {
+    const input = prompt("重命名会话（最多 60 字）", currentTitle || "");
+    if (input === null) return;
+    const title = input.replace(/\s+/g, " ").trim();
+    if (!title) {
+        alert("会话标题不能为空");
+        return;
+    }
+    try {
+        const resp = await fetch(API_BASE + "/sessions/" + sessionId, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ title: title }),
+        });
+        let data = {};
+        try { data = await resp.json(); } catch (e) {}
+        if (!resp.ok) throw new Error(data.detail || ("HTTP " + resp.status));
+        await renderSessionList();
+    } catch (e) {
+        alert("重命名失败：" + e.message);
+    }
+}
+
+function renderSessionItems(sessions) {
+    const container = document.getElementById("session-list");
+    if (!container) return;
+    ensureSessionSearch();
+    const list = sessions || [];
+    const query = SESSION_QUERY;
+    const filtered = query ? list.filter(function (s) {
+        const label = String(s.title || ("对话 " + s.id)).toLowerCase();
+        return label.indexOf(query) !== -1;
+    }) : list;
+    container.innerHTML = "";
+    if (filtered.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "session-empty";
+        empty.textContent = list.length ? "没有匹配的会话" : "暂无历史对话";
+        container.appendChild(empty);
+        return;
+    }
+    filtered.forEach(function (s) {
+        const item = document.createElement("div");
+        item.className = "session-item";
+        item.dataset.id = s.id;
+
+        const title = document.createElement("span");
+        title.className = "session-title";
+        title.textContent = s.title || `对话 ${s.id}`;
+        title.title = s.title || "";   // 悬停看完整标题
+
+        const rename = document.createElement("button");
+        rename.className = "session-delete session-rename";
+        rename.textContent = "✎";
+        rename.title = "重命名会话";
+        rename.setAttribute("aria-label", "重命名会话");
+        rename.addEventListener("click", function (e) {
+            e.stopPropagation();
+            renameSession(s.id, s.title || `对话 ${s.id}`);
+        });
+
+        const del = document.createElement("button");
+        del.className = "session-delete";
+        del.textContent = "✕";
+        del.title = "删除会话";
+        del.addEventListener("click", function (e) {
+            e.stopPropagation();       // 不触发行点击
+            deleteSession(s.id);
+        });
+
+        item.appendChild(title);
+        item.appendChild(rename);
+        item.appendChild(del);
+        item.addEventListener("click", function () {
+            switchSession(s.id);
+        });
+
+        container.appendChild(item);
+    });
+
+    highlightSession(currentSessionId);
+}
+
 // 渲染历史会话列表
 async function renderSessionList() {
     const container = document.getElementById("session-list");
@@ -435,45 +545,8 @@ async function renderSessionList() {
         console.error("加载会话列表失败：", e);
         return;
     }
-
-    container.innerHTML = "";
-    if (sessions.length === 0) {
-        const empty = document.createElement("div");
-        empty.className = "session-empty";
-        empty.textContent = "暂无历史对话";
-        container.appendChild(empty);
-        return;
-    }
-
-    sessions.forEach(function (s) {
-        const item = document.createElement("div");
-        item.className = "session-item";
-        item.dataset.id = s.id;
-
-        const title = document.createElement("span");
-        title.className = "session-title";
-        title.textContent = s.title || `对话 ${s.id}`;
-        title.title = s.title || "";   // 悬停看完整标题
-
-        const del = document.createElement("button");
-        del.className = "session-delete";
-        del.textContent = "✕";
-        del.title = "删除会话";
-        del.addEventListener("click", function (e) {
-            e.stopPropagation();       // 不触发行点击
-            deleteSession(s.id);
-        });
-
-        item.appendChild(title);
-        item.appendChild(del);
-        item.addEventListener("click", function () {
-            switchSession(s.id);
-        });
-
-        container.appendChild(item);
-    });
-
-    highlightSession(currentSessionId);
+    SESSION_CACHE = sessions;
+    renderSessionItems(sessions);
 }
 
 // 切到某个历史会话：加载消息并渲染
