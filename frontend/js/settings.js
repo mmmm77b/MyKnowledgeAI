@@ -441,6 +441,50 @@ async function renderSettings(s) {
         } catch (e) { sMsg.textContent = "保存失败：" + e.message; }
     });
 
+    // 邮件推送（SMTP 可选配置）：只展示脱敏状态 + 管理员测试发送，绝不回显密码
+    const email = system.email || {};
+    const emailCard = card("邮件推送（SMTP，可选）",
+        "所有站内通知（定时研究 / 学习提醒 / Agent 通知）写库后自动推一封邮件；未配置时只留站内通知。" +
+        "通过环境变量 MKAI_SMTP_HOST / MKAI_SMTP_PORT / MKAI_SMTP_USER / MKAI_SMTP_PASSWORD / " +
+        "MKAI_SMTP_FROM / MKAI_SMTP_TO / MKAI_SMTP_SSL / MKAI_SMTP_TLS 配置，改完重启后端生效。");
+    emailCard.appendChild(row("状态", email.enabled ? "已启用" : "未配置（仅站内通知）"));
+    if (email.enabled) {
+        emailCard.appendChild(row("SMTP 服务器", (email.host || "") + ":" + (email.port || "")));
+        emailCard.appendChild(row("加密方式", email.ssl ? "SSL" : (email.tls ? "STARTTLS" : "不加密")));
+        emailCard.appendChild(row("登录用户", email.user || "（不认证）"));
+        emailCard.appendChild(row("发件人", email.from || "—"));
+        emailCard.appendChild(row("收件人", (email.to || []).join(", ") || "—"));
+        emailCard.appendChild(row("密码", email.has_password ? "已配置（不回显）" : "未设置"));
+    }
+    const emailMsg = document.createElement("div");
+    emailMsg.className = "msg";
+    if (email.enabled) {
+        const emailBtn = document.createElement("button");
+        emailBtn.className = "btn";
+        emailBtn.textContent = "发送测试邮件";
+        emailBtn.style.cssText = "margin-top:8px;font-size:12px;padding:5px 12px;border-radius:6px;" +
+            "border:1px solid #1f2328;background:#1f2328;color:#fff;cursor:pointer;";
+        emailBtn.addEventListener("click", async function () {
+            emailBtn.disabled = true;
+            emailMsg.className = "msg";
+            emailMsg.textContent = "发送中…";
+            try {
+                const resp = await fetch(API + "/settings/email/test", { method: "POST" });
+                let data = {};
+                try { data = await resp.json(); } catch (e2) {}
+                if (!resp.ok) throw new Error(data.detail || ("HTTP " + resp.status));
+                emailMsg.textContent = "测试邮件已发送（收件人：" + (data.to || []).join(", ") + "）";
+            } catch (e) {
+                emailMsg.className = "msg err";
+                emailMsg.textContent = "发送失败：" + e.message;
+            }
+            emailBtn.disabled = false;
+        });
+        emailCard.appendChild(emailBtn);
+    }
+    emailCard.appendChild(emailMsg);
+    sys.appendChild(emailCard);
+
     // 数据库维护：状态 + 备份 + 恢复 + VACUUM
     const dbCard = card("数据库维护",
         "备份 = 在线一致性快照；恢复会覆盖当前库（恢复前自动先备份一份）；VACUUM 压缩碎片");

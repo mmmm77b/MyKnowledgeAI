@@ -735,6 +735,29 @@ def put_settings(payload: SettingsIn):
     return app_settings.snapshot()
 
 
+@app.post("/settings/email/test", dependencies=[Depends(require_admin)])
+def test_email_settings():
+    """用当前 MKAI_SMTP_* 配置发一封测试邮件（只回结果，绝不回显密码）。"""
+    from backend import mailer
+    cfg = mailer.config()
+    if not cfg:
+        raise HTTPException(
+            status_code=400,
+            detail="未配置邮件推送（需设置 MKAI_SMTP_HOST 与 MKAI_SMTP_TO）",
+        )
+    ok = mailer.send_email(
+        "[MyKnowledgeAI] 测试邮件",
+        "这是一封来自 MyKnowledgeAI 的测试邮件，说明当前 SMTP 配置可用。",
+        cfg=cfg,
+    )
+    if not ok:
+        raise HTTPException(
+            status_code=502,
+            detail="测试邮件发送失败，请查看服务日志（SMTP 配置或网络问题）",
+        )
+    return {"ok": True, "to": list(cfg["to"]), "host": cfg["host"], "port": cfg["port"]}
+
+
 # ==================== 用户主线（内容理解 Agent） ====================
 
 def _get_mainline(uid):

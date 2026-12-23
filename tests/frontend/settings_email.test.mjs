@@ -1,0 +1,36 @@
+// 设置页邮件推送卡片静态回归：脱敏展示 + 测试发送入口 + 不回显密码。
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const FRONTEND = path.join(ROOT, "frontend");
+const settingsHtml = fs.readFileSync(path.join(FRONTEND, "settings.html"), "utf8");
+const settingsJs = fs.readFileSync(path.join(FRONTEND, "js", "settings.js"), "utf8");
+
+test("settings: 邮件推送卡片读取脱敏状态并提示环境变量", () => {
+    assert.match(settingsJs, /const email = system\.email \|\| \{\}/);
+    assert.match(settingsJs, /email\.enabled \? "已启用" : "未配置（仅站内通知）"/);
+    assert.match(settingsJs, /MKAI_SMTP_HOST/);
+    assert.match(settingsJs, /MKAI_SMTP_PASSWORD/);
+    assert.match(settingsJs, /email\.has_password \? "已配置（不回显）" : "未设置"/);
+});
+
+test("settings: 邮件卡片提供发送测试邮件按钮调用 /settings/email/test", () => {
+    assert.match(settingsJs, /emailBtn\.textContent = "发送测试邮件"/);
+    assert.match(settingsJs, /fetch\(API \+ "\/settings\/email\/test", \{ method: "POST" \}\)/);
+    assert.match(settingsJs, /测试邮件已发送（收件人：/);
+    assert.match(settingsJs, /发送失败：/);
+});
+
+test("settings: 邮件状态绝不读取或展示密码原文", () => {
+    assert.doesNotMatch(settingsJs, /email\.password\b/);
+    assert.doesNotMatch(settingsJs, /\bpassword\s*:\s*email/);
+    assert.doesNotMatch(settingsJs, /\.password\b/);
+});
+
+test("settings: 引入升级后的 settings.js?v=44", () => {
+    assert.match(settingsHtml, /<script src="js\/settings\.js\?v=44"><\/script>/);
+});

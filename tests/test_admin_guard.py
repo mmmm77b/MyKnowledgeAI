@@ -39,6 +39,7 @@ def test_admin_routes_forbid_normal_user(client, monkeypatch):
         ("post", "/db/restore", {"json": {"name": "x"}}),
         ("post", "/db/vacuum", {}),
         ("put", "/settings", {"json": {"rerank": True}}),
+        ("post", "/settings/email/test", {}),
         ("put", "/llm/config", {"json": {}}),
         ("post", "/sources", {"json": {}}),
         ("put", "/sources/x", {"json": {}}),
@@ -54,6 +55,9 @@ def test_admin_routes_forbid_normal_user(client, monkeypatch):
     monkeypatch.setattr("backend.app_settings.save", lambda cfg: None)
     resp = client.put("/settings", headers=admin, json={"rerank": True})
     assert resp.status_code == 200
+    # 管理员过了权限校验；未配置 SMTP 时业务返回 400（而不是 403）
+    resp = client.post("/settings/email/test", headers=admin)
+    assert resp.status_code == 400
 
 
 def test_upload_size_limit(client, monkeypatch):

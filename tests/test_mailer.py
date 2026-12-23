@@ -257,3 +257,54 @@ def test_settings_email_status_never_returns_password(test_db, monkeypatch):
     assert email["has_password"] is True
     assert "password" not in email
     assert "super-secret-pass" not in json.dumps(data, ensure_ascii=False)
+
+
+def test_settings_email_test_endpoint_disabled(test_db, monkeypatch):
+    with TestClient(app) as client:
+        r = client.post("/settings/email/test")
+    assert r.status_code == 400
+    assert "未配置邮件推送" in r.json()["detail"]
+    assert "password" not in r.json()["detail"].lower()
+
+
+def test_settings_email_test_endpoint_sends(test_db, monkeypatch):
+    done = threading.Event()
+    created = []
+
+    def fake_ssl(host, port, timeout=None):
+        srv = FakeServer([], done=done)
+        created.append(srv)
+        return srv
+
+    monkeypatch.setattr(mailer.smtplib, "SMTP_SSL", fake_ssl)
+    _configure(monkeypatch)
+    with TestClient(app) as client:
+        r = client.post("/settings/email/test")
+    assert r.status_code == 200
+    data = r.json()
+    assert data["ok"] is True
+    assert data["to"] == ["a@example.com", "b@example.com"]
+    assert data["host"] == "smtp.example.com"
+    assert "super-secret-pass" not in json.dumps(data, ensure_ascii=False)
+    assert "password" not in data
+    assert done.wait(timeout=5)
+    msg = created[0].message
+    assert "测试邮件" in msg["Subject"]
+    assert "SMTP 配置可用" in msg.get_content()
+
+
+def test_settings_email_test_endpoint_failure_is_generic(test_db, monkeypatch, caplog):
+    def boom(host, port, timeout=None):
+        raise OSError("connection refused")
+
+    monkeypatch.setattr(mailer.smtplib, "SMTP_SSL", boom)
+    _configure(monkeypatch)
+    with caplog.at_level("WARNING"):
+        with TestClient(app) as client:
+            r = client.post("/settings/email/test")
+    assert r.status_code == 502
+    detail = r.json()["detail"]
+    assert "测试邮件发送失败" in detail
+    assert "connection refused" not in detail
+    assert "super-secret-pass" not in detail
+    assert "super-secret-pass" not in caplog.text
