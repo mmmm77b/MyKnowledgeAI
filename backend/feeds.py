@@ -133,31 +133,66 @@ def http_get(url, timeout=10, ua=DEFAULT_UA, referer=None):
 # ---------------------------------------------------------------- HTML 抽正文
 
 class _TextExtractor(HTMLParser):
-    """把 HTML 变成纯文本：跳过脚本/导航，块级元素补换行。"""
+    """统一 HTML 文本抽取器（feeds 与 doc_parse 共用）。
 
-    SKIP = {"script", "style", "noscript", "nav", "aside", "form", "svg", "iframe"}
-    BLOCK = {"p", "div", "br", "li", "h1", "h2", "h3", "h4", "tr", "section", "article"}
+    - 跳过脚本/样式/模板/svg/iframe 与导航/侧栏/表单等页面噪音
+    - 块级元素前后补换行，尽量保留段落/标题/列表/表格结构
+    - capture_title=True 时把 <title> 单独收集到 title_parts（不计入正文）
+    """
 
-    def __init__(self):
+    SKIP = {
+        "script", "style", "noscript", "template", "svg", "iframe",
+        "nav", "aside", "form",
+    }
+    BLOCK = {
+        "p", "div", "br", "hr", "li", "ul", "ol", "tr", "td", "th", "table",
+        "h1", "h2", "h3", "h4", "h5", "h6", "article", "section",
+        "header", "footer", "main", "aside", "nav", "blockquote", "pre",
+        "title", "dt", "dd", "figure", "figcaption",
+    }
+
+    def __init__(self, capture_title=False):
         super().__init__(convert_charrefs=True)
+        self.capture_title = capture_title
         self._skip_depth = 0
+        self._in_title = False
+        self.title_parts = []
         self.parts = []
 
     def handle_starttag(self, tag, attrs):
+        tag = (tag or "").lower()
         if tag in self.SKIP:
             self._skip_depth += 1
-        elif tag in self.BLOCK:
+            return
+        if self.capture_title and tag == "title":
+            self._in_title = True
+        if tag in self.BLOCK:
+            self.parts.append("\n")
+
+    def handle_startendtag(self, tag, attrs):
+        if (tag or "").lower() in ("br", "hr"):
             self.parts.append("\n")
 
     def handle_endtag(self, tag):
-        if tag in self.SKIP and self._skip_depth:
-            self._skip_depth -= 1
-        elif tag in self.BLOCK:
+        tag = (tag or "").lower()
+        if tag in self.SKIP:
+            if self._skip_depth > 0:
+                self._skip_depth -= 1
+            return
+        if self.capture_title and tag == "title":
+            self._in_title = False
+            self.parts.append("\n")
+            return
+        if tag in self.BLOCK:
             self.parts.append("\n")
 
     def handle_data(self, data):
-        if not self._skip_depth:
-            self.parts.append(data)
+        if self._skip_depth > 0:
+            return
+        if self._in_title:
+            self.title_parts.append(data)
+            return
+        self.parts.append(data)
 
 
 def html_to_text(html):
@@ -173,6 +208,32 @@ def html_to_text(html):
     text = re.sub(r"[ \t\u3000]+", " ", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()
+
+
+def html_to_document_text(html):
+    """本地 HTML 文档 -> 纯文本：优先 <title> 作首行，正文按块分行并压缩空白。"""
+    if not html:
+        return ""
+    parser = _TextExtractor(capture_title=True)
+    try:
+        parser.feed(html)
+        parser.close()
+    except Exception:
+        return ""
+    title = re.sub(r"\s+", " ", "".join(parser.title_parts)).strip()
+    body_lines = []
+    for line in "".join(parser.parts).splitlines():
+        cleaned = re.sub(r"[^\S\n]+", " ", line).strip()
+        if cleaned:
+            body_lines.append(cleaned)
+    out = []
+    if title:
+        out.append(title)
+    if body_lines:
+        if out:
+            out.append("")
+        out.extend(body_lines)
+    return "\n".join(out).strip()
 
 
 # ---------------------------------------------------------------- 轻量正文提取

@@ -3,7 +3,7 @@ import os
 import re
 
 from backend.database import get_connection, vec_available, pgvector_available
-from backend.chunking import split_text
+from backend.chunking import split_text_structured
 from backend.embedding import BATCH_SIZE, get_embeddings
 
 
@@ -45,7 +45,7 @@ def save_document_chunks(document_id: int, text: str):
         from backend.chunking import split_text_semantic
         chunks = split_text_semantic(cleaned)
     else:
-        chunks = split_text(cleaned)
+        chunks = split_text_structured(cleaned)
 
     conn = get_connection()
     cursor = conn.cursor()

@@ -7,7 +7,6 @@ PDF 用 pypdf，docx 用 python-docx（都是纯 Python，没系统依赖）。
 
 import os
 import re
-from html.parser import HTMLParser
 from pathlib import Path
 
 SUPPORTED_EXTS = (
@@ -58,61 +57,11 @@ def _extract_txt(data: bytes) -> str:
             raise ValueError("文件编码必须为 UTF-8 或 GBK/GB18030")
 
 
-class _HTMLTextExtractor(HTMLParser):
-    """把 HTML 转成按块分行的纯文本：跳过 script/style/noscript/template/svg。"""
-
-    _SKIP_TAGS = {"script", "style", "noscript", "template", "svg"}
-    _BLOCK_TAGS = {
-        "p", "div", "br", "li", "ul", "ol", "tr", "td", "th", "table",
-        "h1", "h2", "h3", "h4", "h5", "h6", "article", "section",
-        "header", "footer", "main", "aside", "nav", "blockquote", "pre", "hr", "title",
-    }
-
-    def __init__(self):
-        super().__init__(convert_charrefs=True)
-        self._skip_depth = 0
-        self._in_title = False
-        self.title_parts = []
-        self.parts = []
-
-    def handle_starttag(self, tag, attrs):
-        tag = (tag or "").lower()
-        if tag in self._SKIP_TAGS:
-            self._skip_depth += 1
-            return
-        if tag == "title":
-            self._in_title = True
-        if tag in self._BLOCK_TAGS:
-            self.parts.append("\n")
-
-    def handle_startendtag(self, tag, attrs):
-        if (tag or "").lower() in ("br", "hr"):
-            self.parts.append("\n")
-
-    def handle_endtag(self, tag):
-        tag = (tag or "").lower()
-        if tag in self._SKIP_TAGS:
-            if self._skip_depth > 0:
-                self._skip_depth -= 1
-            return
-        if tag == "title":
-            self._in_title = False
-            self.parts.append("\n")
-            return
-        if tag in self._BLOCK_TAGS:
-            self.parts.append("\n")
-
-    def handle_data(self, data):
-        if self._skip_depth > 0:
-            return
-        if self._in_title:
-            self.title_parts.append(data)
-            return
-        self.parts.append(data)
-
-
 def _extract_html(data: bytes) -> str:
-    """本地 .html/.htm → 纯文本：优先 <title> 作为首行，正文按块分行并压缩空白。"""
+    """本地 .html/.htm → 纯文本：优先 <title> 作为首行，正文按块分行并压缩空白。
+
+    解析器统一用 feeds._TextExtractor（feeds.html_to_text 与上传 HTML 共用一份）。
+    """
     try:
         raw_html = data.decode("utf-8-sig")
     except UnicodeDecodeError:
@@ -120,23 +69,8 @@ def _extract_html(data: bytes) -> str:
             raw_html = data.decode("gb18030")
         except UnicodeDecodeError:
             raise ValueError("HTML 文件编码必须为 UTF-8 或 GBK/GB18030")
-    parser = _HTMLTextExtractor()
-    parser.feed(raw_html)
-    parser.close()
-    title = re.sub(r"\s+", " ", "".join(parser.title_parts)).strip()
-    body_lines = []
-    for line in "".join(parser.parts).splitlines():
-        cleaned = re.sub(r"[^\S\n]+", " ", line).strip()
-        if cleaned:
-            body_lines.append(cleaned)
-    out = []
-    if title:
-        out.append(title)
-    if body_lines:
-        if out:
-            out.append("")
-        out.extend(body_lines)
-    return "\n".join(out).strip()
+    from backend.feeds import html_to_document_text
+    return html_to_document_text(raw_html)
 
 
 def _format_table(table):

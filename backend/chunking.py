@@ -28,6 +28,73 @@ def split_text(text, chunk_size=300, overlap=50):
 import re
 
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[。！？!?；;])|\n+")
+_HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s+\S")
+
+
+def _is_heading_line(line):
+    """Markdown 标题行（# 开头）；作为结构切片的强边界。"""
+    return bool(_HEADING_RE.match(line or ""))
+
+
+def split_text_structured(text, chunk_size=300, overlap=50):
+    """结构切片：按标题/段落优先聚合，超长块回退定长切（零模型负载）。
+
+    - 以换行为段落边界；Markdown 标题（# 开头）必定另起一块
+    - 普通段落尽量合并到 chunk_size 以内，不在段落中间硬切
+    - 单个段落超过 chunk_size → 用 split_text 定长切并保留 overlap
+    - 单行纯文本（没有段落/标题结构）→ 与 split_text 结果完全一致
+    """
+    if chunk_size <= 0:
+        raise ValueError("chunk_size 必须大于 0")
+    if overlap < 0 or overlap >= chunk_size:
+        raise ValueError("overlap 必须大于等于 0 且小于 chunk_size")
+    if not text:
+        return []
+    blocks = [line.strip() for line in text.splitlines()]
+    blocks = [block for block in blocks if block]
+    if not blocks:
+        return []
+    if len(blocks) == 1:
+        return split_text(blocks[0], chunk_size=chunk_size, overlap=overlap)
+
+    chunks = []
+    current = ""
+
+    def flush():
+        nonlocal current
+        if current:
+            chunks.append(current)
+            current = ""
+
+    for block in blocks:
+        if _is_heading_line(block):
+            flush()
+            if len(block) <= chunk_size:
+                current = block
+            else:
+                chunks.extend(
+                    split_text(block, chunk_size=chunk_size, overlap=overlap)
+                )
+            continue
+        if len(block) > chunk_size:
+            flush()
+            pieces = split_text(block, chunk_size=chunk_size, overlap=overlap)
+            if pieces:
+                chunks.extend(pieces[:-1])
+                if len(pieces[-1]) < chunk_size:
+                    current = pieces[-1]
+                else:
+                    chunks.append(pieces[-1])
+            continue
+        if not current:
+            current = block
+        elif len(current) + 1 + len(block) <= chunk_size:
+            current = current + "\n" + block
+        else:
+            flush()
+            current = block
+    flush()
+    return chunks
 
 
 def _split_sentences(text):
