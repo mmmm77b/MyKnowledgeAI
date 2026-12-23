@@ -1,0 +1,259 @@
+"""通知邮件推送通道（SMTP 可选配置）离线测试：全部 monkeypatch smtplib，不碰网络。"""
+
+import json
+import threading
+
+import pytest
+from fastapi.testclient import TestClient
+
+from backend import mailer
+from backend.main import app
+
+SMTP_ENV_KEYS = (
+    "MKAI_SMTP_HOST",
+    "MKAI_SMTP_PORT",
+    "MKAI_SMTP_USER",
+    "MKAI_SMTP_PASSWORD",
+    "MKAI_SMTP_FROM",
+    "MKAI_SMTP_TO",
+    "MKAI_SMTP_SSL",
+    "MKAI_SMTP_TLS",
+    "MKAI_SMTP_TIMEOUT",
+)
+
+
+@pytest.fixture(autouse=True)
+def _clean_smtp_env(monkeypatch):
+    for key in SMTP_ENV_KEYS:
+        monkeypatch.delenv(key, raising=False)
+    yield
+
+
+class FakeServer:
+    def __init__(self, log, exc_on=None, done=None):
+        self.log = log
+        self.exc_on = exc_on
+        self.done = done
+        self.login_args = None
+        self.starttls_called = False
+        self.message = None
+        self.send_kwargs = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def ehlo(self):
+        self.log.append(("ehlo",))
+
+    def starttls(self):
+        if self.exc_on == "starttls":
+            raise RuntimeError("tls failed")
+        self.starttls_called = True
+        self.log.append(("starttls",))
+
+    def login(self, user, password):
+        if self.exc_on == "login":
+            raise RuntimeError("auth failed")
+        self.login_args = (user, password)
+        self.log.append(("login", user))
+
+    def send_message(self, msg, from_addr=None, to_addrs=None):
+        if self.exc_on == "send":
+            raise RuntimeError("send failed")
+        self.message = msg
+        self.send_kwargs = {"from_addr": from_addr, "to_addrs": to_addrs}
+        self.log.append(("send", list(to_addrs or [])))
+        if self.done is not None:
+            self.done.set()
+
+    def quit(self):
+        self.log.append(("quit",))
+
+
+def _configure(monkeypatch, **overrides):
+    env = {
+        "MKAI_SMTP_HOST": "smtp.example.com",
+        "MKAI_SMTP_PORT": "465",
+        "MKAI_SMTP_USER": "bot@example.com",
+        "MKAI_SMTP_PASSWORD": "super-secret-pass",
+        "MKAI_SMTP_TO": "a@example.com, b@example.com",
+    }
+    env.update(overrides)
+    for key, value in env.items():
+        if value is None:
+            monkeypatch.delenv(key, raising=False)
+        else:
+            monkeypatch.setenv(key, value)
+
+
+def test_disabled_when_not_configured(monkeypatch):
+    assert mailer.config() is None
+    assert mailer.enabled() is False
+    assert mailer.notify("测试通知") is False
+    st = mailer.public_status()
+    assert st["enabled"] is False
+    assert st["to"] == []
+    assert st["has_password"] is False
+
+
+def test_config_defaults_and_overrides(monkeypatch):
+    monkeypatch.setenv("MKAI_SMTP_HOST", "smtp.example.com")
+    monkeypatch.setenv("MKAI_SMTP_TO", "a@example.com, b@example.com")
+    cfg = mailer.config()
+    assert cfg["port"] == 465
+    assert cfg["ssl"] is True
+    assert cfg["tls"] is False
+    assert cfg["from_addr"] == "a@example.com"
+    assert cfg["timeout"] == 10.0
+
+    monkeypatch.setenv("MKAI_SMTP_PORT", "587")
+    monkeypatch.setenv("MKAI_SMTP_USER", "bot@example.com")
+    cfg = mailer.config()
+    assert cfg["port"] == 587
+    assert cfg["ssl"] is False
+    assert cfg["tls"] is True
+    assert cfg["from_addr"] == "bot@example.com"
+
+    monkeypatch.setenv("MKAI_SMTP_PORT", "not-a-port")
+    monkeypatch.setenv("MKAI_SMTP_TLS", "0")
+    monkeypatch.setenv("MKAI_SMTP_TIMEOUT", "-3")
+    cfg = mailer.config()
+    assert cfg["port"] == 465
+    assert cfg["ssl"] is True
+    assert cfg["tls"] is False
+    assert cfg["timeout"] == 10.0
+
+
+def test_send_email_ssl_with_login(monkeypatch):
+    calls = []
+    log = []
+
+    def fake_ssl(host, port, timeout=None):
+        calls.append(("ssl", host, port, timeout))
+        return FakeServer(log)
+
+    monkeypatch.setattr(mailer.smtplib, "SMTP_SSL", fake_ssl)
+    _configure(monkeypatch)
+    ok = mailer.send_email("主题", "第一行\n第二行")
+    assert ok is True
+    assert calls == [("ssl", "smtp.example.com", 465, 10.0)]
+    server_log = log
+    assert ("login", "bot@example.com") in server_log
+    assert server_log[-1] == ("quit",)
+    assert ("starttls",) not in server_log
+
+
+def test_send_email_starttls_without_login(monkeypatch):
+    calls = []
+    log = []
+    created = []
+
+    def fake_smtp(host, port, timeout=None):
+        calls.append(("smtp", host, port, timeout))
+        srv = FakeServer(log)
+        created.append(srv)
+        return srv
+
+    monkeypatch.setattr(mailer.smtplib, "SMTP", fake_smtp)
+    _configure(monkeypatch, MKAI_SMTP_PORT="587", MKAI_SMTP_USER=None,
+               MKAI_SMTP_PASSWORD=None)
+    ok = mailer.send_email("标题", "正文内容")
+    assert ok is True
+    assert calls == [("smtp", "smtp.example.com", 587, 10.0)]
+    srv = created[0]
+    assert srv.starttls_called is True
+    assert srv.login_args is None
+    assert srv.send_kwargs == {
+        "from_addr": "a@example.com",
+        "to_addrs": ["a@example.com", "b@example.com"],
+    }
+    msg = srv.message
+    assert msg["Subject"] == "标题"
+    assert msg["From"] == "a@example.com"
+    assert msg["To"] == "a@example.com, b@example.com"
+    assert "正文内容" in msg.get_content()
+
+
+def test_send_email_failure_is_quiet_and_hides_password(monkeypatch, caplog):
+    monkeypatch.setattr(
+        mailer.smtplib,
+        "SMTP_SSL",
+        lambda host, port, timeout=None: FakeServer([], exc_on="login"),
+    )
+    _configure(monkeypatch)
+    with caplog.at_level("WARNING"):
+        ok = mailer.send_email("主题", "正文")
+    assert ok is False
+    assert "super-secret-pass" not in caplog.text
+
+
+def test_notify_subject_and_async_uses_config(monkeypatch):
+    done = threading.Event()
+    created = []
+
+    def fake_ssl(host, port, timeout=None):
+        srv = FakeServer([], done=done)
+        created.append(srv)
+        return srv
+
+    monkeypatch.setattr(mailer.smtplib, "SMTP_SSL", fake_ssl)
+    _configure(monkeypatch)
+    assert mailer.notify("🤖 定时研究有结果了：RAG 是什么\n第二行内容") is True
+    assert done.wait(timeout=5)
+    msg = created[0].message
+    assert msg["Subject"].startswith("[MyKnowledgeAI] 🤖 定时研究有结果了")
+    assert "第二行内容" in msg.get_content()
+
+
+def test_notifications_add_persists_and_pushes_email(test_db, monkeypatch):
+    from backend import notifications
+
+    done = threading.Event()
+    log = []
+    created = []
+
+    def fake_ssl(host, port, timeout=None):
+        srv = FakeServer(log, done=done)
+        created.append(srv)
+        return srv
+
+    monkeypatch.setattr(mailer.smtplib, "SMTP_SSL", fake_ssl)
+    _configure(monkeypatch)
+    nid = notifications.add(0, "学习提醒：2 个主题待复习")
+    items = notifications.list_notifications(user_id=0)
+    assert any(i["id"] == nid and "学习提醒" in i["text"] for i in items)
+    assert done.wait(timeout=5)
+    assert created[0].send_kwargs["to_addrs"] == ["a@example.com", "b@example.com"]
+    assert "学习提醒：2 个主题待复习" in created[0].message.get_content()
+
+
+def test_notifications_add_survives_smtp_failure(test_db, monkeypatch):
+    from backend import notifications
+
+    def boom(host, port, timeout=None):
+        raise OSError("connection refused")
+
+    monkeypatch.setattr(mailer.smtplib, "SMTP_SSL", boom)
+    _configure(monkeypatch)
+    nid = notifications.add(0, "失败也要落库的通知")
+    items = notifications.list_notifications(user_id=0)
+    assert any(i["id"] == nid and i["text"] == "失败也要落库的通知" for i in items)
+
+
+def test_settings_email_status_never_returns_password(test_db, monkeypatch):
+    _configure(monkeypatch)
+    with TestClient(app) as client:
+        r = client.get("/settings")
+    assert r.status_code == 200
+    data = r.json()
+    email = data["system"]["email"]
+    assert email["enabled"] is True
+    assert email["host"] == "smtp.example.com"
+    assert email["port"] == 465
+    assert email["to"] == ["a@example.com", "b@example.com"]
+    assert email["has_password"] is True
+    assert "password" not in email
+    assert "super-secret-pass" not in json.dumps(data, ensure_ascii=False)

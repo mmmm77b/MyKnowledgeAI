@@ -4,15 +4,22 @@ from backend.database import get_connection
 
 
 def add(user_id, text):
+    """写入站内通知；若配置了 SMTP 顺带推送一封邮件（后台线程，失败不影响落库）。"""
     conn = get_connection()
     try:
         cur = conn.execute(
             "INSERT INTO notifications (user_id, text) VALUES (?, ?)", (user_id, text)
         )
         conn.commit()
-        return cur.lastrowid
+        nid = cur.lastrowid
     finally:
         conn.close()
+    try:
+        from backend import mailer
+        mailer.notify(text)
+    except Exception:
+        pass
+    return nid
 
 
 def list_notifications(user_id=None, unread_only=False):

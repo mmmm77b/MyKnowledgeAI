@@ -677,12 +677,14 @@ def get_settings(request: Request):
         "semantic_chunk": snap["semantic_chunk"],
         "retrieval_min_score": snap["retrieval_min_score"],
     }
+    from backend import mailer
     system = {
         "rate_limit": snap["rate_limit"],
         "rate_window": snap["rate_window"],
         "auth_enabled": _auth.auth_enabled(),
         "mcp_servers": len(mcp_client.enabled_servers()),
         "agent_approval_tools": snap["agent_approval_tools"],
+        "email": mailer.public_status(),
     }
     user = getattr(request.state, "user", None) or {}
     account = {"id": _uid(request), "username": user.get("username") or ""}
