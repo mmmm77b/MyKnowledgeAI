@@ -328,6 +328,7 @@ MyKnowledgeAI/
 | `MKAI_SMTP_USER` / `MKAI_SMTP_PASSWORD` / `MKAI_SMTP_FROM` | SMTP 登录用户名、密码/授权码、发件人（默认同用户名）；密码不回显 | 否 |
 | `MKAI_SMTP_TIMEOUT` | SMTP 连接超时秒数（默认 10） | 否 |
 | `MKAI_AUTO_BACKUP_HOURS` | 定时自动备份间隔（小时，如 `24`）；不设/`0`=关闭；后台循环到期调用 `backup_now("auto")`，PG 模式跳过，状态见 `GET /db/status.auto_backup` | 否 |
+| `MKAI_APPROVAL_TTL_DAYS` | Agent 待确认审批挂起有效期（天，默认 7）；决定时超期自动标记 expired 并拒绝执行，启动/手动清理也复用该值 | 否 |
 
 ### 定时抓取
 
