@@ -74,7 +74,7 @@
 - **数据目录**：打包版 = `%APPDATA%\MyKnowledgeAI\data\`（`knowledge.db` / `uploads/` / `logs/`，**卸载不删**）；
   开发态用项目 `data/`；可用 `MKAI_DATA_DIR` 覆盖。老版本若安装目录旁已有 `data/knowledge.db`，会自动继续用那个（数据不丢）
 - **托盘图标**：关闭窗口 = 最小化到托盘（不退出）；右键托盘 → 显示 / 打开数据目录 / 开机自启 / 退出
-- **系统通知**：站内通知（定时研究/自动化完成）→ Windows 通知
+- **系统通知**：站内通知（定时研究/自动化完成）→ Windows 通知；可选 SMTP 邮件推送（环境变量配置，失败不影响站内通知）
 - **拖拽上传**：把文件拖进窗口 → 直接进知识库
 - **全局快捷键**：`Ctrl+Shift+Space` 唤起窗口并聚焦提问框
 - **离线可用**：没装/没起 Ollama 时 → 检索降级为关键词检索、问答返回检索结果直出（不报错），
@@ -323,6 +323,10 @@ MyKnowledgeAI/
 | `MKAI_REDIS_URL` | 设了就把长任务（收录/抓取）丢 Redis 队列 `mkai:tasks`，由 `python -m backend.worker` 做；不设=线程（默认） | 否 |
 | `MKAI_DB_URL` | 设了就用 Postgres（如 `postgresql://mkai:mkai@postgres:5432/mkai`）；不设=SQLite（默认） | 否 |
 | `MKAI_SEMANTIC_CHUNK` | 设为 `1` → 语义分块（句子 + embedding 余弦阈值）；默认还是定长 300/50 | 否 |
+| `MKAI_SMTP_HOST` / `MKAI_SMTP_TO` | 通知邮件推送：SMTP 服务器与收件人（逗号分隔）；不设 = 不推邮件（只留站内通知） | 否 |
+| `MKAI_SMTP_PORT` / `MKAI_SMTP_SSL` / `MKAI_SMTP_TLS` | SMTP 端口（默认 465 SSL / 587 STARTTLS）与加密开关 | 否 |
+| `MKAI_SMTP_USER` / `MKAI_SMTP_PASSWORD` / `MKAI_SMTP_FROM` | SMTP 登录用户名、密码/授权码、发件人（默认同用户名）；密码不回显 | 否 |
+| `MKAI_SMTP_TIMEOUT` | SMTP 连接超时秒数（默认 10） | 否 |
 
 ### 定时抓取
 
