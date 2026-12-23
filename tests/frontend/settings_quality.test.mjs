@@ -28,5 +28,5 @@ test("settings: 收录质量卡片读取 /metrics/quality 并展示四类指标"
 test("settings: 质量问题卡片挂在系统 tab，脚本版本升级到 v50", () => {
     assert.match(settingsJs, /sys\.appendChild\(qualityCard\)/);
     assert.match(settingsJs, /loadQuality\(\);/);
-    assert.match(settingsHtml, /<script src="js\/settings\.js\?v=51"><\/script>/);
+    assert.match(settingsHtml, /<script src="js\/settings\.js\?v=52"><\/script>/);
 });

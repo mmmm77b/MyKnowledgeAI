@@ -363,8 +363,8 @@ class ChangePasswordIn(BaseModel):
 
 
 @app.post("/auth/password")
-def change_password(payload: ChangePasswordIn, request: Request):
-    """当前登录用户改密码（鉴权关闭时不可用）。"""
+def change_password(payload: ChangePasswordIn, request: Request, response: Response):
+    """当前登录用户改密码（鉴权关闭时不可用）；改完旧 token 全部失效并清掉 Cookie。"""
     from backend import auth as _auth
     if not _auth.auth_enabled():
         raise HTTPException(status_code=400, detail="未开启鉴权（MKAI_AUTH=1 才支持改密码）")
@@ -380,7 +380,8 @@ def change_password(payload: ChangePasswordIn, request: Request):
         raise HTTPException(status_code=400, detail="旧密码不对")
     _auth.update_password(uid, payload.new_password)
     _auth.bump_token_version(uid)   # 旧 token 全部失效
-    return {"ok": True}
+    response.delete_cookie(AUTH_COOKIE_NAME, path="/")
+    return {"ok": True, "relogin_required": True}
 
 
 @app.post("/auth/logout")

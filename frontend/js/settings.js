@@ -813,28 +813,45 @@ async function renderSettings(s) {
     loadMemories();
 
     // 改密码（鉴权开启时可用）
-    const pc = card("🔒 改密码", "需要先开启鉴权（MKAI_AUTH=1）并登录");
+    const pc = card("修改密码", "需要先开启鉴权（MKAI_AUTH=1）并登录；新密码至少 8 位，改完需重新登录");
     const oldP = document.createElement("input");
     oldP.type = "password";
     oldP.placeholder = "旧密码";
+    oldP.autocomplete = "current-password";
     oldP.style.cssText = "width:100%;box-sizing:border-box;font-size:13px;padding:7px 10px;" +
         "border:1px solid #d0d7de;border-radius:8px;font-family:inherit;margin-bottom:6px;";
     const newP = document.createElement("input");
     newP.type = "password";
-    newP.placeholder = "新密码（至少 4 位）";
+    newP.placeholder = "新密码（至少 8 位）";
+    newP.autocomplete = "new-password";
     newP.style.cssText = oldP.style.cssText;
+    const newP2 = document.createElement("input");
+    newP2.type = "password";
+    newP2.placeholder = "确认新密码";
+    newP2.autocomplete = "new-password";
+    newP2.style.cssText = oldP.style.cssText;
     const pBtn = document.createElement("button");
     pBtn.className = "btn";
-    pBtn.textContent = "改密码";
+    pBtn.textContent = "修改密码";
     pBtn.style.cssText = "font-size:13px;padding:6px 14px;border-radius:8px;border:1px solid #1f2328;background:#1f2328;color:#fff;cursor:pointer;margin-top:6px;";
     const pMsg = document.createElement("div");
     pMsg.className = "msg";
     pc.appendChild(oldP);
     pc.appendChild(newP);
+    pc.appendChild(newP2);
     pc.appendChild(pBtn);
     pc.appendChild(pMsg);
     a.appendChild(pc);
+    function setPwdMsg(text, isErr) {
+        pMsg.style.color = isErr ? "#b91c1c" : "#15803d";
+        pMsg.textContent = text || "";
+    }
     pBtn.addEventListener("click", async function () {
+        if (!oldP.value) { setPwdMsg("请输入旧密码", true); return; }
+        if (newP.value.length < 8) { setPwdMsg("新密码至少 8 位", true); return; }
+        if (newP.value !== newP2.value) { setPwdMsg("两次输入的新密码不一致", true); return; }
+        pBtn.disabled = true;
+        setPwdMsg("提交中…", false);
         try {
             const resp = await fetch(API + "/auth/password", {
                 method: "POST",
@@ -843,10 +860,16 @@ async function renderSettings(s) {
             });
             const data = await resp.json();
             if (!resp.ok) throw new Error(data.detail || "HTTP " + resp.status);
-            pMsg.textContent = "密码已改";
+            setPwdMsg("密码已修改，请重新登录…", false);
             oldP.value = "";
             newP.value = "";
-        } catch (e) { pMsg.textContent = "改密码失败：" + e.message; }
+            newP2.value = "";
+            pBtn.disabled = true;
+            setTimeout(function () { window.location.href = "login.html"; }, 800);
+        } catch (e) {
+            setPwdMsg("修改密码失败：" + e.message, true);
+            pBtn.disabled = false;
+        }
     });
 
     // 关于
