@@ -27,5 +27,5 @@ test("settings: 系统信息展示版本/schema/待跑迁移/python/platform/upt
     assert.match(settingsJs, /infoBtn\.textContent = "刷新系统信息";/);
     assert.match(settingsJs, /infoBtn\.addEventListener\("click", loadSystemInfo\);/);
     assert.match(settingsJs, /系统信息读取失败：/);
-    assert.match(settingsHtml, /<script src="js\/settings\.js\?v=49"><\/script>/);
+    assert.match(settingsHtml, /<script src="js\/settings\.js\?v=50"><\/script>/);
 });

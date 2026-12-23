@@ -595,6 +595,13 @@ def retrieval_metrics():
     return metrics.retrieval_stats()
 
 
+@app.get("/metrics/quality")
+def quality_metrics():
+    """收录质量与抓取健康（JSON）：最近抓取成功/失败、正文长度分布、重复率、噪音率。"""
+    from backend import metrics
+    return metrics.collect_ingest_quality()
+
+
 @app.get("/llm/info")
 def llm_info():
     """当前 LLM 配置：provider=ollama（默认）或 openai-compatible（MKAI_LLM_BASE_URL）。"""

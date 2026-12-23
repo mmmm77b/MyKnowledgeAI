@@ -41,6 +41,6 @@ test("settings: 邮件卡片展示最近发信状态与脱敏错误", () => {
     assert.match(settingsJs, /lastSend\.last_source === "notify" \? "通知推送" : "发送"/);
 });
 
-test("settings: 引入升级后的 settings.js?v=49", () => {
-    assert.match(settingsHtml, /<script src="js\/settings\.js\?v=49"><\/script>/);
+test("settings: 引入升级后的 settings.js?v=50", () => {
+    assert.match(settingsHtml, /<script src="js\/settings\.js\?v=50"><\/script>/);
 });

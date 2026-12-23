@@ -635,6 +635,47 @@ async function renderSettings(s) {
     loadDbStatus();
     loadDbBackups();
 
+    // 收录质量与抓取健康（GET /metrics/quality，只读统计）
+    const qualityCard = card("收录质量与抓取健康",
+        "来自 GET /metrics/quality（只读统计，不调模型）：最近一次抓取成功/失败、正文长度分布、重复率与噪音率");
+    const qualityInfo = document.createElement("div");
+    qualityInfo.className = "msg";
+    const qualityBtn = document.createElement("button");
+    qualityBtn.className = "btn";
+    qualityBtn.textContent = "刷新质量指标";
+    qualityBtn.style.cssText = "margin-top:8px;font-size:12px;padding:5px 12px;border-radius:6px;" +
+        "border:1px solid #d0d7de;background:#fff;cursor:pointer;";
+    qualityBtn.addEventListener("click", loadQuality);
+    qualityCard.appendChild(qualityInfo);
+    qualityCard.appendChild(qualityBtn);
+    sys.appendChild(qualityCard);
+
+    async function loadQuality() {
+        try {
+            const resp = await fetch(API + "/metrics/quality");
+            if (!resp.ok) throw new Error("HTTP " + resp.status);
+            const q = await resp.json();
+            const crawl = q.crawl || {};
+            const dist = q.length_distribution || {};
+            const percent = function (value) {
+                return (Number(value || 0) * 100).toFixed(1) + "%";
+            };
+            qualityInfo.textContent =
+                "最近抓取：成功 " + (crawl.ok || 0) + " 个源 · 失败 " + (crawl.failed || 0) + " 个源" +
+                (crawl.finished_at ? "（" + crawl.finished_at + "）" : "") +
+                " · 正文长度分布：<500 " + (dist.lt500 || 0) +
+                " / 500-1999 " + (dist["500_2000"] || 0) +
+                " / 2000-9999 " + (dist["2000_10000"] || 0) +
+                " / ≥10000 " + (dist.gte_10000 || 0) +
+                "（平均 " + (q.average_length || 0) + " 字）" +
+                " · 重复率 " + percent(q.duplicate_rate) +
+                " · 噪音率 " + percent(q.noise_rate);
+        } catch (e) {
+            qualityInfo.textContent = "质量指标读取失败：" + e.message;
+        }
+    }
+    loadQuality();
+
     // 账户
     const a = document.getElementById("tab-account");
     a.innerHTML = "";
