@@ -1140,6 +1140,12 @@ def ingest_from_url(payload: UrlIngestRequest, request: Request):
                 "document_id": dup["id"], "title": dup["title"]}
 
     title = (payload.title or "").strip() or _guess_url_title(url, text)
+    from backend import dedupe
+    similar = dedupe.find_similar_document(uid, title, source_url=url)
+    if similar:
+        return {"message": "已存在相似文档，已跳过", "duplicate": True,
+                "similar": True, "document_id": similar["document_id"],
+                "title": similar["title"], "similarity": similar["similarity"]}
     with get_connection() as conn:
         cursor = conn.execute(
             """

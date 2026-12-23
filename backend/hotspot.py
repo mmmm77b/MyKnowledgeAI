@@ -806,6 +806,30 @@ def ingest_item(item_id, manual_text="", user_id=0):
     if row["document_id"]:
         raise ValueError("这条已经收录过了")
 
+    # 收录前相似去重：同一事件不同 URL 的标题相似时跳过，指向原文档
+    from backend import dedupe
+    similar = dedupe.find_similar_document(user_id, row["title"] or "",
+                                           source_url=row["url"])
+    if similar:
+        conn = get_connection()
+        try:
+            conn.execute(
+                "UPDATE items SET document_id = ? WHERE id = ?",
+                (similar["document_id"], item_id),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        return {
+            "document_id": similar["document_id"],
+            "chunks": 0,
+            "note": None,
+            "extract_backend": "duplicate",
+            "duplicate": True,
+            "similarity": similar["similarity"],
+            "title": similar["title"],
+        }
+
     manual_text = (manual_text or "").strip()
     if len(manual_text) >= extract_text.MIN_TEXT_LENGTH:
         text, extract_backend = manual_text, "manual"
