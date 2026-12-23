@@ -327,6 +327,7 @@ MyKnowledgeAI/
 | `MKAI_SMTP_PORT` / `MKAI_SMTP_SSL` / `MKAI_SMTP_TLS` | SMTP 端口（默认 465 SSL / 587 STARTTLS）与加密开关 | 否 |
 | `MKAI_SMTP_USER` / `MKAI_SMTP_PASSWORD` / `MKAI_SMTP_FROM` | SMTP 登录用户名、密码/授权码、发件人（默认同用户名）；密码不回显 | 否 |
 | `MKAI_SMTP_TIMEOUT` | SMTP 连接超时秒数（默认 10） | 否 |
+| `MKAI_AUTO_BACKUP_HOURS` | 定时自动备份间隔（小时，如 `24`）；不设/`0`=关闭；后台循环到期调用 `backup_now("auto")`，PG 模式跳过，状态见 `GET /db/status.auto_backup` | 否 |
 
 ### 定时抓取
 
