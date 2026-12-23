@@ -12,11 +12,20 @@ let SPACES = [];
 let UNGROUPED_COUNT = 0;
 // null = 全部知识库；0 = 未分组；>0 = 指定知识空间 id
 let ACTIVE_SPACE = null;
+// 状态筛选："" = 全部；active / pending / skipped
+let ACTIVE_STATUS = "";
 // 是否在空间下拉里显示已归档空间（仅影响管理/筛选，不影响「全部知识库」检索）
 let SHOW_ARCHIVED = false;
 // 批量操作：已勾选的文档 id 与当前筛选下可见的文档
 let SELECTED = new Set();
 let VISIBLE_DOCS = [];
+// 服务端搜索/筛选/分页：每次加载 PAGE_LIMIT 篇，可「加载更多」追加
+const PAGE_LIMIT = 50;
+let TOTAL_DOCS = 0;
+let LOAD_SEQ = 0;
+let SEARCH_TIMER = null;
+let INITIAL_DOC_OPENED = false;
+const loadMoreBtn = document.getElementById("load-more");
 
 
 // ---------------------------------------------------------------- 工具
@@ -107,11 +116,29 @@ function pruneSelected() {
 }
 
 
+function hasActiveFilters() {
+    return Boolean(
+        qEl.value.trim() || ACTIVE_TAG || ACTIVE_STATUS ||
+        (ACTIVE_SPACE !== null && ACTIVE_SPACE > 0)
+    );
+}
+
+
+function renderFooter() {
+    const footer = document.getElementById("list-footer");
+    if (footer) {
+        footer.textContent = TOTAL_DOCS
+            ? ("已显示 " + DOCS.length + " / 共 " + TOTAL_DOCS + " 篇")
+            : "";
+    }
+    if (loadMoreBtn) {
+        loadMoreBtn.style.display = DOCS.length < TOTAL_DOCS ? "" : "none";
+    }
+}
+
+
 function renderList() {
-    const keyword = qEl.value.trim();
-    const visible = DOCS.filter(function (doc) {
-        return matches(doc, keyword, ACTIVE_TAG);
-    });
+    const visible = DOCS;
     VISIBLE_DOCS = visible;
     pruneSelected();
 
@@ -120,9 +147,10 @@ function renderList() {
     if (!visible.length) {
         let emptyText = "没有匹配的内容";
         if (ACTIVE_TAG) emptyText += "（当前标签：" + ACTIVE_TAG + "）";
-        if (!DOCS.length) emptyText = "知识库还是空的。去热点榜收录几篇试试。";
+        if (!hasActiveFilters()) emptyText = "知识库还是空的。去热点榜收录几篇试试。";
         listEl.innerHTML = '<div class="empty">' + MKAI_HTML.escapeHtml(emptyText) + "</div>";
         updateBulkBar();
+        renderFooter();
         return;
     }
 
@@ -130,6 +158,7 @@ function renderList() {
         listEl.appendChild(renderCard(doc));
     });
     updateBulkBar();
+    renderFooter();
 }
 
 
@@ -823,9 +852,17 @@ function activeSpaceRecord() {
 }
 
 
-function spaceQuery() {
-    if (ACTIVE_SPACE === null) return "";
-    return "?space_id=" + encodeURIComponent(String(ACTIVE_SPACE));
+function documentsQuery(offset) {
+    const params = new URLSearchParams();
+    if (ACTIVE_SPACE !== null) params.set("space_id", String(ACTIVE_SPACE));
+    const keyword = qEl.value.trim();
+    if (keyword) params.set("q", keyword);
+    if (ACTIVE_STATUS) params.set("status", ACTIVE_STATUS);
+    if (ACTIVE_TAG) params.set("tag", ACTIVE_TAG);
+    if (PAGE_LIMIT > 0) params.set("limit", String(PAGE_LIMIT));
+    if (offset && offset > 0) params.set("offset", String(offset));
+    const query = params.toString();
+    return query ? "?" + query : "";
 }
 
 
@@ -1120,7 +1157,7 @@ function renderTagFilter() {
                 ? ""
                 : item.tag;
             renderTagFilter();
-            renderList();
+            load();
         });
         bar.appendChild(chip);
     });
@@ -1181,30 +1218,65 @@ async function loadTags() {
 
 // ---------------------------------------------------------------- 加载
 
-async function load() {
-    listEl.innerHTML = '<div class="empty">加载中…</div>';
+async function load(append, skipOpen) {
+    if (!append) {
+        listEl.innerHTML = '<div class="empty">加载中…</div>';
+    }
+    const seq = ++LOAD_SEQ;
     try {
-        await loadSpaces();
-        renderSpaceFilter();
-        const response = await fetch(API + "/documents" + spaceQuery());
+        if (!append) {
+            await loadSpaces();
+            if (seq !== LOAD_SEQ) return;
+            renderSpaceFilter();
+        }
+        const offset = append ? DOCS.length : 0;
+        const response = await fetch(API + "/documents" + documentsQuery(offset));
         if (!response.ok) throw new Error("HTTP " + response.status);
         const data = await response.json();
-        DOCS = data.documents || [];
+        if (seq !== LOAD_SEQ) return;
+        const pageDocs = data.documents || [];
+        TOTAL_DOCS = Number(data.total != null ? data.total : (offset + pageDocs.length));
+        DOCS = append ? DOCS.concat(pageDocs) : pageDocs;
         await loadTags();
+        if (seq !== LOAD_SEQ) return;
         renderSourceOptions();
         renderList();
-        await openDocumentFromQuery();
+        if (!append && !skipOpen && !INITIAL_DOC_OPENED) {
+            INITIAL_DOC_OPENED = true;
+            await openDocumentFromQuery();
+        }
     } catch (error) {
+        if (seq !== LOAD_SEQ) return;
         listEl.innerHTML = '<div class="empty">加载失败：' + MKAI_HTML.escapeHtml(error.message) +
             "<br>确认后端已启动（uvicorn backend.main:app --reload）</div>";
     }
 }
 
-qEl.addEventListener("input", renderList);
+qEl.addEventListener("input", function () {
+    clearTimeout(SEARCH_TIMER);
+    SEARCH_TIMER = setTimeout(function () { load(); }, 300);
+});
+qEl.addEventListener("keydown", function (event) {
+    if (event.key === "Enter") {
+        event.preventDefault();
+        clearTimeout(SEARCH_TIMER);
+        load();
+    }
+});
+if (loadMoreBtn) {
+    loadMoreBtn.addEventListener("click", function () { load(true); });
+}
 document.getElementById("reload").addEventListener("click", function () {
     load();
     loadStats();
 });
+const statusFilterEl = document.getElementById("status-filter");
+if (statusFilterEl) {
+    statusFilterEl.addEventListener("change", function () {
+        ACTIVE_STATUS = statusFilterEl.value || "";
+        load();
+    });
+}
 const spaceFilterEl = document.getElementById("space-filter");
 if (spaceFilterEl) {
     spaceFilterEl.addEventListener("change", function () {
@@ -1656,14 +1728,49 @@ async function semanticSearch() {
 
 
 async function openDocumentFromSearch(documentId) {
-    // 清除本地筛选，避免搜索结果对应的文档卡片被隐藏。
+    // 清除列表筛选，避免搜索结果对应的文档卡片被隐藏。
+    const hadFilters = Boolean(
+        qEl.value.trim() || ACTIVE_TAG || ACTIVE_STATUS || ACTIVE_SPACE !== null
+    );
     qEl.value = "";
     ACTIVE_TAG = "";
-    if (ACTIVE_SPACE !== null &&
-        !DOCS.some(function (item) { return Number(item.id) === Number(documentId); })) {
+    ACTIVE_STATUS = "";
+    if (statusFilterEl) statusFilterEl.value = "";
+    if (hadFilters) {
         ACTIVE_SPACE = null;
         renderSpaceFilter();
-        await load();
+        await load(false, true);
+    }
+    let inDocs = DOCS.some(function (item) {
+        return Number(item.id) === Number(documentId);
+    });
+    if (!inDocs) {
+        // 目标文档可能在后面的分页里：直接按 id 拉详情补一张卡片
+        try {
+            const resp = await fetch(API + "/documents/" + documentId);
+            if (resp.ok) {
+                const data = await resp.json();
+                const note = data.note || {};
+                DOCS.unshift({
+                    id: data.id,
+                    title: data.title || data.filename,
+                    source_url: data.source_url,
+                    created_at: data.created_at,
+                    published_at: data.published_at,
+                    chunk_count: data.chunk_count != null ? data.chunk_count : 0,
+                    tldr: note.tldr || "",
+                    tags: note.tags || [],
+                    has_note: Boolean(data.note),
+                    status: data.status || "active",
+                    recommend: data.recommend || "",
+                    difficulty: note.difficulty || "",
+                    domain: note.domain || "",
+                    enrich: data.enrich || "done",
+                    enrich_error: data.enrich_error || "",
+                    space_id: data.space_id || 0,
+                });
+            }
+        } catch (error) {}
     }
     renderTagFilter();
     renderList();

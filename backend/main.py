@@ -1260,15 +1260,42 @@ def _parse_note(summary):
     return data if isinstance(data, dict) else None
 
 
+def _row_to_document(row):
+    """知识库列表行 → 前端文档卡片结构（摘要不返回全文）。"""
+    note = _parse_note(row["summary"]) or {}
+    return {
+        "id": row["id"],
+        "title": row["title"] or row["filename"],
+        "source_url": row["source_url"],
+        "created_at": row["created_at"],
+        "published_at": row["published_at"],
+        "chunk_count": row["chunk_count"],
+        # 列表只给摘要，点进去再拿全文，避免一次返回几 MB
+        "tldr": note.get("tldr", ""),
+        "tags": note.get("tags") or [],
+        "has_note": bool(note),
+        "status": row["status"] or "active",
+        "recommend": row["recommend"] or "",
+        "difficulty": note.get("difficulty", ""),
+        "domain": note.get("domain", ""),
+        "enrich": row["enrich"] or "done",
+        "enrich_error": row["enrich_error"] or "",
+        "space_id": row["space_id"] or 0,
+    }
+
+
 @app.get("/documents")
 def list_documents(request: Request, limit: int = 0, offset: int = 0,
-                   space_id: int | None = None):
-    """知识库列表：带笔记摘要、标签、片段数，前端直接渲染。
+                   space_id: int | None = None, q: str = "",
+                   status: str = "", tag: str = ""):
+    """知识库列表：带笔记摘要、标签、片段数，支持服务端搜索/筛选/分页。
 
-    分页：limit=0（默认）返回全部（向后兼容）；limit>0 时只返回 [offset, offset+limit)。
-    返回里 total 是总数，documents 是当前这一页。
-    只返回当前用户的文档（多用户隔离；没开鉴权时 user_id=0）。
-    space_id 可选：0 = 未分组，>0 = 指定知识空间；不传 = 全部。
+    - q：关键词，匹配标题/文件名/摘要（含标签与摘要文本）/正文，忽略大小写（ASCII）
+    - status：active / pending / skipped（非法 400）
+    - tag：按标签精确匹配（忽略大小写）
+    - space_id：0 = 未分组，>0 = 指定知识空间；不传 = 全部
+    - 分页：limit=0（默认）返回全部（向后兼容）；limit>0 返回 [offset, offset+limit)；
+      返回里 total 是过滤后的总数，documents 是当前这一页
     """
     if limit < 0 or offset < 0:
         raise HTTPException(status_code=400, detail="limit / offset 不能为负")
@@ -1276,8 +1303,38 @@ def list_documents(request: Request, limit: int = 0, offset: int = 0,
         raise HTTPException(status_code=400, detail="limit 最大 200")
     if space_id is not None and space_id < 0:
         raise HTTPException(status_code=400, detail="space_id 不能为负")
+    keyword = (q or "").strip()
+    status_filter = (status or "").strip()
+    tag_filter = (tag or "").strip()
+    if status_filter and status_filter not in ("active", "pending", "skipped"):
+        raise HTTPException(status_code=400, detail="status 只能是 active / pending / skipped")
 
-    sql = """
+    where = ["d.user_id = ?"]
+    args = [_uid(request)]
+    if space_id is not None:
+        where.append("COALESCE(d.space_id, 0) = ?")
+        args.append(space_id)
+    if status_filter:
+        where.append("COALESCE(d.status, 'active') = ?")
+        args.append(status_filter)
+    if keyword:
+        escaped = (
+            keyword.lower()
+            .replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        )
+        pattern = f"%{escaped}%"
+        where.append(
+            "(LOWER(COALESCE(d.title, '')) LIKE ? ESCAPE '\\' "
+            "OR LOWER(COALESCE(d.filename, '')) LIKE ? ESCAPE '\\' "
+            "OR LOWER(COALESCE(d.summary, '')) LIKE ? ESCAPE '\\' "
+            "OR LOWER(COALESCE(d.content, '')) LIKE ? ESCAPE '\\')"
+        )
+        args.extend([pattern, pattern, pattern, pattern])
+    where_sql = " WHERE " + " AND ".join(where)
+
+    select_sql = """
         SELECT d.id, d.title, d.filename, d.source_url, d.created_at, d.summary,
                (SELECT MAX(i.published_at) FROM items i WHERE i.document_id = d.id)
                    AS published_at,
@@ -1285,42 +1342,33 @@ def list_documents(request: Request, limit: int = 0, offset: int = 0,
                COUNT(c.id) AS chunk_count
         FROM documents d
         LEFT JOIN chunks c ON c.document_id = d.id
-        WHERE d.user_id = ?
     """
-    args = [_uid(request)]
-    if space_id is not None:
-        sql += " AND COALESCE(d.space_id, 0) = ?"
-        args.append(space_id)
-    sql += " GROUP BY d.id ORDER BY d.id DESC"
+    group_sql = " GROUP BY d.id ORDER BY d.id DESC"
     with get_connection() as conn:
-        rows = conn.execute(sql, args).fetchall()
-
-    documents = []
-    for row in rows:
-        note = _parse_note(row["summary"]) or {}
-        documents.append({
-            "id": row["id"],
-            "title": row["title"] or row["filename"],
-            "source_url": row["source_url"],
-            "created_at": row["created_at"],
-            "published_at": row["published_at"],
-            "chunk_count": row["chunk_count"],
-            # 列表只给摘要，点进去再拿全文，避免一次返回几 MB
-            "tldr": note.get("tldr", ""),
-            "tags": note.get("tags") or [],
-            "has_note": bool(note),
-            "status": row["status"] or "active",
-            "recommend": row["recommend"] or "",
-            "difficulty": note.get("difficulty", ""),
-            "domain": note.get("domain", ""),
-            "enrich": row["enrich"] or "done",
-            "enrich_error": row["enrich_error"] or "",
-            "space_id": row["space_id"] or 0,
-        })
-
-    total = len(documents)
-    if limit > 0:
-        documents = documents[offset:offset + limit]
+        if tag_filter:
+            # 标签存在 summary JSON 里：取出过滤后的行在 Python 侧精确匹配后再分页
+            rows = conn.execute(select_sql + where_sql + group_sql, args).fetchall()
+            want = tag_filter.lower()
+            documents = []
+            for row in rows:
+                doc = _row_to_document(row)
+                if any(str(item).strip().lower() == want for item in doc["tags"]):
+                    documents.append(doc)
+            total = len(documents)
+            if limit > 0:
+                documents = documents[offset:offset + limit]
+        else:
+            count_row = conn.execute(
+                "SELECT COUNT(*) AS c FROM documents d" + where_sql, args
+            ).fetchone()
+            total = int(count_row["c"] or 0) if count_row else 0
+            sql = select_sql + where_sql + group_sql
+            page_args = list(args)
+            if limit > 0:
+                sql += " LIMIT ? OFFSET ?"
+                page_args.extend([limit, offset])
+            rows = conn.execute(sql, page_args).fetchall()
+            documents = [_row_to_document(row) for row in rows]
 
     return {
         "total": total,
@@ -1446,6 +1494,8 @@ def get_document(document_id: int, request: Request):
             SELECT id, filename, title, content, source_url, summary, created_at,
                    (SELECT MAX(i.published_at) FROM items i WHERE i.document_id = documents.id)
                        AS published_at,
+                   (SELECT COUNT(*) FROM chunks c WHERE c.document_id = documents.id)
+                       AS chunk_count,
                    status, recommend, enrich, enrich_error, space_id, parse_meta
             FROM documents
             WHERE id = ? AND user_id = ?

@@ -513,7 +513,13 @@
     <div class="stats" id="stats"></div>
 
     <div class="toolbar">
-        <input id="q" type="text" placeholder="筛选标题 / 标签 / 摘要">
+        <input id="q" type="text" placeholder="搜索标题 / 文件名 / 摘要 / 正文（服务端过滤）">
+        <select id="status-filter" aria-label="按状态筛选文档" style="font-size:13px;padding:8px 10px;border:1px solid #d0d7de;border-radius:8px;font-family:inherit;background:#fff;">
+            <option value="">全部状态</option>
+            <option value="active">已收录</option>
+            <option value="pending">待分类</option>
+            <option value="skipped">已跳过</option>
+        </select>
         <button id="reload">刷新</button>
         <a href="hotspots.html">去热点榜 →</a>
     </div>
@@ -624,6 +630,8 @@
     <div id="learn-review"></div>
 
     <div id="list"><div class="empty">加载中…</div></div>
+    <div id="list-footer" class="msg" style="margin-top:10px;"></div>
+    <button id="load-more" type="button" style="display:none;margin-top:8px;font-size:13px;padding:8px 14px;border-radius:8px;border:1px solid #d0d7de;background:#fff;cursor:pointer;">加载更多</button>
 
 </div>
 
@@ -635,7 +643,7 @@
 <script src="js/source-links.js?v=1"></script>
 <script src="js/search-filters.js?v=2"></script>
 <script src="js/upload-summary.js?v=1"></script>
-<script src="js/library.js?v=61"></script>
+<script src="js/library.js?v=62"></script>
 
 </body>
 

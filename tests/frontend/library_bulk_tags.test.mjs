@@ -14,7 +14,7 @@ test("library.html: 批量工具条含标签输入与加/去标签按钮，脚�
     assert.match(html, /<input id="bulk-tags" type="text" placeholder="标签（逗号分隔）"/);
     assert.match(html, /<button id="bulk-add-tags" type="button">批量加标签<\/button>/);
     assert.match(html, /<button id="bulk-remove-tags" type="button">批量去标签<\/button>/);
-    assert.match(html, /<script src="js\/library\.js\?v=61"><\/script>/);
+    assert.match(html, /<script src="js\/library\.js\?v=62"><\/script>/);
 });
 
 test("library.js: 标签解析去空白去重并校验数量", () => {
