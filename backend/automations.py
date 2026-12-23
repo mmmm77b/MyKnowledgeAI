@@ -45,7 +45,19 @@ def list_automations(user_id=None, limit=0, offset=0):
             sql += " LIMIT ? OFFSET ?"
             args.extend([limit, offset])
         rows = conn.execute(sql, args).fetchall()
-        return [dict(r) for r in rows]
+        items = []
+        for row in rows:
+            item = dict(row)
+            last = conn.execute(
+                "SELECT status, error, created_at FROM automation_runs "
+                "WHERE automation_id = ? ORDER BY id DESC LIMIT 1",
+                (item["id"],),
+            ).fetchone()
+            item["last_run_status"] = last["status"] if last else ""
+            item["last_run_error"] = (last["error"] or "") if last else ""
+            item["last_run_created_at"] = last["created_at"] if last else ""
+            items.append(item)
+        return items
     finally:
         conn.close()
 
@@ -178,6 +190,47 @@ def list_runs(automation_id=None, user_id=None, limit=20):
         conn.close()
 
 
+def run_stats(user_id=None, automation_id=None):
+    """执行历史统计：总数/成功/失败/失败率与最近一次失败摘要（按用户隔离）。"""
+    conn = get_connection()
+    try:
+        where = []
+        args = []
+        if automation_id is not None:
+            where.append("automation_id = ?")
+            args.append(automation_id)
+        if user_id is not None:
+            where.append("user_id = ?")
+            args.append(user_id)
+        clause = (" WHERE " + " AND ".join(where)) if where else ""
+        row = conn.execute(
+            "SELECT COUNT(*) AS total, "
+            "COALESCE(SUM(CASE WHEN status = 'ok' THEN 1 ELSE 0 END), 0) AS ok, "
+            "COALESCE(SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END), 0) AS errors "
+            "FROM automation_runs" + clause,
+            args,
+        ).fetchone()
+        total = int(row["total"] or 0) if row else 0
+        ok = int(row["ok"] or 0) if row else 0
+        errors = int(row["errors"] or 0) if row else 0
+        last = conn.execute(
+            "SELECT error, created_at FROM automation_runs"
+            + clause + (" AND " if clause else " WHERE ")
+            + "status = 'error' ORDER BY id DESC LIMIT 1",
+            args,
+        ).fetchone()
+        return {
+            "total": total,
+            "ok": ok,
+            "error": errors,
+            "error_rate": round(errors / total, 4) if total else 0.0,
+            "last_error": (last["error"] or "") if last else "",
+            "last_error_at": last["created_at"] if last else "",
+        }
+    finally:
+        conn.close()
+
+
 def _run_briefing(row):
     """跑一次行业简报：生成简报（可选保存到知识库）→ 通知。"""
     from backend import briefing
@@ -275,6 +328,21 @@ def _run_agent(row):
     }
 
 
+def _notify_failure(row, kind, exc):
+    """失败时写一条站内通知（通知写入失败不影响原始异常继续抛出）。"""
+    try:
+        from backend import notifications
+        labels = {"briefing": "定时行业简报", "agent": "定时 Agent 任务"}
+        label = labels.get(kind, "定时研究")
+        query = (row.get("query") or "").strip()
+        head = query[:80] if query else (kind or "任务")
+        error_text = f"{type(exc).__name__}: {exc}"
+        text = f"⚠️ {label}执行失败：{head}\n{error_text[:200]}"
+        notifications.add(row.get("user_id", 0), text)
+    except Exception as notify_exc:
+        print(f"[automations] 失败通知写入失败（忽略）：{type(notify_exc).__name__}: {notify_exc}")
+
+
 def run_automation(aid):
     """立刻跑一次：按 kind 跑 RAG 问答、行业简报或 Agent 任务 → 存 last_result → 插通知 → 记执行历史。"""
     row = get_automation(aid)
@@ -293,6 +361,7 @@ def run_automation(aid):
         elapsed_ms = int((time.perf_counter() - started) * 1000)
         _record_run(aid, row.get("user_id"), kind, "error", "",
                     f"{type(exc).__name__}: {exc}", elapsed_ms)
+        _notify_failure(row, kind, exc)
         raise
     elapsed_ms = int((time.perf_counter() - started) * 1000)
     _record_run(aid, row.get("user_id"), kind, "ok", out.get("answer") or "",

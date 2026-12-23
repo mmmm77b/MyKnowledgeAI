@@ -3327,6 +3327,13 @@ def api_list_automation_runs(request: Request, limit: int = 20):
     return {"runs": automations.list_runs(user_id=_uid(request), limit=limit)}
 
 
+@app.get("/automations/runs/stats")
+def api_automation_run_stats(request: Request):
+    """当前用户自动化执行统计：总数/成功/失败/失败率/最近失败摘要。"""
+    from backend import automations
+    return automations.run_stats(user_id=_uid(request))
+
+
 @app.get("/automations/{aid}/runs")
 def api_list_one_automation_runs(aid: int, request: Request, limit: int = 10):
     """某个自动化任务的执行历史（按用户隔离）。"""

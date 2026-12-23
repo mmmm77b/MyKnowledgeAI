@@ -382,3 +382,72 @@ def test_run_agent_automation_failure_records_error(monkeypatch, test_db):
         assert row["last_result"] is None
     assert not any("定时 Agent 任务完成" in n["text"]
                    for n in notifications.list_notifications(user_id=0))
+
+
+def test_automation_failure_notifies_and_exposes_stats(monkeypatch, client, test_db):
+    from backend import notifications, rag_sevice
+
+    calls = {"n": 0}
+
+    def fake_answer(**kw):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return {"answer": "成功答案"}
+        raise RuntimeError("model down")
+
+    monkeypatch.setattr(rag_sevice, "answer_question", fake_answer)
+    aid = client.post("/automations", json={
+        "query": "检查失败通知", "interval_minutes": 60,
+    }).json()["id"]
+    assert automations.run_automation(aid)["answer"] == "成功答案"
+    with pytest.raises(RuntimeError):
+        automations.run_automation(aid)
+
+    items = client.get("/automations").json()["automations"]
+    item = next(a for a in items if a["id"] == aid)
+    assert item["last_run_status"] == "error"
+    assert "RuntimeError: model down" in item["last_run_error"]
+    assert item["last_run_created_at"]
+
+    notes = notifications.list_notifications(user_id=0)
+    assert any("定时研究执行失败：检查失败通知" in n["text"]
+               and "RuntimeError: model down" in n["text"] for n in notes)
+
+    stats = client.get("/automations/runs/stats").json()
+    assert stats["total"] == 2 and stats["ok"] == 1 and stats["error"] == 1
+    assert stats["error_rate"] == 0.5
+    assert "RuntimeError: model down" in stats["last_error"]
+    assert stats["last_error_at"]
+
+
+def test_agent_failure_notification_label(monkeypatch, test_db):
+    from backend import agent, notifications
+
+    monkeypatch.setattr(agent, "run_agent",
+                        lambda *a, **k: {"answer": "", "steps": [],
+                                         "status": "error", "error": "boom"})
+    aid = automations.create_automation(0, "整理任务", 60, kind="agent")
+    with pytest.raises(RuntimeError):
+        automations.run_automation(aid)
+    notes = notifications.list_notifications(user_id=0)
+    assert any("定时 Agent 任务执行失败：整理任务" in n["text"]
+               and "boom" in n["text"] for n in notes)
+
+
+def test_run_stats_empty_isolation_and_filter(test_db):
+    assert automations.run_stats(user_id=0) == {
+        "total": 0, "ok": 0, "error": 0, "error_rate": 0.0,
+        "last_error": "", "last_error_at": "",
+    }
+    automations._record_run(1, 0, "qa", "ok", "a", "", 10)
+    automations._record_run(1, 0, "qa", "error", "", "RuntimeError: x", 20)
+    automations._record_run(2, 99, "qa", "error", "", "other", 30)
+
+    mine = automations.run_stats(user_id=0)
+    assert mine["total"] == 2 and mine["ok"] == 1 and mine["error"] == 1
+    assert mine["error_rate"] == 0.5
+    assert mine["last_error"] == "RuntimeError: x"
+    assert mine["last_error_at"]
+    assert automations.run_stats(user_id=99)["total"] == 1
+    filtered = automations.run_stats(user_id=0, automation_id=1)
+    assert filtered["total"] == 2 and filtered["error"] == 1

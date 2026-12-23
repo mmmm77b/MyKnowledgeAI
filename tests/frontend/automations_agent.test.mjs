@@ -10,9 +10,9 @@ const FRONTEND = path.join(ROOT, "frontend");
 const html = fs.readFileSync(path.join(FRONTEND, "automations.html"), "utf8");
 const js = fs.readFileSync(path.join(FRONTEND, "js", "automations.js"), "utf8");
 
-test("automations.html: 提供 agent 类型选项并升级脚本到 v39", () => {
+test("automations.html: 提供 agent 类型选项并升级脚本到 v40", () => {
     assert.match(html, /<option value="agent">Agent 任务（自主调用工具）<\/option>/);
-    assert.match(html, /<script src="js\/automations\.js\?v=39"><\/script>/);
+    assert.match(html, /<script src="js\/automations\.js\?v=40"><\/script>/);
     assert.match(html, /定时 Agent 任务/);
 });
 

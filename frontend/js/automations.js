@@ -9,6 +9,7 @@ const saveEl = document.getElementById("auto-save");
 const saveRowEl = document.getElementById("auto-save-row");
 const createBtn = document.getElementById("auto-create");
 const msgEl = document.getElementById("auto-msg");
+const statsEl = document.getElementById("auto-stats");
 const listEl = document.getElementById("auto-list");
 
 function setMsg(text, isErr) {
@@ -80,6 +81,14 @@ function renderList(items) {
             r.className = "result";
             r.textContent = a.last_result;
             box.appendChild(r);
+        }
+
+        if (a.last_run_status === "error") {
+            const fail = document.createElement("div");
+            fail.className = "result";
+            fail.style.cssText = "color:#b91c1c;border-color:#fecaca;background:#fef2f2;";
+            fail.textContent = "最近失败：" + (a.last_run_error || "未知错误");
+            box.appendChild(fail);
         }
 
         const acts = document.createElement("div");
@@ -227,6 +236,27 @@ function renderList(items) {
     });
 }
 
+async function loadStats() {
+    if (!statsEl) return;
+    try {
+        const s = await api("/automations/runs/stats");
+        if (!s.total) {
+            statsEl.textContent = "执行统计：暂无执行记录";
+            return;
+        }
+        let text = "执行统计：共 " + s.total + " 次 · 成功 " + s.ok +
+            " · 失败 " + s.error + " · 失败率 " +
+            ((Number(s.error_rate) || 0) * 100).toFixed(1) + "%";
+        if (s.last_error) {
+            text += " · 最近失败：" + String(s.last_error).slice(0, 120);
+        }
+        statsEl.textContent = text;
+    } catch (e) {
+        statsEl.textContent = "执行统计读取失败：" + e.message;
+    }
+}
+
+
 async function load() {
     try {
         const data = await api("/automations");
@@ -234,6 +264,7 @@ async function load() {
     } catch (e) {
         setMsg("加载失败：" + e.message, true);
     }
+    await loadStats();
 }
 
 createBtn.addEventListener("click", async function () {
