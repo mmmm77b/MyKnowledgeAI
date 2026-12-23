@@ -3726,6 +3726,44 @@ def auth_update_user(user_id: int, payload: dict, request: Request):
     return {"ok": True}
 
 
+class AdminResetPasswordIn(BaseModel):
+    new_password: str = ""
+
+
+@app.post("/auth/users/{user_id}/reset-password")
+def auth_admin_reset_password(user_id: int, payload: AdminResetPasswordIn,
+                              request: Request):
+    """管理员重置用户密码：更新哈希并递增 token_version（旧 token 全部失效）。"""
+    if not _is_admin(request):
+        raise HTTPException(status_code=403, detail="需要管理员权限")
+    from backend import auth as _auth
+    row = _auth.get_user(user_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="用户不存在")
+    new_password = payload.new_password or ""
+    pw_ok, pw_reason = _auth.validate_password_strength(new_password)
+    if not pw_ok:
+        raise HTTPException(status_code=400, detail=pw_reason)
+    _auth.update_password(user_id, new_password)
+    _auth.bump_token_version(user_id)
+    return {"ok": True, "user_id": user_id, "username": row["username"],
+            "tokens_revoked": True}
+
+
+@app.post("/auth/users/{user_id}/force-logout")
+def auth_admin_force_logout(user_id: int, request: Request):
+    """管理员强制某用户下线：递增 token_version，已签发 token 立即失效。"""
+    if not _is_admin(request):
+        raise HTTPException(status_code=403, detail="需要管理员权限")
+    from backend import auth as _auth
+    row = _auth.get_user(user_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="用户不存在")
+    _auth.bump_token_version(user_id)
+    return {"ok": True, "user_id": user_id, "username": row["username"],
+            "tokens_revoked": True}
+
+
 @app.delete("/auth/users/{user_id}")
 def auth_delete_user(user_id: int, request: Request):
     if not _is_admin(request):

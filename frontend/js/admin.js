@@ -133,7 +133,39 @@ function buildUserTable(users) {
         }));
 
         const act = document.createElement("td");
+        const resetBtn = document.createElement("button");
+        resetBtn.className = "btn";
+        resetBtn.textContent = "重置密码";
+        resetBtn.title = "重置该用户密码并使其所有会话下线";
+        resetBtn.addEventListener("click", async function () {
+            const pwd = prompt("为 " + u.username + " 设置新密码（至少 8 位）");
+            if (pwd === null) return;
+            try {
+                await api("/auth/users/" + u.id + "/reset-password", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ new_password: pwd }),
+                });
+                setMsg("已重置 " + u.username + " 的密码，其所有会话已下线");
+            } catch (e) { setMsg("重置失败：" + e.message); }
+        });
+        act.appendChild(resetBtn);
+
+        const logoutBtn = document.createElement("button");
+        logoutBtn.className = "btn";
+        logoutBtn.textContent = "强制下线";
+        logoutBtn.style.marginLeft = "6px";
+        logoutBtn.addEventListener("click", async function () {
+            if (!confirm("强制下线用户 " + u.username + " ？其已签发的登录令牌将立即失效")) return;
+            try {
+                await api("/auth/users/" + u.id + "/force-logout", { method: "POST" });
+                setMsg("已强制下线 " + u.username);
+            } catch (e) { setMsg("强制下线失败：" + e.message); }
+        });
+        act.appendChild(logoutBtn);
+
         const del = document.createElement("button");
+        del.style.marginLeft = "6px";
         del.className = "btn";
         del.textContent = "删除";
         del.addEventListener("click", async function () {
