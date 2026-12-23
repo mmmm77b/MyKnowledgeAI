@@ -514,8 +514,12 @@ async function renderSettings(s) {
             dbInfo.textContent = "schema v" + s.schema_version + " · 文档 " + s.documents +
                 " · 片段 " + s.chunks + " · FTS " + s.fts_rows +
                 (s.fts_orphans ? "（孤儿 " + s.fts_orphans + "）" : "") +
+                " · 缺失向量 " + (s.missing_vectors != null ? s.missing_vectors : 0) +
                 " · " + s.journal_mode + " · 外键 " + (s.foreign_keys ? "开" : "关") +
                 " · " + (s.size_bytes / 1024 / 1024).toFixed(2) + " MB";
+            if (s.embedding && s.embedding.match === false && s.embedding.message) {
+                dbInfo.textContent += " · " + s.embedding.message;
+            }
         } catch (e) { dbInfo.textContent = "状态读取失败：" + e.message; }
     }
 
@@ -588,6 +592,18 @@ async function renderSettings(s) {
                 (data.after / 1024 / 1024).toFixed(2) + " MB";
             loadDbStatus();
         } catch (e) { dbMsg.textContent = "VACUUM 失败：" + e.message; }
+    }, false);
+    dbBtn("补算缺失向量", async function () {
+        dbMsg.textContent = "补算中（会调用 embedding 模型，可能较慢）…";
+        try {
+            const resp = await fetch(API + "/db/reindex-vectors", { method: "POST" });
+            const data = await resp.json();
+            if (!resp.ok) throw new Error(data.detail || "HTTP " + resp.status);
+            dbMsg.textContent = "补算完成：成功 " + (data.reindexed || 0) +
+                " 条，失败 " + (data.failed || 0) +
+                " 条，仍缺 " + (data.remaining || 0) + " 条";
+            loadDbStatus();
+        } catch (e) { dbMsg.textContent = "补算失败：" + e.message; }
     }, false);
 
     dbCard.appendChild(dbInfo);

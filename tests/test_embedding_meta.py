@@ -118,3 +118,19 @@ def test_embedding_meta_check_detects_model_mismatch(test_db, monkeypatch):
 def test_reindex_endpoint_validation(client):
     assert client.post("/db/reindex-vectors", params={"limit": 0}).status_code == 400
     assert client.post("/db/reindex-vectors", params={"limit": 1}).status_code == 200
+
+
+def test_reindex_endpoint_returns_counts(client, monkeypatch):
+    from backend import chunk_service
+
+    seen = {}
+
+    def fake(limit=50):
+        seen["limit"] = limit
+        return {"reindexed": 2, "failed": 1, "remaining": 1}
+
+    monkeypatch.setattr(chunk_service, "reindex_missing_vectors", fake)
+    r = client.post("/db/reindex-vectors", params={"limit": 20})
+    assert r.status_code == 200
+    assert r.json() == {"ok": True, "reindexed": 2, "failed": 1, "remaining": 1}
+    assert seen["limit"] == 20
