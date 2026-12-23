@@ -12,6 +12,15 @@ def _reset_ratelimit():
     ratelimit.reset()
 
 
+@pytest.fixture(autouse=True)
+def _reset_login_guard():
+    """测试间共享登录失败计数 → 每个测试前清空，避免跨用例锁号。"""
+    from backend import login_guard
+    login_guard.reset()
+    yield
+    login_guard.reset()
+
+
 @pytest.fixture
 def test_db(tmp_path, monkeypatch):
     db_path = tmp_path / "knowledge.db"

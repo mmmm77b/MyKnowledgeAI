@@ -305,7 +305,13 @@ def auth_login(payload: AuthRequest, response: Response):
     response.headers["Cache-Control"] = "no-store"
 
     if not login_guard.can_attempt(username):
-        raise HTTPException(status_code=429, detail="登录尝试次数过多，请 10 分钟后再试")
+        remain = login_guard.remaining_lock(username)
+        minutes = max(1, (remain + 59) // 60) if remain else 10
+        raise HTTPException(
+            status_code=429,
+            detail=f"登录尝试次数过多，请 {minutes} 分钟后再试",
+            headers={"Retry-After": str(max(1, remain))},
+        )
 
     user = _auth.get_user_by_username(username)
     if not user or not _auth.verify_password(payload.password or "",
