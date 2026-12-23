@@ -251,7 +251,7 @@ MyKnowledgeAI/
 │  ├─ feeds.py           HTTP + RSS/Atom 解析 + HTML 抽正文
 │  ├─ sources_config.py  采集源配置校验 + 原子写入
 │  ├─ summarize.py       结构化笔记（调 Ollama）
-│  ├─ chunking.py        定长切片（300 字，重叠 50）
+│  ├─ chunking.py        结构切片（标题/段落优先，超长回退定长 300/50）
 │  ├─ chunk_service.py   批量切片 → 向量 → 入库
 │  ├─ embedding.py       bge-m3 向量化（批量 + keep_alive）
 │  ├─ llm.py             Ollama 对话（普通 + 流式）
@@ -323,7 +323,7 @@ MyKnowledgeAI/
 | `MKAI_RATE_LIMIT` / `MKAI_RATE_WINDOW` | 限流（默认 120 次/60 秒/IP；0=关） | 否 |
 | `MKAI_REDIS_URL` | 设了就把长任务（收录/抓取）丢 Redis 队列 `mkai:tasks`，由 `python -m backend.worker` 做；不设=线程（默认） | 否 |
 | `MKAI_DB_URL` | 设了就用 Postgres（如 `postgresql://mkai:mkai@postgres:5432/mkai`）；不设=SQLite（默认） | 否 |
-| `MKAI_SEMANTIC_CHUNK` | 设为 `1` → 语义分块（句子 + embedding 余弦阈值）；默认还是定长 300/50 | 否 |
+| `MKAI_SEMANTIC_CHUNK` | 设为 `1` → 语义分块（句子 + embedding 余弦阈值）；默认结构切片（标题/段落优先，超长回退定长 300/50，零模型负载） | 否 |
 | `MKAI_SMTP_HOST` / `MKAI_SMTP_TO` | 通知邮件推送：SMTP 服务器与收件人（逗号分隔）；不设 = 不推邮件（只留站内通知） | 否 |
 | `MKAI_SMTP_PORT` / `MKAI_SMTP_SSL` / `MKAI_SMTP_TLS` | SMTP 端口（默认 465 SSL / 587 STARTTLS）与加密开关 | 否 |
 | `MKAI_SMTP_USER` / `MKAI_SMTP_PASSWORD` / `MKAI_SMTP_FROM` | SMTP 登录用户名、密码/授权码、发件人（默认同用户名）；密码不回显 | 否 |
@@ -404,7 +404,7 @@ curl -X PUT http://127.0.0.1:8000/scheduler \
 | ✅ | Redis 队列 | 已上线：`task_queue.py` + `worker.py`；`MKAI_REDIS_URL` 设了 → 收录/抓取进 `mkai:tasks` → worker 做 | 不设=线程（默认） |
 | ✅ | Postgres | 已上线：`pg_compat.py` + `pg_schema.py` + `migrate_to_postgres.py`；`MKAI_DB_URL` 设了 → PG（不设=SQLite） | compose 带 postgres:16 |
 | ✅ | 编辑笔记 / tags | 已上线：`PATCH /documents/{id}/note` + library 详情「✏️ 编辑笔记」 | 可改 tldr/points/tags |
-| ✅ | 语义分块 | 已上线：`split_text_semantic`（句子+embedding 余弦阈值）；`MKAI_SEMANTIC_CHUNK=1` 开 | 默认仍定长 300/50 |
+| ✅ | 语义分块 | 已上线：`split_text_semantic`（句子+embedding 余弦阈值）；`MKAI_SEMANTIC_CHUNK=1` 开 | 默认结构切片（`split_text_structured`：标题/段落优先，超长回退定长 300/50） |
 | ✅ | pgvector（PG 向量索引） | 已上线：chunks.embedding_vec vector(1024) + hnsw 余弦索引；_pgvector_search 走 <=> KNN；PG 镜像换 pgvector/pgvector:pg16 | 无扩展自动回退全表余弦 |
 | ✅ | 限流外移 Redis | 已上线：MKAI_REDIS_URL 设了 → sorted set 滑窗（多 worker 共享）；Redis 挂了回退内存 | 
 atelimit.check 不变 |
