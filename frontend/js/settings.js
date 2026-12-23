@@ -799,6 +799,62 @@ async function renderSettings(s) {
     abc.appendChild(row("后端", "FastAPI + SQLite（可选 Postgres） + Ollama"));
     abc.appendChild(row("仓库", "github.com/mmmm77b/MyKnowledgeAI"));
     ab.appendChild(abc);
+
+    const infoCard = card("系统信息", "来自 GET /system/info（版本 / schema / 待跑迁移 / 运行环境）");
+    const infoBody = document.createElement("div");
+    const infoMsg = document.createElement("div");
+    infoMsg.className = "msg";
+
+    function formatUptime(seconds) {
+        const total = Math.max(0, Math.floor(Number(seconds) || 0));
+        const d = Math.floor(total / 86400);
+        const h = Math.floor((total % 86400) / 3600);
+        const m = Math.floor((total % 3600) / 60);
+        const s = total % 60;
+        const parts = [];
+        if (d) parts.push(d + " 天");
+        if (h) parts.push(h + " 小时");
+        if (m) parts.push(m + " 分钟");
+        if (s || !parts.length) parts.push(s + " 秒");
+        return parts.join(" ");
+    }
+
+    async function loadSystemInfo() {
+        infoMsg.className = "msg";
+        infoMsg.textContent = "读取系统信息…";
+        try {
+            const resp = await fetch(API + "/system/info");
+            let info = {};
+            try { info = await resp.json(); } catch (e) {}
+            if (!resp.ok) throw new Error(info.detail || ("HTTP " + resp.status));
+            const pending = info.pending_migrations || [];
+            const schemaVersion = info.schema_version != null ? info.schema_version : "?";
+            const schemaLatest = info.schema_latest != null ? info.schema_latest : "?";
+            infoBody.innerHTML = "";
+            infoBody.appendChild(row("应用版本", "v" + (info.app_version || "-")));
+            infoBody.appendChild(row("Schema", "v" + schemaVersion + "（最新 v" + schemaLatest + "）"));
+            infoBody.appendChild(row("待跑迁移", pending.length ? pending.join("、") : "无"));
+            infoBody.appendChild(row("Python", info.python || "-"));
+            infoBody.appendChild(row("平台", info.platform || "-"));
+            infoBody.appendChild(row("运行时长", formatUptime(info.uptime_seconds)));
+            infoBody.appendChild(row("数据目录", info.data_dir || "-"));
+            infoMsg.textContent = "已刷新：" + new Date().toLocaleTimeString();
+        } catch (e) {
+            infoMsg.textContent = "系统信息读取失败：" + e.message;
+        }
+    }
+
+    const infoBtn = document.createElement("button");
+    infoBtn.className = "btn";
+    infoBtn.textContent = "刷新系统信息";
+    infoBtn.style.cssText = "font-size:12px;padding:4px 10px;border-radius:6px;" +
+        "border:1px solid #d0d7de;background:#fff;cursor:pointer;margin-top:8px;";
+    infoBtn.addEventListener("click", loadSystemInfo);
+    infoCard.appendChild(infoBody);
+    infoCard.appendChild(infoBtn);
+    infoCard.appendChild(infoMsg);
+    ab.appendChild(infoCard);
+    loadSystemInfo();
 }
 
 function initTabs() {

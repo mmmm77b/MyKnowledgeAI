@@ -22,5 +22,5 @@ test("settings: 自动备份状态展示上次成功/最近备份/最近错误",
     assert.match(settingsJs, /上次成功 " \+ \(ab\.last_success_at \|\| "暂无"\)/);
     assert.match(settingsJs, /if \(ab\.last_backup\) autoText \+= " · 最近备份 " \+ ab\.last_backup/);
     assert.match(settingsJs, /if \(ab\.last_error\) autoText \+= " · 最近错误 " \+ ab\.last_error/);
-    assert.match(settingsHtml, /<script src="js\/settings\.js\?v=47"><\/script>/);
+    assert.match(settingsHtml, /<script src="js\/settings\.js\?v=48"><\/script>/);
 });

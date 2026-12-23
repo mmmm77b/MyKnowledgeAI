@@ -22,6 +22,7 @@ def test_system_info(client, test_db):
     assert data["pending_migrations"] == []
     assert data["uptime_seconds"] >= 0
     assert data["python"]
+    assert data["platform"]
     assert data["data_dir"]
 
 
