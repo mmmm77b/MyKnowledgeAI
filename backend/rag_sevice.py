@@ -122,14 +122,50 @@ def _build_context(results):
 
 
 def _build_history(history):
-    """把 [{'role','content'}, ...] 拼成对话文本。"""
+    """把 [{'role','content'}, ...] 拼成对话文本（只取最近预算内的部分）。"""
     if not history:
         return "（无）"
+    kept, omitted = _trim_history(history)
     lines = []
-    for msg in history:
-        who = "用户" if msg["role"] == "user" else "助手"
-        lines.append(f"{who}：{msg['content']}")
+    if omitted:
+        lines.append("（更早对话已省略）")
+    for msg in kept:
+        who = "用户" if msg.get("role") == "user" else "助手"
+        lines.append(f"{who}：{msg.get('content', '')}")
     return "\n".join(lines)
+
+
+_HISTORY_MAX_MESSAGES = 12   # 最近 6 轮（user + assistant）
+_HISTORY_MAX_CHARS = 2000
+
+
+def _trim_history(history, max_messages=None, max_chars=None):
+    """截取最近的历史消息，避免长会话把 prompt 撑爆。
+
+    返回 (kept, omitted)。从最新往前取，最多 max_messages 条且总字数 <= max_chars；
+    被截掉时由 _build_history 在开头标注「更早对话已省略」。
+    """
+    if not history:
+        return [], False
+    max_messages = _HISTORY_MAX_MESSAGES if max_messages is None else max_messages
+    max_chars = _HISTORY_MAX_CHARS if max_chars is None else max_chars
+    msgs = list(history)
+    kept = []
+    total = 0
+    for msg in reversed(msgs):
+        if len(kept) >= max_messages:
+            break
+        msg = msg or {}
+        content = str(msg.get("content") or "")
+        if kept and total + len(content) > max_chars:
+            break
+        if not kept and len(content) > max_chars:
+            msg = dict(msg, content=content[:max_chars])
+            content = msg["content"]
+        kept.append(msg)
+        total += len(content)
+    kept.reverse()
+    return kept, len(kept) < len(msgs)
 
 
 def _build_prompt(question, results, history=None):

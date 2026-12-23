@@ -319,10 +319,30 @@ def test_hybrid_search_drops_low_score_vector_candidates(test_db, monkeypatch):
     assert len(out) == 1
     assert out[0]["chunk_id"] == 1
 
-    # 阈值 0（默认）→ 不过滤
+    # 阈值 0（默认）→ 向量路不过滤；但关键词路有命中时不做「仅向量」强门槛
     monkeypatch.setattr(app_settings, "retrieval_min_score", lambda: 0.0)
+    monkeypatch.setattr(hybrid_search, "keyword_search", lambda q, top_k=5, user_id=None: [
+        {"chunk_id": 3, "document_id": 1, "chunk_index": 2,
+         "content": "关键词命中", "score": 1.0}])
     out2 = hybrid_search.hybrid_search("RAG", top_k=3, use_rerank=False)
-    assert len(out2) == 2
+    assert any(r["chunk_id"] == 2 for r in out2)
+
+
+def test_vector_only_requires_stronger_score_when_keyword_empty(test_db, monkeypatch):
+    """关键词路零命中时，仅向量路 0.4 的相似度不足以进入上下文。"""
+    from backend import app_settings
+    monkeypatch.setattr(app_settings, "retrieval_min_score", lambda: 0.0)
+    monkeypatch.setattr(hybrid_search, "keyword_search",
+                        lambda q, top_k=5, user_id=None: [])
+    monkeypatch.setattr(hybrid_search, "vector_search",
+                        lambda q, top_k=5, user_id=None: [
+                            {"chunk_id": 1, "document_id": 1, "chunk_index": 0,
+                             "content": "强相关片段", "score": 0.6},
+                            {"chunk_id": 2, "document_id": 1, "chunk_index": 1,
+                             "content": "弱相关片段", "score": 0.4},
+                        ])
+    out = hybrid_search.hybrid_search("完全无关的问题", top_k=3, use_rerank=False)
+    assert [r["chunk_id"] for r in out] == [1]
 
 
 def test_fts5_index_synced_with_chunks(test_db):

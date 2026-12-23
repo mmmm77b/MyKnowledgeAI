@@ -20,6 +20,7 @@ import re
 
 from backend import retryeval
 from backend import app_settings
+from backend import fts_index
 from backend.database import get_connection
 from backend.llm import chat_with_llm
 
@@ -27,6 +28,9 @@ log = logging.getLogger(__name__)
 
 # 中英文分词：英文按词，中文按连续串（再切 2-gram）
 _TOKEN_RE = re.compile(r"[a-zA-Z0-9]+|[\u4e00-\u9fff]+")
+
+# 关键词路零命中时，向量路需要的最低相似度（data/eval_set.json 标定，bge-m3）
+_VECTOR_ONLY_MIN_SCORE = 0.52
 
 
 def _tokenize(text):
@@ -67,13 +71,12 @@ def _load_chunks(user_id=None):
 
 def keyword_search(query, top_k=5, user_id=None):
     """关键词检索：优先 FTS5 索引（chunks_fts），不可用/异常时回退内存 BM25。"""
-    query_tokens = _tokenize(query)
+    query_tokens = fts_index.tokenize_query(query)
     if not query_tokens:
         return []
 
     # 优先 FTS5（SQLite 模式；老库/PG 模式没有表 → 回退）
     try:
-        from backend import fts_index
         conn = get_connection()
         try:
             if fts_index.fts_available(conn):
@@ -96,7 +99,7 @@ def keyword_search(query, top_k=5, user_id=None):
 
 def _keyword_search_memory(query, top_k=5, user_id=None):
     """旧的简化 BM25（内存全表扫描）——FTS5 不可用时的兜底。"""
-    query_tokens = _tokenize(query)
+    query_tokens = fts_index.tokenize_query(query)
     if not query_tokens:
         return []
 
@@ -449,6 +452,14 @@ def hybrid_search(query, top_k=3, use_rerank=False, user_id=None, filters=None):
     if min_score > 0:
         vector_results = [r for r in vector_results
                           if (r.get("score") or 0) >= min_score]
+
+    # 关键词路完全没有命中时（只剩向量），提高向量门槛：bge-m3 对无关问题也会给
+    # 0.4~0.5 的相似度，仅靠 min_score=0.35 会让负例漏进上下文。
+    # 0.52 来自 data/eval_set.json 标定（无重排：负例泄漏 1→0，hit@1/MRR 不降）。
+    if not keyword_results and vector_results:
+        gate = max(min_score, _VECTOR_ONLY_MIN_SCORE)
+        vector_results = [r for r in vector_results
+                          if (r.get("score") or 0) >= gate]
 
     fused = _rrf_fuse(keyword_results, vector_results, candidate_k)
     before_top1 = fused[0]["chunk_id"] if fused else None

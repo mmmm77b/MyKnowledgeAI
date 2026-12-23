@@ -23,6 +23,24 @@ def tokenize(text):
     return tokens
 
 
+# 查询里的疑问词/客套词：不删的话 bigram OR 会被「怎么」「什么」这类高频词淹没，
+# 把无关片段也召回进来（如「戚风蛋糕怎么烤不塌」匹配到「怎么」）。只用于 query 侧，
+# 索引/正文分词仍用 tokenize，避免影响原文召回。
+_QUERY_STOP_PHRASES = (
+    "是什么", "为什么", "怎么样", "怎么", "什么", "哪个", "哪些", "多少", "如何",
+    "是否", "能不能", "可以", "请问", "帮我", "一下", "介绍", "告诉我", "告诉",
+    "解释", "说明", "怎么说", "叫什么", "有哪些", "做什么", "干什么", "怎样",
+)
+_QUERY_STOP_RE = re.compile(
+    "|".join(re.escape(p) for p in sorted(_QUERY_STOP_PHRASES, key=len, reverse=True))
+)
+
+
+def tokenize_query(text):
+    """查询专用分词：先去掉疑问词/客套词，再按 tokenize 切。"""
+    return tokenize(_QUERY_STOP_RE.sub(" ", text or ""))
+
+
 def fts_available(conn):
     """当前库有没有 chunks_fts 表（老库 / PG 模式可能没有）。"""
     try:
@@ -93,7 +111,7 @@ def search(conn, query, top_k=5, user_id=None):
 
     bm25() 返回负数（越小越相关）→ 取反成正分，方便和向量分数一起看。
     """
-    tokens = tokenize(query)
+    tokens = tokenize_query(query)
     if not tokens:
         return []
     if not fts_available(conn):
