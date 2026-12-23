@@ -11,12 +11,15 @@
 - MKAI_SMTP_TO         收件人，逗号分隔
 - MKAI_SMTP_SSL        "1"=隐式 SSL（465 常用），"0"=不用 SSL；默认看端口是否为 465
 - MKAI_SMTP_TLS        "1"=STARTTLS（587 常用），"0"=关；默认非 SSL 时开
+- MKAI_SMTP_VERIFY_TLS "1"=校验服务器证书（默认），"0"=跳过校验（仅自签/内网调试用）
 - MKAI_SMTP_TIMEOUT    连接超时秒数（默认 10）
 """
 
 import json
 import os
 import smtplib
+import socket
+import ssl
 import threading
 from datetime import datetime, timezone
 from email.message import EmailMessage
@@ -65,6 +68,8 @@ def last_status():
         "last_attempt_at": st.get("last_attempt_at") or "",
         "last_success_at": st.get("last_success_at") or "",
         "last_error": st.get("last_error") or "",
+        "last_error_code": st.get("last_error_code") or "",
+        "last_error_hint": st.get("last_error_hint") or "",
         "last_source": st.get("last_source") or "",
     }
 
@@ -76,7 +81,33 @@ def _sanitize_error(exc, password=""):
     return text[:300]
 
 
-def _record_result(ok, source="", error="", state_dir=None):
+def classify_error(exc):
+    """把 SMTP 异常归类成 (code, hint)，方便设置页排障（不含原始异常/密码）。"""
+    if isinstance(exc, smtplib.SMTPAuthenticationError):
+        return "auth_failed", "SMTP 认证失败：检查用户名/密码/授权码是否正确"
+    if isinstance(exc, ssl.SSLCertVerificationError):
+        return ("tls_verify_failed",
+                "TLS 证书校验失败：检查服务器证书；自签/内网可设 MKAI_SMTP_VERIFY_TLS=0")
+    if isinstance(exc, ssl.SSLError):
+        return "tls_failed", "TLS/SSL 握手失败：检查端口与 MKAI_SMTP_SSL / MKAI_SMTP_TLS 模式"
+    if isinstance(exc, smtplib.SMTPRecipientsRefused):
+        return "recipient_refused", "收件人被拒绝：检查 MKAI_SMTP_TO 地址"
+    if isinstance(exc, smtplib.SMTPSenderRefused):
+        return "sender_refused", "发件人被拒绝：检查 MKAI_SMTP_FROM / MKAI_SMTP_USER"
+    if isinstance(exc, socket.gaierror):
+        return "host_not_found", "域名解析失败：检查 MKAI_SMTP_HOST"
+    if isinstance(exc, (TimeoutError, socket.timeout)):
+        return "timeout", "连接超时：检查网络/防火墙，或调大 MKAI_SMTP_TIMEOUT"
+    if isinstance(exc, smtplib.SMTPConnectError):
+        return "connect_failed", "SMTP 连接被拒绝：检查主机/端口/防火墙"
+    if isinstance(exc, smtplib.SMTPException):
+        return "smtp_error", "SMTP 协议错误：检查服务器日志"
+    if isinstance(exc, OSError):
+        return "connect_failed", "无法连接 SMTP 服务器：检查主机/端口/网络/防火墙"
+    return "unknown", "未知错误：请查看服务日志"
+
+
+def _record_result(ok, source="", error="", state_dir=None, error_code="", error_hint=""):
     """记录最近一次发信结果（旁路状态，失败不影响发信本身）。"""
     try:
         with _STATE_LOCK:
@@ -87,8 +118,12 @@ def _record_result(ok, source="", error="", state_dir=None):
             if ok:
                 st["last_success_at"] = now
                 st["last_error"] = ""
+                st["last_error_code"] = ""
+                st["last_error_hint"] = ""
             else:
                 st["last_error"] = str(error or "")[:300]
+                st["last_error_code"] = str(error_code or "")[:40]
+                st["last_error_hint"] = str(error_hint or "")[:200]
             _save_last_status(st, state_dir)
     except Exception as exc:
         log.warning("SMTP 发信状态写入失败（忽略）：%s", type(exc).__name__)
@@ -119,6 +154,15 @@ def _timeout(raw):
     return v if v > 0 else 10.0
 
 
+def _ssl_context(verify_tls=True):
+    """TLS 上下文：默认校验服务器证书与主机名；显式关闭仅用于自签/内网调试。"""
+    ctx = ssl.create_default_context()
+    if not verify_tls:
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+    return ctx
+
+
 def config():
     """读 SMTP 配置；未配置 host 或 to 返回 None（=静默禁用）。"""
     host = (os.environ.get("MKAI_SMTP_HOST") or "").strip()
@@ -145,6 +189,7 @@ def config():
         "password": password,
         "from_addr": from_addr,
         "to": to,
+        "verify_tls": _env_bool("MKAI_SMTP_VERIFY_TLS", True),
         "timeout": _timeout(os.environ.get("MKAI_SMTP_TIMEOUT", "")),
     }
 
@@ -168,6 +213,7 @@ def public_status():
             "from": "",
             "to": [],
             "has_password": False,
+            "verify_tls": True,
             "last_send": last,
         }
     return {
@@ -180,6 +226,7 @@ def public_status():
         "from": cfg["from_addr"],
         "to": list(cfg["to"]),
         "has_password": bool(cfg["password"]),
+        "verify_tls": cfg["verify_tls"],
         "last_send": last,
     }
 
@@ -207,13 +254,15 @@ def send_email(subject, body, cfg=None, source="smtp", state_dir=None):
     msg.set_content(str(body or ""), charset="utf-8")
     server = None
     try:
+        context = _ssl_context(cfg.get("verify_tls", True))
         if cfg["ssl"]:
-            server = smtplib.SMTP_SSL(cfg["host"], cfg["port"], timeout=cfg["timeout"])
+            server = smtplib.SMTP_SSL(cfg["host"], cfg["port"], timeout=cfg["timeout"],
+                                      context=context)
         else:
             server = smtplib.SMTP(cfg["host"], cfg["port"], timeout=cfg["timeout"])
         try:
             if cfg["tls"]:
-                server.starttls()
+                server.starttls(context=context)
             if cfg["user"]:
                 server.login(cfg["user"], cfg["password"])
             server.send_message(msg, from_addr=cfg["from_addr"], to_addrs=list(cfg["to"]))
@@ -227,8 +276,11 @@ def send_email(subject, body, cfg=None, source="smtp", state_dir=None):
     except Exception as exc:
         # 不带出 password：日志与状态里的错误文本都先做脱敏
         safe_error = _sanitize_error(exc, cfg.get("password") or "")
-        _record_result(False, source, safe_error, state_dir=state_dir)
-        log.warning("SMTP 发送失败（站内通知已保存）：%s", safe_error)
+        error_code, error_hint = classify_error(exc)
+        _record_result(False, source, safe_error, state_dir=state_dir,
+                       error_code=error_code, error_hint=error_hint)
+        log.warning("SMTP 发送失败（站内通知已保存）[%s] %s：%s",
+                    error_code, error_hint, safe_error)
         return False
 
 

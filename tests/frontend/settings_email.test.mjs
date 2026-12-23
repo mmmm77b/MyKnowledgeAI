@@ -16,6 +16,8 @@ test("settings: 邮件推送卡片读取脱敏状态并提示环境变量", () =
     assert.match(settingsJs, /MKAI_SMTP_HOST/);
     assert.match(settingsJs, /MKAI_SMTP_PASSWORD/);
     assert.match(settingsJs, /email\.has_password \? "已配置（不回显）" : "未设置"/);
+    assert.match(settingsJs, /MKAI_SMTP_VERIFY_TLS/);
+    assert.match(settingsJs, /email\.verify_tls === false \? "已关闭（不校验证书，仅自建\/内网）" : "校验服务器证书"/);
 });
 
 test("settings: 邮件卡片提供发送测试邮件按钮调用 /settings/email/test", () => {
@@ -37,10 +39,13 @@ test("settings: 邮件卡片展示最近发信状态与脱敏错误", () => {
     assert.match(settingsJs, /emailCard\.appendChild\(row\("上次成功", lastSend\.last_success_at \|\| "暂无"\)\);/);
     assert.match(settingsJs, /if \(lastSend\.last_error\) \{/);
     assert.match(settingsJs, /emailCard\.appendChild\(row\("最近错误", lastSend\.last_error\)\);/);
+    assert.match(settingsJs, /if \(lastSend\.last_error_hint\) \{/);
+    assert.match(settingsJs, /emailCard\.appendChild\(row\("错误诊断",/);
+    assert.match(settingsJs, /lastSend\.last_error_code \? "\[" \+ lastSend\.last_error_code \+ "\] " : ""/);
     assert.match(settingsJs, /lastSend\.last_source === "test" \? "测试发送"/);
     assert.match(settingsJs, /lastSend\.last_source === "notify" \? "通知推送" : "发送"/);
 });
 
-test("settings: 引入升级后的 settings.js?v=50", () => {
-    assert.match(settingsHtml, /<script src="js\/settings\.js\?v=50"><\/script>/);
+test("settings: 引入升级后的 settings.js?v=51", () => {
+    assert.match(settingsHtml, /<script src="js\/settings\.js\?v=51"><\/script>/);
 });

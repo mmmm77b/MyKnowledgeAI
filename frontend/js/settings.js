@@ -446,11 +446,13 @@ async function renderSettings(s) {
     const emailCard = card("邮件推送（SMTP，可选）",
         "所有站内通知（定时研究 / 学习提醒 / Agent 通知）写库后自动推一封邮件；未配置时只留站内通知。" +
         "通过环境变量 MKAI_SMTP_HOST / MKAI_SMTP_PORT / MKAI_SMTP_USER / MKAI_SMTP_PASSWORD / " +
-        "MKAI_SMTP_FROM / MKAI_SMTP_TO / MKAI_SMTP_SSL / MKAI_SMTP_TLS 配置，改完重启后端生效。");
+        "MKAI_SMTP_FROM / MKAI_SMTP_TO / MKAI_SMTP_SSL / MKAI_SMTP_TLS / MKAI_SMTP_VERIFY_TLS 配置，改完重启后端生效。");
     emailCard.appendChild(row("状态", email.enabled ? "已启用" : "未配置（仅站内通知）"));
     if (email.enabled) {
         emailCard.appendChild(row("SMTP 服务器", (email.host || "") + ":" + (email.port || "")));
         emailCard.appendChild(row("加密方式", email.ssl ? "SSL" : (email.tls ? "STARTTLS" : "不加密")));
+        emailCard.appendChild(row("证书校验",
+            email.verify_tls === false ? "已关闭（不校验证书，仅自建/内网）" : "校验服务器证书"));
         emailCard.appendChild(row("登录用户", email.user || "（不认证）"));
         emailCard.appendChild(row("发件人", email.from || "—"));
         emailCard.appendChild(row("收件人", (email.to || []).join(", ") || "—"));
@@ -464,6 +466,11 @@ async function renderSettings(s) {
         emailCard.appendChild(row("上次成功", lastSend.last_success_at || "暂无"));
         if (lastSend.last_error) {
             emailCard.appendChild(row("最近错误", lastSend.last_error));
+            if (lastSend.last_error_hint) {
+                emailCard.appendChild(row("错误诊断",
+                    (lastSend.last_error_code ? "[" + lastSend.last_error_code + "] " : "") +
+                    lastSend.last_error_hint));
+            }
         }
     }
     const emailMsg = document.createElement("div");

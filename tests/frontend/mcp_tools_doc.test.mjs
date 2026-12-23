@@ -11,5 +11,5 @@ const settingsJs = fs.readFileSync(path.join(ROOT, "frontend", "js", "settings.j
 
 test("settings: MCP Server 卡片说明列出 list_documents / get_document 工具与 v49", () => {
     assert.match(settingsJs, /工具 search_kb \/ ask_kb \/ kb_stats \/ list_documents \/ get_document/);
-    assert.match(settingsHtml, /<script src="js\/settings\.js\?v=50"><\/script>/);
+    assert.match(settingsHtml, /<script src="js\/settings\.js\?v=51"><\/script>/);
 });

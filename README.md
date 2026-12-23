@@ -326,7 +326,7 @@ MyKnowledgeAI/
 | `MKAI_DB_URL` | 设了就用 Postgres（如 `postgresql://mkai:mkai@postgres:5432/mkai`）；不设=SQLite（默认） | 否 |
 | `MKAI_SEMANTIC_CHUNK` | 设为 `1` → 语义分块（句子 + embedding 余弦阈值）；默认结构切片（标题/段落优先，超长回退定长 300/50，零模型负载） | 否 |
 | `MKAI_SMTP_HOST` / `MKAI_SMTP_TO` | 通知邮件推送：SMTP 服务器与收件人（逗号分隔）；不设 = 不推邮件（只留站内通知） | 否 |
-| `MKAI_SMTP_PORT` / `MKAI_SMTP_SSL` / `MKAI_SMTP_TLS` | SMTP 端口（默认 465 SSL / 587 STARTTLS）与加密开关 | 否 |
+| `MKAI_SMTP_PORT` / `MKAI_SMTP_SSL` / `MKAI_SMTP_TLS` / `MKAI_SMTP_VERIFY_TLS` | SMTP 端口（默认 465 SSL / 587 STARTTLS）、加密开关与 TLS 证书校验（默认校验服务器证书与主机名；仅自签/内网调试可设 `MKAI_SMTP_VERIFY_TLS=0`） | 否 |
 | `MKAI_SMTP_USER` / `MKAI_SMTP_PASSWORD` / `MKAI_SMTP_FROM` | SMTP 登录用户名、密码/授权码、发件人（默认同用户名）；密码不回显 | 否 |
 | `MKAI_SMTP_TIMEOUT` | SMTP 连接超时秒数（默认 10） | 否 |
 | `MKAI_AUTO_BACKUP_HOURS` | 定时自动备份间隔（小时，如 `24`）；不设/`0`=关闭；后台循环到期调用 `backup_now("auto")`，PG 模式跳过，状态见 `GET /db/status.auto_backup` | 否 |

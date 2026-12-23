@@ -40,7 +40,7 @@ const PAGES = [
     ["hotspots.html", "hotspots.js", "42"],
     ["agent.html", "agent.js", "50"],
     ["notifications.html", "notifications.js", "1"],
-    ["settings.html", "settings.js", "49"],
+    ["settings.html", "settings.js", "50"],
     ["admin.html", "admin.js", "36"],
     ["automations.html", "automations.js", "39"],
     ["index.html", "app.js", "43"],
