@@ -966,6 +966,118 @@ def upload_document(request: Request, file: UploadFile = File(...)):
         "enrich": "pending",
     }
 
+
+MAX_IMPORT_DOCUMENTS = 500
+
+
+def _normalize_import_summary(item: dict):
+    """导入时的笔记/标签：summary 可为 dict 或 JSON 字符串，兼容顶层 tags 列表。"""
+    raw = item.get("summary")
+    summary = None
+    if isinstance(raw, dict):
+        summary = json.dumps(raw, ensure_ascii=False)
+    elif isinstance(raw, str) and raw.strip():
+        summary = raw
+    tags = item.get("tags")
+    if isinstance(tags, list):
+        cleaned = []
+        for tag in tags:
+            if not isinstance(tag, str):
+                continue
+            value = " ".join(tag.split()).strip()
+            if value and value not in cleaned:
+                cleaned.append(value)
+        if cleaned and summary is None:
+            summary = json.dumps({"tags": cleaned[:20]}, ensure_ascii=False)
+    return summary
+
+
+@app.post("/documents/import")
+def import_documents(payload: dict, request: Request):
+    """从 GET /export 的 JSON 导入恢复文档（按 md5 去重，保留标题/来源/笔记/标签/状态）。"""
+    import hashlib
+
+    documents = payload.get("documents")
+    if not isinstance(documents, list):
+        raise HTTPException(status_code=400, detail="导入文件格式不正确：缺少 documents 列表")
+    if len(documents) > MAX_IMPORT_DOCUMENTS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"一次最多导入 {MAX_IMPORT_DOCUMENTS} 篇文档",
+        )
+
+    uid = _uid(request)
+    imported = skipped = failed = 0
+    for item in documents:
+        if not isinstance(item, dict):
+            failed += 1
+            continue
+        content = item.get("content")
+        if not isinstance(content, str) or not content.strip():
+            failed += 1
+            continue
+
+        md5 = hashlib.md5(content.encode("utf-8")).hexdigest()
+        with get_connection() as conn:
+            dup = conn.execute(
+                "SELECT id FROM documents WHERE user_id = ? AND md5 = ?",
+                (uid, md5),
+            ).fetchone()
+        if dup:
+            skipped += 1
+            continue
+
+        title = item.get("title")
+        title = title.strip() if isinstance(title, str) else ""
+        filename = item.get("filename")
+        filename = filename.strip() if isinstance(filename, str) else ""
+        if not title:
+            title = Path(filename).stem if filename else "导入文档"
+        if not filename:
+            filename = title + ".md"
+        source_url = item.get("source_url")
+        source_url = source_url.strip() if isinstance(source_url, str) else ""
+        status = item.get("status")
+        if status not in ("active", "pending", "skipped"):
+            status = "active"
+        summary = _normalize_import_summary(item)
+
+        try:
+            with get_connection() as conn:
+                cursor = conn.execute(
+                    """
+                    INSERT INTO documents
+                    (filename, content, user_id, title, source_url, summary, status, md5, enrich)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'done')
+                    """,
+                    (filename, content, uid, title, source_url or None,
+                     summary, status, md5),
+                )
+                document_id = cursor.lastrowid
+        except Exception as exc:
+            log.warning("导入文档落库失败：%s: %s", type(exc).__name__, exc)
+            failed += 1
+            continue
+
+        try:
+            save_document_chunks(document_id, content)
+        except Exception as exc:
+            log.warning("导入文档切片失败（不阻断）：document_id=%s %s", document_id, exc)
+            try:
+                with get_connection() as conn:
+                    conn.execute(
+                        "UPDATE chunks SET vector_status = 'missing', vector_error = ? "
+                        "WHERE document_id = ?",
+                        (str(exc)[:300], document_id),
+                    )
+                    conn.commit()
+            except Exception:
+                pass
+        imported += 1
+
+    return {"ok": True, "imported": imported, "skipped": skipped, "failed": failed}
+
+
 class UrlIngestRequest(BaseModel):
     url: str
     title: str = ""

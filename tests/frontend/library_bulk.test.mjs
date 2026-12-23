@@ -10,14 +10,14 @@ const FRONTEND = path.join(ROOT, "frontend");
 const libraryHtml = fs.readFileSync(path.join(FRONTEND, "library.html"), "utf8");
 const libraryJs = fs.readFileSync(path.join(FRONTEND, "js", "library.js"), "utf8");
 
-test("library.html: 含批量操作工具条与升级后的 library.js?v=59", () => {
+test("library.html: 含批量操作工具条与升级后的 library.js?v=60", () => {
     assert.match(libraryHtml, /<div class="toolbar" id="bulk-bar" aria-label="批量操作文档">/);
     assert.match(libraryHtml, /<input id="bulk-select-all" type="checkbox">/);
     assert.match(libraryHtml, /<span id="bulk-count" class="msg"[^>]*>已选 0 篇<\/span>/);
     assert.match(libraryHtml, /<select id="bulk-space"/);
     assert.match(libraryHtml, /<button id="bulk-move" type="button">批量移动<\/button>/);
     assert.match(libraryHtml, /<button id="bulk-delete" type="button">批量删除<\/button>/);
-    assert.match(libraryHtml, /<script src="js\/library\.js\?v=59"><\/script>/);
+    assert.match(libraryHtml, /<script src="js\/library\.js\?v=60"><\/script>/);
 });
 
 test("library.js: 文档卡片带复选框，勾选不触发展开详情", () => {

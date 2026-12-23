@@ -559,6 +559,10 @@
         <button id="video-btn">＋ 添加视频</button>
         <a class="mini-link" href="/export/markdown" target="_blank">导出 Markdown</a>
         <a class="mini-link" href="/export" target="_blank">导出 JSON</a>
+        <label class="upload-btn" style="font-size:13px;color:#656d76;display:inline-flex;align-items:center;gap:4px;white-space:nowrap;cursor:pointer;">
+            导入 JSON
+            <input type="file" id="import-json" accept=".json,application/json" style="display:none">
+        </label>
     </div>
     <div class="msg" id="action-msg"></div>
     <div id="page-fallback" style="display:none;margin:8px 0 14px;padding:12px 14px;border:1px solid #e5e7eb;border-radius:10px;background:#fff;">
@@ -631,7 +635,7 @@
 <script src="js/source-links.js?v=1"></script>
 <script src="js/search-filters.js?v=2"></script>
 <script src="js/upload-summary.js?v=1"></script>
-<script src="js/library.js?v=59"></script>
+<script src="js/library.js?v=60"></script>
 
 </body>
 

@@ -1223,7 +1223,9 @@ const actionMsg = document.getElementById("action-msg");
 
 
 const uploadInput = document.getElementById("upload-file");
+const importInput = document.getElementById("import-json");
 let uploadBusy = false;
+let importBusy = false;
 
 function formatUploadSummary(summary) {
     if (window.MKAI_UPLOAD && typeof window.MKAI_UPLOAD.formatUploadSummary === "function") {
@@ -1345,6 +1347,61 @@ if (uploadInput) {
         const files = event.target.files ? Array.from(event.target.files) : [];
         event.target.value = "";   // 允许重复上传同一个文件
         if (files.length) uploadFiles(files);
+    });
+}
+
+
+async function importJsonFile(file) {
+    if (importBusy) return;
+    importBusy = true;
+    const label = importInput ? importInput.closest("label") : null;
+    if (importInput) importInput.disabled = true;
+    if (label) {
+        label.style.opacity = "0.6";
+        label.style.pointerEvents = "none";
+    }
+    actionMsg.className = "msg";
+    actionMsg.textContent = "导入中：" + file.name + " …";
+    try {
+        let payload;
+        try {
+            payload = JSON.parse(await file.text());
+        } catch (e) {
+            throw new Error("不是有效的 JSON 文件");
+        }
+        const response = await fetch(API + "/documents/import", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+        });
+        let data = {};
+        try { data = await response.json(); } catch (e) {}
+        if (!response.ok) throw new Error(data.detail || ("HTTP " + response.status));
+        actionMsg.textContent = "导入完成：新增 " + (data.imported || 0) +
+            " 篇 · 跳过重复 " + (data.skipped || 0) +
+            " 篇 · 失败 " + (data.failed || 0) + " 篇";
+        if (data.imported) {
+            load();
+            loadStats();
+        }
+    } catch (error) {
+        actionMsg.textContent = "导入失败：" + error.message;
+    } finally {
+        importBusy = false;
+        if (importInput) importInput.disabled = false;
+        if (label) {
+            label.style.opacity = "";
+            label.style.pointerEvents = "";
+        }
+    }
+}
+
+
+if (importInput) {
+    importInput.addEventListener("change", function (event) {
+        const file = event.target.files && event.target.files[0];
+        event.target.value = "";
+        if (file) importJsonFile(file);
     });
 }
 
