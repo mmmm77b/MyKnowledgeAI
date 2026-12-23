@@ -926,7 +926,7 @@ def upload_document(request: Request, file: UploadFile = File(...)):
                 "document_id": dup["id"], "title": dup["title"]}
 
     try:
-        content = doc_parse.extract_text(file.filename, content_bytes)
+        content, parse_meta = doc_parse.extract_text_with_meta(file.filename, content_bytes)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
@@ -937,13 +937,15 @@ def upload_document(request: Request, file: UploadFile = File(...)):
 
     # 保存原始文档（笔记/判定稍后由后台管线补上；先落库可立即检索）
     title = Path(file.filename).stem
+    parse_meta_json = json.dumps(parse_meta or {}, ensure_ascii=False)
     with get_connection() as conn:
         cursor = conn.execute(
             """
-            INSERT INTO documents (filename, content, user_id, title, status, md5, enrich)
-            VALUES (?, ?, ?, ?, 'pending', ?, 'pending')
+            INSERT INTO documents
+            (filename, content, user_id, title, status, md5, enrich, parse_meta)
+            VALUES (?, ?, ?, ?, 'pending', ?, 'pending', ?)
             """,
-            (file.filename, content, uid, title, md5),
+            (file.filename, content, uid, title, md5, parse_meta_json),
         )
         document_id = cursor.lastrowid
 
@@ -965,6 +967,7 @@ def upload_document(request: Request, file: UploadFile = File(...)):
         "filename": file.filename,
         "total_chunks": total_chunks,
         "enrich": "pending",
+        "parse_meta": parse_meta,
     }
 
 
@@ -1360,7 +1363,7 @@ def get_document(document_id: int, request: Request):
             SELECT id, filename, title, content, source_url, summary, created_at,
                    (SELECT MAX(i.published_at) FROM items i WHERE i.document_id = documents.id)
                        AS published_at,
-                   status, recommend, enrich, enrich_error, space_id
+                   status, recommend, enrich, enrich_error, space_id, parse_meta
             FROM documents
             WHERE id = ? AND user_id = ?
             """,
@@ -1377,6 +1380,14 @@ def get_document(document_id: int, request: Request):
     # 笔记单独给一份解析好的，前端不用自己 JSON.parse
     data["note"] = _parse_note(data.get("summary"))
     data["enrich"] = data.get("enrich") or "done"
+    raw_meta = data.get("parse_meta")
+    parsed_meta = None
+    if raw_meta:
+        try:
+            parsed_meta = json.loads(raw_meta) if isinstance(raw_meta, str) else raw_meta
+        except Exception:
+            parsed_meta = None
+    data["parse_meta"] = parsed_meta if isinstance(parsed_meta, dict) else None
     return data
 
 

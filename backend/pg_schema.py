@@ -19,7 +19,8 @@ CREATE TABLE IF NOT EXISTS documents (
     status TEXT DEFAULT 'active',
     md5 TEXT,
     recommend TEXT,
-    space_id INTEGER DEFAULT 0
+    space_id INTEGER DEFAULT 0,
+    parse_meta TEXT
 );
 
 CREATE TABLE IF NOT EXISTS spaces (
@@ -309,4 +310,5 @@ PG_MIGRATION_ROWS = [
     (26, "chunk_vec_user: chunk_vec 加 user_id 元数据列（多用户 KNN 过滤）"),
     (27, "crawl_status: 抓取状态落库（多 worker 共享）"),
     (28, "space_order_archive: spaces.sort_order/archived（排序与归档）"),
+    (29, "document_parse_meta: documents.parse_meta（解析元数据与 warnings）"),
 ]

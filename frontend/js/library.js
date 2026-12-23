@@ -276,6 +276,7 @@ async function toggleDetail(doc, card) {
 
         detail.innerHTML = "";
         renderNote(detail, data);
+        renderParseMeta(detail, data);
         renderRaw(detail, data);
         renderSpaceSelect(detail, data);
         renderActions(detail, data, card);
@@ -431,6 +432,35 @@ function showNoteEditor(container, data) {
         }
     });
 
+    container.appendChild(box);
+}
+
+
+// 解析元数据与提示：PDF 页数 / OCR / 表格数 / warnings（文本展示，避免注入）
+function renderParseMeta(container, data) {
+    const meta = data.parse_meta;
+    if (!meta || typeof meta !== "object") return;
+    const warnings = Array.isArray(meta.warnings) ? meta.warnings : [];
+    const infoParts = [];
+    if (meta.pages) infoParts.push("页数 " + meta.pages);
+    if (meta.ocr) infoParts.push("已 OCR");
+    if (meta.tables) infoParts.push("表格 " + meta.tables + " 个");
+    if (!infoParts.length && !warnings.length) return;
+
+    const box = document.createElement("div");
+    box.className = "msg";
+    box.style.marginTop = "8px";
+    if (infoParts.length) {
+        const info = document.createElement("div");
+        info.textContent = "解析信息：" + infoParts.join(" · ");
+        box.appendChild(info);
+    }
+    if (warnings.length) {
+        const warn = document.createElement("div");
+        warn.style.color = "#b45309";
+        warn.textContent = "解析提示：" + warnings.join("；");
+        box.appendChild(warn);
+    }
     container.appendChild(box);
 }
 

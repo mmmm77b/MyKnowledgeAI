@@ -149,11 +149,13 @@ def _format_table(table):
     return "\n".join(lines)
 
 
-def _extract_pdf_tables(data: bytes) -> str:
-    """用 pdfplumber 抽 PDF 里的表格（转成 "a | b" 文本）。没装/失败 → ""。"""
+def _extract_pdf_tables(data: bytes, warnings=None, stats=None) -> str:
+    """用 pdfplumber 抽 PDF 里的表格（转成 "a | b" 文本）；失败写 warning 并返回 ""。"""
     try:
         import pdfplumber
     except ImportError:
+        if warnings is not None:
+            warnings.append("未安装 pdfplumber，未抽取 PDF 表格")
         return ""
     import io
 
@@ -168,20 +170,23 @@ def _extract_pdf_tables(data: bytes) -> str:
                     text = _format_table(table)
                     if text.strip():
                         out.append(text)
-    except Exception:
+    except Exception as exc:
+        if warnings is not None:
+            warnings.append(f"PDF 表格抽取失败：{type(exc).__name__}")
         return ""
+    if stats is not None:
+        stats["tables"] = len(out)
     return "\n\n".join(out)
 
 
-def _ocr_pdf(data: bytes) -> str:
-    """扫描版 PDF（抽不到文本时）→ 用 pytesseract OCR。
-
-    需要 pytesseract + 系统里的 tesseract 可执行；没有就返回 ""（不报错）。
-    """
+def _ocr_pdf(data: bytes, warnings=None, stats=None) -> str:
+    """扫描版 PDF（抽不到文本时）→ 用 pytesseract OCR；失败写 warning 并返回 ""。"""
     try:
         import pytesseract
         import pdfplumber
     except ImportError:
+        if warnings is not None:
+            warnings.append("未安装 OCR 依赖（pytesseract/pdfplumber），未执行 OCR")
         return ""
     import io
 
@@ -197,9 +202,26 @@ def _ocr_pdf(data: bytes) -> str:
                 parts.append(pytesseract.image_to_string(img) or "")
         if total > max_pages:
             parts.append(f"【文档共 {total} 页，仅 OCR 前 {max_pages} 页】")
-    except Exception:
+            if warnings is not None:
+                warnings.append(f"扫描版 PDF 共 {total} 页，仅 OCR 前 {max_pages} 页")
+    except Exception as exc:
+        if warnings is not None:
+            warnings.append(f"PDF OCR 失败：{type(exc).__name__}")
         return ""
-    return "\n\n".join(p.strip() for p in parts if p.strip())
+    text = "\n\n".join(p.strip() for p in parts if p.strip())
+    if stats is not None and text:
+        stats["ocr"] = True
+    return text
+
+
+def _call_pdf_helper(fn, data: bytes, warnings, stats):
+    """调用 PDF 辅助函数；兼容测试里 monkeypatch 的单参数 lambda。"""
+    for args in ((data, warnings, stats), (data, warnings), (data,)):
+        try:
+            return fn(*args)
+        except TypeError:
+            if len(args) == 1:
+                raise
 
 
 def _extract_image(data: bytes) -> str:
@@ -247,41 +269,78 @@ def _ollama_has_vision():
         return False
 
 
-def _extract_pdf(data: bytes) -> str:
-    """用 pypdf 逐页抽文本；再补 pdfplumber 抽表格；抽不到文字就试 OCR。"""
+def _extract_pdf_with_meta(data: bytes):
+    """用 pypdf 逐页抽文本；再补 pdfplumber 抽表格；抽不到文字就试 OCR。
+
+    返回 (text, meta)；解析异常/限制写入 meta["warnings"]，不再静默吞掉。
+    """
     try:
         from pypdf import PdfReader
     except ImportError:
         raise ValueError("没有安装 pypdf，无法解析 PDF")
 
     import io
+    warnings = []
+    stats = {"tables": 0, "ocr": False}
     reader = PdfReader(io.BytesIO(data))
     total = len(reader.pages)
     max_pages = _max_pdf_pages()
     parts = []
+    failed_pages = []
+    empty_pages = []
     for i, page in enumerate(reader.pages):
         if i >= max_pages:
             break
         try:
-            parts.append(page.extract_text() or "")
+            page_text = page.extract_text() or ""
         except Exception:
-            parts.append("")
+            failed_pages.append(i + 1)
+            page_text = ""
+        if page_text.strip():
+            parts.append(page_text)
+        else:
+            empty_pages.append(i + 1)
     text = "\n\n".join(p for p in parts if p.strip())
+    if failed_pages:
+        shown = "、".join(str(p) for p in failed_pages[:10])
+        if len(failed_pages) > 10:
+            shown += " 等"
+        warnings.append(f"第 {shown} 页文本抽取失败")
 
     # 表格：pdfplumber 抽出来拼成 "a | b" 文本（pypdf 只给纯文本流，表格会散）
-    tables = _extract_pdf_tables(data)
+    tables = _call_pdf_helper(_extract_pdf_tables, data, warnings, stats)
     if tables:
         text = (text + "\n\n【表格】\n" + tables).strip()
 
     # 扫描版 PDF：一页文本都没抽到 → OCR 兜底
+    ocr_used = False
     if not text.strip():
-        ocr = _ocr_pdf(data)
+        ocr = _call_pdf_helper(_ocr_pdf, data, warnings, stats)
         if ocr.strip():
-            return ocr
+            text = ocr
+            ocr_used = True
+    elif empty_pages:
+        warnings.append(f"有 {len(empty_pages)} 页未抽取到文本（可能为扫描页）")
     if total > max_pages:
         note = f"【文档共 {total} 页，仅解析前 {max_pages} 页】"
         text = (text + "\n\n" + note).strip() if text.strip() else note
-    return text
+        warnings.append(f"PDF 共 {total} 页，仅解析前 {max_pages} 页")
+    if not text.strip() and not warnings:
+        warnings.append("PDF 未抽取到文本")
+    meta = {
+        "format": "pdf",
+        "pages": total,
+        "ocr": bool(ocr_used or stats.get("ocr")),
+        "tables": int(stats.get("tables") or 0),
+        "warnings": warnings,
+        "chars": len(text),
+    }
+    return text, meta
+
+
+def _extract_pdf(data: bytes) -> str:
+    """兼容旧调用：只返回 PDF 文本。"""
+    return _extract_pdf_with_meta(data)[0]
 
 
 def _extract_docx(data: bytes) -> str:
@@ -302,21 +361,61 @@ def _extract_docx(data: bytes) -> str:
     return "\n".join(parts)
 
 
-def extract_text(filename: str, data: bytes) -> str:
-    """按扩展名抽文本。失败会 raise ValueError（带中文原因）。"""
+def extract_text(filename: str, data: bytes, meta=None) -> str:
+    """按扩展名抽文本。失败会 raise ValueError（带中文原因）。
+
+    传入 meta dict 时顺带填充解析元数据（extract_text_with_meta 使用）。
+    """
     suffix = Path(filename or "").suffix.lower()
+    if isinstance(meta, dict):
+        meta.setdefault("format", suffix.lstrip("."))
+        meta.setdefault("pages", None)
+        meta.setdefault("ocr", False)
+        meta.setdefault("tables", 0)
+        meta.setdefault("warnings", [])
+        meta.setdefault("chars", 0)
 
     if suffix in (".txt", ".md"):
-        return _extract_txt(data)
-    if suffix == ".pdf":
-        return _extract_pdf(data)
-    if suffix == ".docx":
-        return _extract_docx(data)
-    if suffix in (".srt", ".vtt"):
-        return _extract_subtitle(data)
-    if suffix in (".html", ".htm"):
-        return _extract_html(data)
-    if suffix in (".png", ".jpg", ".jpeg"):
-        return _extract_image(data)
+        text = _extract_txt(data)
+    elif suffix == ".pdf":
+        text, pdf_meta = _extract_pdf_with_meta(data)
+        if isinstance(meta, dict):
+            meta.update(pdf_meta)
+            meta["chars"] = len(text)
+        return text
+    elif suffix == ".docx":
+        text = _extract_docx(data)
+    elif suffix in (".srt", ".vtt"):
+        text = _extract_subtitle(data)
+    elif suffix in (".html", ".htm"):
+        text = _extract_html(data)
+    elif suffix in (".png", ".jpg", ".jpeg"):
+        text = _extract_image(data)
+    else:
+        raise ValueError(f"不支持的文件类型：{suffix or '（无扩展名）'}")
+    if isinstance(meta, dict):
+        meta["chars"] = len(text)
+    return text
 
-    raise ValueError(f"不支持的文件类型：{suffix or '（无扩展名）'}")
+
+def extract_text_with_meta(filename: str, data: bytes):
+    """按扩展名抽文本并返回解析元数据：返回 (text, meta)。
+
+    meta 统一包含 format/pages/ocr/tables/warnings/chars；失败仍 raise ValueError。
+    兼容测试里 monkeypatch 单参/双参 extract_text 的情形。
+    """
+    suffix = Path(filename or "").suffix.lower()
+    meta = {
+        "format": suffix.lstrip("."),
+        "pages": None,
+        "ocr": False,
+        "tables": 0,
+        "warnings": [],
+        "chars": 0,
+    }
+    try:
+        text = extract_text(filename, data, meta)
+    except TypeError:
+        text = extract_text(filename, data)
+        meta["chars"] = len(text)
+    return text, meta

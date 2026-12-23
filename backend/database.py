@@ -678,6 +678,11 @@ def _migration_028_space_order_archive(conn):
     _ensure_column(conn, "spaces", "archived", "INTEGER DEFAULT 0")
 
 
+def _migration_029_document_parse_meta(conn):
+    """解析元数据：documents 增加 parse_meta（JSON：页数/OCR/表格/warnings）。"""
+    _ensure_column(conn, "documents", "parse_meta", "TEXT")
+
+
 MIGRATIONS = [
     (1, "baseline: documents/chunks/sources/items/ingest_tasks/sessions/messages/chunk_vec/crawl_lock",
      _migration_001_baseline),
@@ -713,6 +718,8 @@ MIGRATIONS = [
     (27, "crawl_status: 抓取状态落库（多 worker 共享）", _migration_027_crawl_status),
     (28, "space_order_archive: spaces.sort_order/archived（排序与归档）",
      _migration_028_space_order_archive),
+    (29, "document_parse_meta: documents.parse_meta（解析元数据与 warnings）",
+     _migration_029_document_parse_meta),
 ]
 
 
@@ -811,6 +818,12 @@ def _pg_init():
             conn.execute("ALTER TABLE spaces ADD COLUMN IF NOT EXISTS archived INTEGER DEFAULT 0")
         except Exception as exc:
             print(f"[pg_init] spaces sort/archive 列补齐失败：{exc}")
+            conn.rollback()
+        # v29 解析元数据列（老库补列）
+        try:
+            conn.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS parse_meta TEXT")
+        except Exception as exc:
+            print(f"[pg_init] documents parse_meta 列补齐失败：{exc}")
             conn.rollback()
         for version, name in PG_MIGRATION_ROWS:
             conn.execute(

@@ -36,21 +36,21 @@ def _now_iso():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def _state_path():
-    return STATE_DIR / EMAIL_STATE_NAME
+def _state_path(state_dir=None):
+    return (state_dir or STATE_DIR) / EMAIL_STATE_NAME
 
 
-def load_last_status():
+def load_last_status(state_dir=None):
     """读取最近一次 SMTP 发信状态（文件损坏/不存在按空状态）。"""
     try:
-        data = json.loads(_state_path().read_text(encoding="utf-8"))
+        data = json.loads(_state_path(state_dir).read_text(encoding="utf-8"))
         return data if isinstance(data, dict) else {}
     except Exception:
         return {}
 
 
-def _save_last_status(state):
-    path = _state_path()
+def _save_last_status(state, state_dir=None):
+    path = _state_path(state_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(state or {}, ensure_ascii=False, indent=2) + "\n",
@@ -76,11 +76,11 @@ def _sanitize_error(exc, password=""):
     return text[:300]
 
 
-def _record_result(ok, source="", error=""):
+def _record_result(ok, source="", error="", state_dir=None):
     """记录最近一次发信结果（旁路状态，失败不影响发信本身）。"""
     try:
         with _STATE_LOCK:
-            st = load_last_status()
+            st = load_last_status(state_dir)
             now = _now_iso()
             st["last_attempt_at"] = now
             st["last_source"] = str(source or "")[:20]
@@ -89,7 +89,7 @@ def _record_result(ok, source="", error=""):
                 st["last_error"] = ""
             else:
                 st["last_error"] = str(error or "")[:300]
-            _save_last_status(st)
+            _save_last_status(st, state_dir)
     except Exception as exc:
         log.warning("SMTP 发信状态写入失败（忽略）：%s", type(exc).__name__)
 
@@ -193,7 +193,7 @@ def _subject_for(text):
     return f"[MyKnowledgeAI] {first}"
 
 
-def send_email(subject, body, cfg=None, source="smtp"):
+def send_email(subject, body, cfg=None, source="smtp", state_dir=None):
     """同步发送一封邮件；失败只记日志（不抛错，不影响站内通知）。"""
     cfg = cfg or config()
     if not cfg:
@@ -222,18 +222,18 @@ def send_email(subject, body, cfg=None, source="smtp"):
                 server.quit()
             except Exception:
                 pass
-        _record_result(True, source)
+        _record_result(True, source, state_dir=state_dir)
         return True
     except Exception as exc:
         # 不带出 password：日志与状态里的错误文本都先做脱敏
         safe_error = _sanitize_error(exc, cfg.get("password") or "")
-        _record_result(False, source, safe_error)
+        _record_result(False, source, safe_error, state_dir=state_dir)
         log.warning("SMTP 发送失败（站内通知已保存）：%s", safe_error)
         return False
 
 
-def _send_in_thread(subject, body, cfg):
-    send_email(subject, body, cfg=cfg, source="notify")
+def _send_in_thread(subject, body, cfg, state_dir=None):
+    send_email(subject, body, cfg=cfg, source="notify", state_dir=state_dir)
 
 
 def notify(text):
@@ -243,9 +243,10 @@ def notify(text):
         return False
     subject = _subject_for(text)
     try:
+        state_dir = STATE_DIR
         t = threading.Thread(
             target=_send_in_thread,
-            args=(subject, str(text or ""), cfg),
+            args=(subject, str(text or ""), cfg, state_dir),
             name="mkai-smtp",
             daemon=True,
         )
