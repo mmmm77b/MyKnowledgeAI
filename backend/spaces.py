@@ -31,14 +31,41 @@ def _clean_description(description):
 
 
 def _space_row(row):
+    keys = row.keys() if hasattr(row, "keys") else ()
     return {
         "id": row["id"],
         "user_id": row["user_id"],
         "name": row["name"],
         "description": row["description"] or "",
         "created_at": row["created_at"],
-        "document_count": row["document_count"] if "document_count" in row.keys() else 0,
+        "sort_order": int(row["sort_order"] or 0) if "sort_order" in keys else 0,
+        "archived": bool(row["archived"]) if "archived" in keys else False,
+        "document_count": row["document_count"] if "document_count" in keys else 0,
     }
+
+
+def _clean_sort_order(value):
+    if isinstance(value, bool):
+        raise ValueError("sort_order 必须是非负整数")
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        raise ValueError("sort_order 必须是非负整数")
+    if number < 0 or number > 1_000_000:
+        raise ValueError("sort_order 必须是非负整数")
+    return number
+
+
+def _clean_archived(value):
+    if isinstance(value, bool):
+        return 1 if value else 0
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        raise ValueError("archived 必须是布尔值")
+    if number not in (0, 1):
+        raise ValueError("archived 必须是布尔值")
+    return number
 
 
 def _name_exists(conn, user_id, name, exclude_id=None):
@@ -50,22 +77,33 @@ def _name_exists(conn, user_id, name, exclude_id=None):
     return conn.execute(sql, args).fetchone() is not None
 
 
-def list_spaces(user_id=None):
-    """列出当前用户的知识空间（带文档数，按 id 升序）。"""
+def list_spaces(user_id=None, include_archived=False):
+    """列出当前用户的知识空间（带文档数，按 sort_order、id 升序）。
+
+    默认隐藏已归档空间；include_archived=True 时一并返回。
+    归档只是空间管理状态：不传 space_id 的全库检索/列表仍包含归档空间里的文档。
+    """
     conn = get_connection()
     try:
         sql = """
             SELECT s.id, s.user_id, s.name, s.description, s.created_at,
+                   COALESCE(s.sort_order, 0) AS sort_order,
+                   COALESCE(s.archived, 0) AS archived,
                    (SELECT COUNT(*) FROM documents d
                     WHERE d.space_id = s.id AND d.user_id = s.user_id)
                        AS document_count
             FROM spaces s
         """
+        where = []
         args = []
         if user_id is not None:
-            sql += " WHERE s.user_id = ?"
+            where.append("s.user_id = ?")
             args.append(user_id)
-        sql += " ORDER BY s.id"
+        if not include_archived:
+            where.append("COALESCE(s.archived, 0) = 0")
+        if where:
+            sql += " WHERE " + " AND ".join(where)
+        sql += " ORDER BY COALESCE(s.sort_order, 0), s.id"
         rows = conn.execute(sql, args).fetchall()
     finally:
         conn.close()
@@ -93,6 +131,8 @@ def get_space(space_id, user_id=None):
     try:
         sql = """
             SELECT s.id, s.user_id, s.name, s.description, s.created_at,
+                   COALESCE(s.sort_order, 0) AS sort_order,
+                   COALESCE(s.archived, 0) AS archived,
                    (SELECT COUNT(*) FROM documents d
                     WHERE d.space_id = s.id AND d.user_id = s.user_id)
                        AS document_count
@@ -109,17 +149,28 @@ def get_space(space_id, user_id=None):
 
 
 def create_space(name, description="", user_id=None):
-    """新建知识空间；名称非法或重名抛 ValueError。"""
+    """新建知识空间；名称非法或重名抛 ValueError。新空间排在同用户空间末尾。"""
     name = _clean_name(name)
     description = _clean_description(description)
     conn = get_connection()
     try:
         if _name_exists(conn, user_id, name):
             raise ValueError("知识空间名称已存在")
+        if user_id is None:
+            order_row = conn.execute(
+                "SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM spaces WHERE user_id IS NULL"
+            ).fetchone()
+        else:
+            order_row = conn.execute(
+                "SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM spaces WHERE user_id = ?",
+                (user_id,),
+            ).fetchone()
+        next_order = int(order_row["n"] or 0) if order_row else 0
         try:
             cur = conn.execute(
-                "INSERT INTO spaces (user_id, name, description) VALUES (?, ?, ?)",
-                (user_id, name, description),
+                "INSERT INTO spaces (user_id, name, description, sort_order, archived) "
+                "VALUES (?, ?, ?, ?, 0)",
+                (user_id, name, description, next_order),
             )
             conn.commit()
         except Exception as exc:
@@ -131,8 +182,9 @@ def create_space(name, description="", user_id=None):
     return get_space(space_id, user_id=user_id)
 
 
-def update_space(space_id, name=None, description=None, user_id=None):
-    """修改知识空间名称/说明；不存在返回 None，名称非法/重名抛 ValueError。"""
+def update_space(space_id, name=None, description=None, sort_order=None,
+                 archived=None, user_id=None):
+    """修改知识空间名称/说明/排序/归档；不存在返回 None，非法或重名抛 ValueError。"""
     fields = []
     args = []
     if name is not None:
@@ -142,6 +194,12 @@ def update_space(space_id, name=None, description=None, user_id=None):
     if description is not None:
         fields.append("description = ?")
         args.append(_clean_description(description))
+    if sort_order is not None:
+        fields.append("sort_order = ?")
+        args.append(_clean_sort_order(sort_order))
+    if archived is not None:
+        fields.append("archived = ?")
+        args.append(_clean_archived(archived))
     conn = get_connection()
     try:
         sql = "SELECT id FROM spaces WHERE id = ?"

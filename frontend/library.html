@@ -523,7 +523,13 @@
         <input id="space-name" type="text" placeholder="新建知识空间名称（如：RAG 专题）" maxlength="40">
         <button id="space-create" type="button">＋ 新建空间</button>
         <button id="space-rename" type="button" hidden>改名</button>
+        <button id="space-up" type="button" hidden>上移</button>
+        <button id="space-down" type="button" hidden>下移</button>
+        <button id="space-archive" type="button" hidden>归档</button>
         <button id="space-delete" type="button" hidden>删除当前空间</button>
+        <label style="font-size:13px;color:#656d76;display:inline-flex;align-items:center;gap:4px;white-space:nowrap;">
+            <input id="space-show-archived" type="checkbox"> 显示归档
+        </label>
         <span id="space-msg" class="msg"></span>
     </div>
     <div id="tag-filter" class="tag-filter-bar" aria-label="按标签筛选文档"></div>
@@ -611,7 +617,7 @@
 <script src="js/html-escape.js?v=2"></script>
 <script src="js/source-links.js?v=1"></script>
 <script src="js/search-filters.js?v=2"></script>
-<script src="js/library.js?v=54"></script>
+<script src="js/library.js?v=55"></script>
 
 </body>
 

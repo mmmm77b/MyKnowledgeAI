@@ -672,6 +672,12 @@ def _migration_027_crawl_status(conn):
     conn.execute("INSERT OR IGNORE INTO crawl_status (id) VALUES (1)")
 
 
+def _migration_028_space_order_archive(conn):
+    """知识空间排序与归档：spaces 增加 sort_order / archived（默认 0）。"""
+    _ensure_column(conn, "spaces", "sort_order", "INTEGER DEFAULT 0")
+    _ensure_column(conn, "spaces", "archived", "INTEGER DEFAULT 0")
+
+
 MIGRATIONS = [
     (1, "baseline: documents/chunks/sources/items/ingest_tasks/sessions/messages/chunk_vec/crawl_lock",
      _migration_001_baseline),
@@ -705,6 +711,8 @@ MIGRATIONS = [
     (26, "chunk_vec_user: chunk_vec 加 user_id 元数据列（多用户 KNN 过滤）",
      _migration_026_chunk_vec_user),
     (27, "crawl_status: 抓取状态落库（多 worker 共享）", _migration_027_crawl_status),
+    (28, "space_order_archive: spaces.sort_order/archived（排序与归档）",
+     _migration_028_space_order_archive),
 ]
 
 
@@ -796,6 +804,13 @@ def _pg_init():
             conn.execute("ALTER TABLE chunks ADD COLUMN IF NOT EXISTS vector_error TEXT")
         except Exception as exc:
             print(f"[pg_init] embedding_meta 列补齐失败：{exc}")
+            conn.rollback()
+        # v28 知识空间排序/归档列（老库补列）
+        try:
+            conn.execute("ALTER TABLE spaces ADD COLUMN IF NOT EXISTS sort_order INTEGER DEFAULT 0")
+            conn.execute("ALTER TABLE spaces ADD COLUMN IF NOT EXISTS archived INTEGER DEFAULT 0")
+        except Exception as exc:
+            print(f"[pg_init] spaces sort/archive 列补齐失败：{exc}")
             conn.rollback()
         for version, name in PG_MIGRATION_ROWS:
             conn.execute(

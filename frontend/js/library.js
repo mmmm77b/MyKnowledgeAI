@@ -12,6 +12,8 @@ let SPACES = [];
 let UNGROUPED_COUNT = 0;
 // null = 全部知识库；0 = 未分组；>0 = 指定知识空间 id
 let ACTIVE_SPACE = null;
+// 是否在空间下拉里显示已归档空间（仅影响管理/筛选，不影响「全部知识库」检索）
+let SHOW_ARCHIVED = false;
 
 
 // ---------------------------------------------------------------- 工具
@@ -539,6 +541,17 @@ function spaceName(spaceId) {
 }
 
 
+function visibleSpaces() {
+    return SPACES.filter(function (item) { return SHOW_ARCHIVED || !item.archived; });
+}
+
+
+function activeSpaceRecord() {
+    if (ACTIVE_SPACE === null || ACTIVE_SPACE <= 0) return null;
+    return SPACES.find(function (item) { return Number(item.id) === ACTIVE_SPACE; }) || null;
+}
+
+
 function spaceQuery() {
     if (ACTIVE_SPACE === null) return "";
     return "?space_id=" + encodeURIComponent(String(ACTIVE_SPACE));
@@ -547,7 +560,8 @@ function spaceQuery() {
 
 async function loadSpaces() {
     try {
-        const response = await fetch(API + "/spaces");
+        // 取全部（含归档）用于名称显示/文档归属下拉；筛选器按 SHOW_ARCHIVED 决定是否展示
+        const response = await fetch(API + "/spaces?include_archived=1");
         if (!response.ok) throw new Error("HTTP " + response.status);
         const data = await response.json();
         SPACES = data.spaces || [];
@@ -557,7 +571,7 @@ async function loadSpaces() {
         UNGROUPED_COUNT = 0;
     }
     if (ACTIVE_SPACE !== null && ACTIVE_SPACE > 0 &&
-        !SPACES.some(function (item) { return Number(item.id) === ACTIVE_SPACE; })) {
+        !visibleSpaces().some(function (item) { return Number(item.id) === ACTIVE_SPACE; })) {
         ACTIVE_SPACE = null;
     }
 }
@@ -567,6 +581,9 @@ function renderSpaceFilter() {
     const select = document.getElementById("space-filter");
     const delBtn = document.getElementById("space-delete");
     const renameBtn = document.getElementById("space-rename");
+    const upBtn = document.getElementById("space-up");
+    const downBtn = document.getElementById("space-down");
+    const archiveBtn = document.getElementById("space-archive");
     if (!select) return;
     select.innerHTML = "";
     const allOpt = document.createElement("option");
@@ -577,16 +594,38 @@ function renderSpaceFilter() {
     ungroupedOpt.value = "0";
     ungroupedOpt.textContent = "未分组 (" + UNGROUPED_COUNT + ")";
     select.appendChild(ungroupedOpt);
-    SPACES.forEach(function (item) {
+    visibleSpaces().forEach(function (item) {
         const opt = document.createElement("option");
         opt.value = String(item.id);
-        opt.textContent = item.name + " (" + (item.document_count || 0) + ")";
+        opt.textContent = item.name + " (" + (item.document_count || 0) + ")"
+            + (item.archived ? " · 已归档" : "");
         select.appendChild(opt);
     });
     select.value = ACTIVE_SPACE === null ? "" : String(ACTIVE_SPACE);
-    const hasSpace = ACTIVE_SPACE !== null && ACTIVE_SPACE > 0;
+    const current = activeSpaceRecord();
+    const hasSpace = ACTIVE_SPACE !== null && ACTIVE_SPACE > 0 && Boolean(current);
     if (delBtn) delBtn.hidden = !hasSpace;
     if (renameBtn) renameBtn.hidden = !hasSpace;
+    const activeList = SPACES.filter(function (item) { return !item.archived; })
+        .sort(function (a, b) {
+            return (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0)
+                || Number(a.id) - Number(b.id);
+        });
+    const activeIdx = current ? activeList.findIndex(function (item) {
+        return Number(item.id) === Number(current.id);
+    }) : -1;
+    if (upBtn) {
+        upBtn.hidden = !hasSpace || current.archived;
+        upBtn.disabled = activeIdx <= 0;
+    }
+    if (downBtn) {
+        downBtn.hidden = !hasSpace || current.archived;
+        downBtn.disabled = activeIdx < 0 || activeIdx >= activeList.length - 1;
+    }
+    if (archiveBtn) {
+        archiveBtn.hidden = !hasSpace;
+        archiveBtn.textContent = current && current.archived ? "恢复" : "归档";
+    }
 }
 
 
@@ -667,6 +706,72 @@ async function deleteActiveSpace() {
 }
 
 
+async function moveActiveSpace(delta) {
+    const current = activeSpaceRecord();
+    if (!current || current.archived) return;
+    const active = SPACES.filter(function (item) { return !item.archived; })
+        .sort(function (a, b) {
+            return (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0)
+                || Number(a.id) - Number(b.id);
+        });
+    const idx = active.findIndex(function (item) { return Number(item.id) === Number(current.id); });
+    const target = idx + delta;
+    if (idx < 0 || target < 0 || target >= active.length) return;
+
+    const order = active.map(function (item) { return item.id; });
+    order.splice(idx, 1);
+    order.splice(target, 0, current.id);
+    const msg = document.getElementById("space-msg");
+    if (msg) msg.textContent = "调整排序中…";
+    try {
+        for (let i = 0; i < order.length; i++) {
+            const response = await fetch(API + "/spaces/" + order[i], {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ sort_order: i }),
+            });
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.detail || ("HTTP " + response.status));
+        }
+        await loadSpaces();
+        renderSpaceFilter();
+        if (msg) msg.textContent = delta < 0 ? "已上移" : "已下移";
+    } catch (error) {
+        if (msg) msg.textContent = "调整排序失败：" + error.message;
+    }
+}
+
+
+async function toggleArchiveActiveSpace() {
+    const current = activeSpaceRecord();
+    if (!current) return;
+    const next = !current.archived;
+    if (next && !confirm("归档知识空间「" + current.name + "」？\n归档后默认在空间列表隐藏，不影响「全部知识库」检索和其中文档。")) {
+        return;
+    }
+    const msg = document.getElementById("space-msg");
+    if (msg) msg.textContent = next ? "归档中…" : "恢复中…";
+    try {
+        const response = await fetch(API + "/spaces/" + current.id, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ archived: next }),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || ("HTTP " + response.status));
+        if (msg) msg.textContent = next
+            ? "已归档知识空间「" + data.name + "」"
+            : "已恢复知识空间「" + data.name + "」";
+        if (next) ACTIVE_SPACE = null;
+        await loadSpaces();
+        renderSpaceFilter();
+        if (next) await load();
+    } catch (error) {
+        if (msg) msg.textContent = (next ? "归档失败：" : "恢复失败：") + error.message;
+    }
+}
+
+
 function renderSpaceSelect(container, data) {
     const bar = document.createElement("div");
     bar.className = "actions";
@@ -680,7 +785,7 @@ function renderSpaceSelect(container, data) {
     [{ id: 0, name: "未分组" }].concat(SPACES).forEach(function (item) {
         const opt = document.createElement("option");
         opt.value = String(item.id);
-        opt.textContent = item.name;
+        opt.textContent = item.name + (item.archived ? "（已归档）" : "");
         select.appendChild(opt);
     });
     select.value = String(Number(data.space_id || 0));
@@ -848,6 +953,26 @@ if (spaceNameInput) {
 }
 const spaceDeleteBtn = document.getElementById("space-delete");
 if (spaceDeleteBtn) spaceDeleteBtn.addEventListener("click", deleteActiveSpace);
+const spaceUpBtn = document.getElementById("space-up");
+if (spaceUpBtn) spaceUpBtn.addEventListener("click", function () { moveActiveSpace(-1); });
+const spaceDownBtn = document.getElementById("space-down");
+if (spaceDownBtn) spaceDownBtn.addEventListener("click", function () { moveActiveSpace(1); });
+const spaceArchiveBtn = document.getElementById("space-archive");
+if (spaceArchiveBtn) spaceArchiveBtn.addEventListener("click", toggleArchiveActiveSpace);
+const spaceShowArchivedEl = document.getElementById("space-show-archived");
+if (spaceShowArchivedEl) {
+    spaceShowArchivedEl.addEventListener("change", function () {
+        SHOW_ARCHIVED = spaceShowArchivedEl.checked;
+        const current = activeSpaceRecord();
+        if (current && current.archived && !SHOW_ARCHIVED) {
+            ACTIVE_SPACE = null;
+            renderSpaceFilter();
+            load();
+            return;
+        }
+        renderSpaceFilter();
+    });
+}
 
 
 // ---------------------------------------------------------------- 上传 / 视频 / 语义搜索

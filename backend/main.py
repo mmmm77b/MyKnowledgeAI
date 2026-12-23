@@ -1139,9 +1139,11 @@ class SpaceCreate(BaseModel):
 
 
 class SpaceUpdate(BaseModel):
-    """PATCH /spaces/{id} 请求体：只改传了的字段。"""
+    """PATCH /spaces/{id} 请求体：只改传了的字段（名称/说明/排序/归档）。"""
     name: str | None = None
     description: str | None = None
+    sort_order: int | None = None
+    archived: bool | None = None
 
 
 class DocumentSpaceUpdate(BaseModel):
@@ -1150,10 +1152,10 @@ class DocumentSpaceUpdate(BaseModel):
 
 
 @app.get("/spaces")
-def list_spaces(request: Request):
-    """当前用户的知识空间列表（含未分组文档数）。"""
+def list_spaces(request: Request, include_archived: bool = False):
+    """当前用户的知识空间列表（含未分组文档数；默认隐藏已归档空间）。"""
     uid = _uid(request)
-    items = spaces.list_spaces(user_id=uid)
+    items = spaces.list_spaces(user_id=uid, include_archived=include_archived)
     return {
         "total": len(items),
         "ungrouped": spaces.ungrouped_count(user_id=uid),
@@ -1173,11 +1175,12 @@ def create_space(payload: SpaceCreate, request: Request):
 
 @app.patch("/spaces/{space_id}")
 def update_space(space_id: int, payload: SpaceUpdate, request: Request):
-    """修改知识空间名称/说明。"""
+    """修改知识空间名称/说明/排序/归档（只改传了的字段）。"""
     fields = payload.model_dump(exclude_unset=True)
     try:
         space = spaces.update_space(
             space_id, name=fields.get("name"), description=fields.get("description"),
+            sort_order=fields.get("sort_order"), archived=fields.get("archived"),
             user_id=_uid(request),
         )
     except ValueError as exc:

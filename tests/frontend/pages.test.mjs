@@ -102,6 +102,14 @@ test("pages: 侧栏导航覆盖全部 9 个业务页且各页占位一致", () =
     assert.deepEqual([...hrefs].sort(), expected.sort(), "导航项应覆盖除 login.html 外的全部页面");
 });
 
+test("pages: library.html 知识空间工具条包含排序/归档控件", () => {
+    const html = readPage("library.html");
+    for (const id of ["space-filter", "space-up", "space-down", "space-archive",
+                      "space-show-archived", "space-rename", "space-delete"]) {
+        assert.ok(html.includes(`id="${id}"`), `缺少知识空间控件 #${id}`);
+    }
+});
+
 test("pages: 单页内元素 id 不重复", () => {
     for (const page of htmlFiles()) {
         const html = readPage(page);

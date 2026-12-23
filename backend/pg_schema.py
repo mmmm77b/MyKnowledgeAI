@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS spaces (
     name TEXT NOT NULL,
     description TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    sort_order INTEGER DEFAULT 0,
+    archived INTEGER DEFAULT 0,
     UNIQUE (user_id, name)
 );
 
@@ -306,4 +308,5 @@ PG_MIGRATION_ROWS = [
     (25, "embedding_meta: chunks.vector_status/vector_error + embedding_meta 模型版本"),
     (26, "chunk_vec_user: chunk_vec 加 user_id 元数据列（多用户 KNN 过滤）"),
     (27, "crawl_status: 抓取状态落库（多 worker 共享）"),
+    (28, "space_order_archive: spaces.sort_order/archived（排序与归档）"),
 ]

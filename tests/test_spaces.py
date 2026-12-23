@@ -50,6 +50,94 @@ def test_migration_adds_spaces_and_space_id(test_db):
     assert test_db.get_schema_version() >= 24
 
 
+def test_migration_v28_adds_space_sort_and_archived_columns(test_db):
+    assert test_db.get_schema_version() >= 28
+    conn = get_connection()
+    try:
+        cols = [r[1] for r in conn.execute("PRAGMA table_info(spaces)")]
+    finally:
+        conn.close()
+    assert "sort_order" in cols
+    assert "archived" in cols
+
+
+def test_space_sort_order_reorder_and_validation(client):
+    s1 = client.post("/spaces", json={"name": "A"}).json()
+    s2 = client.post("/spaces", json={"name": "B"}).json()
+    s3 = client.post("/spaces", json={"name": "C"}).json()
+    assert [s1["sort_order"], s2["sort_order"], s3["sort_order"]] == [0, 1, 2]
+    assert all(s["archived"] is False for s in (s1, s2, s3))
+
+    # 把 C 排到最前，A/B 依次后移
+    r = client.patch(f"/spaces/{s3['id']}", json={"sort_order": 0})
+    assert r.status_code == 200
+    assert r.json()["sort_order"] == 0
+    assert client.patch(f"/spaces/{s1['id']}", json={"sort_order": 1}).status_code == 200
+    assert client.patch(f"/spaces/{s2['id']}", json={"sort_order": 2}).status_code == 200
+    names = [s["name"] for s in client.get("/spaces").json()["spaces"]]
+    assert names == ["C", "A", "B"]
+
+    # 相同 sort_order 按 id 兜底：B(2) → A(5,id1) → C(5,id3)
+    client.patch(f"/spaces/{s3['id']}", json={"sort_order": 5})
+    client.patch(f"/spaces/{s1['id']}", json={"sort_order": 5})
+    names = [s["name"] for s in client.get("/spaces").json()["spaces"]]
+    assert names == ["B", "A", "C"]
+
+    assert client.patch(f"/spaces/{s3['id']}", json={"sort_order": -1}).status_code == 400
+    assert client.patch(f"/spaces/{s3['id']}", json={"sort_order": 1000001}).status_code == 400
+
+
+def test_space_archive_hides_in_list_but_keeps_full_search(client):
+    sid = client.post("/spaces", json={"name": "归档空间"}).json()["id"]
+    doc = _add_doc("X")
+    client.patch(f"/documents/{doc}/space", json={"space_id": sid})
+
+    r = client.patch(f"/spaces/{sid}", json={"archived": True})
+    assert r.status_code == 200
+    assert r.json()["archived"] is True
+
+    listing = client.get("/spaces").json()
+    assert listing["total"] == 0
+    assert listing["spaces"] == []
+    with_archived = client.get("/spaces", params={"include_archived": 1}).json()
+    assert with_archived["total"] == 1
+    assert with_archived["spaces"][0]["id"] == sid
+    assert with_archived["spaces"][0]["archived"] is True
+
+    # 归档只影响空间管理列表；不传 space_id 的列表/导出/按空间过滤仍包含其中文档
+    all_docs = client.get("/documents").json()
+    assert all_docs["total"] == 1
+    assert all_docs["documents"][0]["id"] == doc
+    assert client.get("/export").json()["documents"][0]["id"] == doc
+    assert client.get("/documents", params={"space_id": sid}).json()["total"] == 1
+
+    # 恢复归档
+    assert client.patch(f"/spaces/{sid}", json={"archived": False}).status_code == 200
+    assert client.get("/spaces").json()["total"] == 1
+
+
+def test_space_archive_validation_and_user_isolation(client, monkeypatch):
+    monkeypatch.setenv("MKAI_AUTH", "1")
+    ha, _ = _register_login(client, "alice")
+    hb, _ = _register_login(client, "bobby")
+
+    sid = client.post("/spaces", json={"name": "Alice 空间"}, headers=ha).json()["id"]
+    sb = client.post("/spaces", json={"name": "Bob 空间"}, headers=hb).json()
+    # 排序号按用户各自从 0 开始
+    assert sb["sort_order"] == 0
+
+    # 非法 archived 值由 Pydantic 校验拒绝
+    assert client.patch(f"/spaces/{sid}", json={"archived": "maybe"}, headers=ha).status_code == 422
+    # 不能归档/排序别人的空间
+    assert client.patch(f"/spaces/{sid}", json={"archived": True}, headers=hb).status_code == 404
+    assert client.patch(f"/spaces/{sid}", json={"sort_order": 9}, headers=hb).status_code == 404
+
+    assert client.patch(f"/spaces/{sid}", json={"archived": True}, headers=ha).status_code == 200
+    assert client.get("/spaces", headers=ha).json()["total"] == 0
+    assert client.get("/spaces", params={"include_archived": 1}, headers=ha).json()["total"] == 1
+    assert client.get("/spaces", params={"include_archived": 1}, headers=hb).json()["total"] == 1
+
+
 def test_spaces_crud_and_validation(client):
     assert client.get("/spaces").json() == {"total": 0, "ungrouped": 0, "spaces": []}
 
