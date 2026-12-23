@@ -1,6 +1,7 @@
 """文件文本抽取（.txt / .pdf / .docx）的测试。"""
 
 import io
+import sys
 import pytest
 
 from backend import doc_parse
@@ -49,6 +50,20 @@ def _make_pdf_bytes(text):
     return bytes(out)
 
 
+def _make_multipage_pdf_bytes(texts):
+    """用 pypdf 把多个单页 PDF 合并成多页 PDF。"""
+    from pypdf import PdfReader, PdfWriter
+
+    writer = PdfWriter()
+    for text in texts:
+        reader = PdfReader(io.BytesIO(_make_pdf_bytes(text)))
+        for page in reader.pages:
+            writer.add_page(page)
+    buf = io.BytesIO()
+    writer.write(buf)
+    return buf.getvalue()
+
+
 def test_extract_txt():
     out = doc_parse.extract_text("a.txt", "你好 AI".encode("utf-8"))
     assert out == "你好 AI"
@@ -86,3 +101,70 @@ def test_unsupported_ext_raises():
 def test_txt_must_be_utf8():
     with pytest.raises(ValueError):
         doc_parse.extract_text("a.txt", b"\xff\xfe\x00bad")
+
+
+def test_max_pdf_pages_env(monkeypatch):
+    monkeypatch.delenv("MKAI_MAX_PDF_PAGES", raising=False)
+    assert doc_parse._max_pdf_pages() == 200
+    monkeypatch.setenv("MKAI_MAX_PDF_PAGES", "0")
+    assert doc_parse._max_pdf_pages() == 200
+    monkeypatch.setenv("MKAI_MAX_PDF_PAGES", "abc")
+    assert doc_parse._max_pdf_pages() == 200
+    monkeypatch.setenv("MKAI_MAX_PDF_PAGES", "5")
+    assert doc_parse._max_pdf_pages() == 5
+
+
+def test_extract_pdf_limits_pages(monkeypatch):
+    data = _make_multipage_pdf_bytes(["PAGE ONE", "PAGE TWO", "PAGE THREE"])
+    monkeypatch.setattr(doc_parse, "_extract_pdf_tables", lambda data: "")
+    monkeypatch.setenv("MKAI_MAX_PDF_PAGES", "2")
+    out = doc_parse.extract_text("a.pdf", data)
+    assert "PAGE ONE" in out
+    assert "PAGE TWO" in out
+    assert "PAGE THREE" not in out
+    assert "【文档共 3 页，仅解析前 2 页】" in out
+
+
+def test_extract_pdf_under_limit_has_no_note(monkeypatch):
+    data = _make_multipage_pdf_bytes(["PAGE ONE", "PAGE TWO"])
+    monkeypatch.setattr(doc_parse, "_extract_pdf_tables", lambda data: "")
+    out = doc_parse.extract_text("a.pdf", data)
+    assert "PAGE ONE" in out and "PAGE TWO" in out
+    assert "仅解析前" not in out
+
+
+def test_ocr_pdf_limits_pages(monkeypatch):
+    calls = []
+
+    class _FakePage:
+        def to_image(self, **kwargs):
+            return type("Img", (), {"original": object()})()
+
+    class _FakePdf:
+        pages = [_FakePage() for _ in range(4)]
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    class _FakePdfplumber:
+        @staticmethod
+        def open(_data):
+            return _FakePdf()
+
+    class _FakeTess:
+        @staticmethod
+        def image_to_string(img):
+            calls.append(img)
+            return f"ocr-{len(calls)}"
+
+    monkeypatch.setitem(sys.modules, "pdfplumber", _FakePdfplumber)
+    monkeypatch.setitem(sys.modules, "pytesseract", _FakeTess)
+    monkeypatch.setenv("MKAI_MAX_OCR_PAGES", "2")
+    out = doc_parse._ocr_pdf(b"fake")
+    assert len(calls) == 2
+    assert "ocr-1" in out and "ocr-2" in out
+    assert "ocr-3" not in out
+    assert "【文档共 4 页，仅 OCR 前 2 页】" in out

@@ -4,9 +4,31 @@ PDF 用 pypdf，docx 用 python-docx（都是纯 Python，没系统依赖）。
 字幕 (.srt/.vtt) 转成带时间戳的文本（见 video_source）。
 """
 
+import os
 from pathlib import Path
 
 SUPPORTED_EXTS = (".txt", ".pdf", ".docx", ".md", ".srt", ".vtt", ".png", ".jpg", ".jpeg")
+
+
+def _env_positive_int(name: str, default: int) -> int:
+    raw = (os.environ.get(name) or "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+def _max_pdf_pages() -> int:
+    """单个 PDF 最多解析多少页（环境变量 MKAI_MAX_PDF_PAGES，默认 200）。"""
+    return _env_positive_int("MKAI_MAX_PDF_PAGES", 200)
+
+
+def _max_ocr_pages() -> int:
+    """扫描版 PDF 最多 OCR 多少页（环境变量 MKAI_MAX_OCR_PAGES，默认 20）。"""
+    return _env_positive_int("MKAI_MAX_OCR_PAGES", 20)
 
 
 def _extract_subtitle(data: bytes) -> str:
@@ -50,8 +72,11 @@ def _extract_pdf_tables(data: bytes) -> str:
 
     out = []
     try:
+        max_pages = _max_pdf_pages()
         with pdfplumber.open(io.BytesIO(data)) as pdf:
-            for page in pdf.pages:
+            for i, page in enumerate(pdf.pages):
+                if i >= max_pages:
+                    break
                 for table in (page.extract_tables() or []):
                     text = _format_table(table)
                     if text.strip():
@@ -76,9 +101,15 @@ def _ocr_pdf(data: bytes) -> str:
     parts = []
     try:
         with pdfplumber.open(io.BytesIO(data)) as pdf:
-            for page in pdf.pages:
+            total = len(pdf.pages)
+            max_pages = _max_ocr_pages()
+            for i, page in enumerate(pdf.pages):
+                if i >= max_pages:
+                    break
                 img = page.to_image(resolution=150).original
                 parts.append(pytesseract.image_to_string(img) or "")
+        if total > max_pages:
+            parts.append(f"【文档共 {total} 页，仅 OCR 前 {max_pages} 页】")
     except Exception:
         return ""
     return "\n\n".join(p.strip() for p in parts if p.strip())
@@ -138,8 +169,12 @@ def _extract_pdf(data: bytes) -> str:
 
     import io
     reader = PdfReader(io.BytesIO(data))
+    total = len(reader.pages)
+    max_pages = _max_pdf_pages()
     parts = []
-    for page in reader.pages:
+    for i, page in enumerate(reader.pages):
+        if i >= max_pages:
+            break
         try:
             parts.append(page.extract_text() or "")
         except Exception:
@@ -156,6 +191,9 @@ def _extract_pdf(data: bytes) -> str:
         ocr = _ocr_pdf(data)
         if ocr.strip():
             return ocr
+    if total > max_pages:
+        note = f"【文档共 {total} 页，仅解析前 {max_pages} 页】"
+        text = (text + "\n\n" + note).strip() if text.strip() else note
     return text
 
 
