@@ -1216,6 +1216,105 @@ async function loadTags() {
 }
 
 
+// ---------------------------------------------------------------- 标签管理（重命名/删除）
+
+const tagManageToggle = document.getElementById("tag-manage-toggle");
+const tagManagePanel = document.getElementById("tag-manage-panel");
+const tagManageMsg = document.getElementById("tag-manage-msg");
+const tagOldInput = document.getElementById("tag-old");
+const tagNewInput = document.getElementById("tag-new");
+const tagDeleteInput = document.getElementById("tag-delete");
+
+
+function setTagManageMsg(text, isErr) {
+    if (!tagManageMsg) return;
+    tagManageMsg.textContent = text || "";
+    tagManageMsg.style.color = isErr ? "#b91c1c" : "#15803d";
+}
+
+
+async function renameTag() {
+    const oldName = (tagOldInput ? tagOldInput.value : "").trim();
+    const newName = (tagNewInput ? tagNewInput.value : "").trim();
+    if (!oldName) {
+        setTagManageMsg("请输入要重命名的旧标签", true);
+        return;
+    }
+    if (!newName) {
+        setTagManageMsg("请输入新标签名", true);
+        return;
+    }
+    try {
+        const resp = await fetch(API + "/tags/rename", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ old: oldName, new: newName }),
+        });
+        let data = {};
+        try { data = await resp.json(); } catch (e) {}
+        if (!resp.ok) throw new Error(data.detail || ("HTTP " + resp.status));
+        let text = "已重命名标签：" + data.old + " → " + data.new +
+            "（影响 " + (data.affected || 0) + " 篇）";
+        if (data.limited) text += "，超限跳过 " + data.limited + " 篇";
+        setTagManageMsg(text, false);
+        if (data.affected && ACTIVE_TAG &&
+            ACTIVE_TAG.toLowerCase() === oldName.toLowerCase()) {
+            ACTIVE_TAG = newName;
+        }
+        if (tagOldInput) tagOldInput.value = "";
+        if (tagNewInput) tagNewInput.value = "";
+        await load();
+    } catch (error) {
+        setTagManageMsg("重命名失败：" + error.message, true);
+    }
+}
+
+
+async function deleteTag() {
+    const name = (tagDeleteInput ? tagDeleteInput.value : "").trim();
+    if (!name) {
+        setTagManageMsg("请输入要删除的标签", true);
+        return;
+    }
+    if (!confirm("从所有文档移除标签「" + name + "」？")) return;
+    try {
+        const resp = await fetch(API + "/tags/delete", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ tag: name }),
+        });
+        let data = {};
+        try { data = await resp.json(); } catch (e) {}
+        if (!resp.ok) throw new Error(data.detail || ("HTTP " + resp.status));
+        setTagManageMsg("已删除标签：" + data.tag + "（影响 " +
+            (data.affected || 0) + " 篇）", false);
+        if (ACTIVE_TAG && ACTIVE_TAG.toLowerCase() === name.toLowerCase()) {
+            ACTIVE_TAG = "";
+        }
+        if (tagDeleteInput) tagDeleteInput.value = "";
+        await load();
+    } catch (error) {
+        setTagManageMsg("删除失败：" + error.message, true);
+    }
+}
+
+
+if (tagManageToggle && tagManagePanel) {
+    tagManageToggle.addEventListener("click", function () {
+        const show = tagManagePanel.style.display === "none";
+        tagManagePanel.style.display = show ? "flex" : "none";
+        if (show && ACTIVE_TAG) {
+            if (tagOldInput) tagOldInput.value = ACTIVE_TAG;
+            if (tagDeleteInput) tagDeleteInput.value = ACTIVE_TAG;
+        }
+    });
+}
+const tagRenameBtn = document.getElementById("tag-rename-btn");
+if (tagRenameBtn) tagRenameBtn.addEventListener("click", renameTag);
+const tagDeleteBtn = document.getElementById("tag-delete-btn");
+if (tagDeleteBtn) tagDeleteBtn.addEventListener("click", deleteTag);
+
+
 // ---------------------------------------------------------------- 加载
 
 async function load(append, skipOpen) {

@@ -1406,6 +1406,119 @@ def list_tags(request: Request, limit: int = 50):
     }
 
 
+class TagRenameIn(BaseModel):
+    old: str = ""
+    new: str = ""
+
+
+class TagDeleteIn(BaseModel):
+    tag: str = ""
+
+
+def _normalize_tag_name(value):
+    return " ".join(str(value or "").split()).strip()
+
+
+def _note_tag_list(note):
+    raw = note.get("tags")
+    if not isinstance(raw, list):
+        return []
+    tags = []
+    seen = set()
+    for item in raw:
+        name = _normalize_tag_name(item)
+        if not name or name.lower() in seen:
+            continue
+        seen.add(name.lower())
+        tags.append(name)
+    return tags
+
+
+def _rewrite_tags_for_user(uid, transform):
+    """遍历当前用户文档的 note.tags 并按 transform(tags) 写回，返回 (affected, limited)。"""
+    affected = 0
+    limited = 0
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT id, summary FROM documents WHERE user_id = ? "
+            "AND summary IS NOT NULL AND summary != ''",
+            (uid,),
+        ).fetchall()
+        for row in rows:
+            note = _parse_note(row["summary"]) or {}
+            existing = _note_tag_list(note)
+            merged, changed, over_limit = transform(existing)
+            if over_limit:
+                limited += 1
+                continue
+            if not changed or merged == existing:
+                continue
+            note["tags"] = merged
+            conn.execute(
+                "UPDATE documents SET summary = ? WHERE id = ? AND user_id = ?",
+                (json.dumps(note, ensure_ascii=False), row["id"], uid),
+            )
+            affected += 1
+        conn.commit()
+    finally:
+        conn.close()
+    return affected, limited
+
+
+@app.post("/tags/rename")
+def rename_tag(payload: TagRenameIn, request: Request):
+    """把当前用户文档里的某个标签改名（忽略大小写匹配，自动去重合并）。"""
+    old = _normalize_tag_name(payload.old)
+    new = _normalize_tag_name(payload.new)
+    if not old:
+        raise HTTPException(status_code=400, detail="旧标签不能为空")
+    if not new:
+        raise HTTPException(status_code=400, detail="新标签不能为空")
+    if len(new) > MAX_TAG_LEN:
+        raise HTTPException(
+            status_code=400, detail=f"单个标签不能超过 {MAX_TAG_LEN} 个字符"
+        )
+    old_lower = old.lower()
+
+    def transform(tags):
+        if old == new:
+            return tags, False, False
+        merged = []
+        changed = False
+        for tag in tags:
+            if tag.lower() == old_lower:
+                target = new
+                changed = True
+            else:
+                target = tag
+            if not any(existing.lower() == target.lower() for existing in merged):
+                merged.append(target)
+        if len(merged) > MAX_BULK_TAGS:
+            return merged, changed, True
+        return merged, changed, False
+
+    affected, limited = _rewrite_tags_for_user(_uid(request), transform)
+    return {"ok": True, "old": old, "new": new,
+            "affected": affected, "limited": limited}
+
+
+@app.post("/tags/delete")
+def delete_tag(payload: TagDeleteIn, request: Request):
+    """从当前用户所有文档的 note.tags 里移除某个标签（忽略大小写）。"""
+    name = _normalize_tag_name(payload.tag)
+    if not name:
+        raise HTTPException(status_code=400, detail="标签不能为空")
+    target_lower = name.lower()
+
+    def transform(tags):
+        merged = [tag for tag in tags if tag.lower() != target_lower]
+        return merged, len(merged) != len(tags), False
+
+    affected, _ = _rewrite_tags_for_user(_uid(request), transform)
+    return {"ok": True, "tag": name, "affected": affected}
+
+
 class SpaceCreate(BaseModel):
     """POST /spaces 请求体：空间名称 + 可选说明。"""
     name: str
