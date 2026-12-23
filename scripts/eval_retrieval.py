@@ -30,6 +30,7 @@ EVAL_SET = ROOT / "data" / "eval_set.json"
 CATEGORY_LABELS = {
     "article_facts": "采集文章事实",
     "technical_reference": "技术原理/实操",
+    "work_docs": "个人工作文档",
     "out_of_scope": "越界负例",
     "uncategorized": "未分类",
 }

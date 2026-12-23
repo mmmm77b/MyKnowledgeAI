@@ -220,6 +220,74 @@ HTTPS 目前是示例配置（docker/nginx.ssl.conf.example），要用真证书
 本项目已做：外部内容包裹、MCP 白名单、按 user_id 隔离、统一错误体。待做：fetch_url 的 SSRF 校验、登录失败限流、token 吊销。"""),
 ]
 
+# 个人工作文档场景语料（round 79）：会议纪要、个人 README、需求文档、ADR、发布检查清单。
+# 与 data/eval_set.json 的 work_docs 题配套，标题唯一、可幂等重复运行。
+WORK_DOCS = [
+    ("项目周会纪要：知识库检索优化", """项目周会纪要（2026-12-22，参与人：王敏、李强、陈晨）
+一、会议目标：讨论知识库检索优化的下一阶段安排，确认灰度发布与回滚方案。
+二、讨论结论：
+1. 排序优化：在 RRF 融合后增加重排超时保护，超时回退原顺序；评测集使用 hit@k 与 MRR 复核。
+2. 行动项：
+   - 王敏 负责补充个人工作文档评估题，截止时间本周五。
+   - 李强 负责把抓取状态写入 crawl_status 表，截止时间下周三。
+   - 陈晨 负责整理发布检查清单，截止时间下周一。
+3. 灰度与回滚：先对 10% 的本地用户开启新检索策略，观察一天；若平均耗时上升超过 50% 或负例泄漏增加，立即回滚到旧配置，回滚操作由李强执行并在群里同步。
+三、验收标准：76 题评估集 hit@k 不下降、负例泄漏率为 0、P95 延迟无明显恶化。"""),
+
+    ("个人 README：本地知识库使用约定", """个人 README（本地知识库）
+数据目录：默认是项目下 data/，可用环境变量 MKAI_DATA_DIR 指向其他目录；打包版数据在 %APPDATA%\\MyKnowledgeAI\\data。
+备份：每周日 02:00 自动做一次 SQLite 一致性备份，保留最近 10 份；手动备份入口在设置页「数据库」区块。
+上传约定：单个文件不超过 20MB（MKAI_MAX_UPLOAD_MB 可调）；PDF 默认最多解析 200 页，扫描版最多 OCR 20 页。
+空间命名：知识空间按「领域-项目」命名，例如「工作-知识库」；归档空间不要在名称里加前缀，用归档标记区分。
+日常使用：先看热点榜再收录，问答页优先用「全部知识」范围；每周五花 10 分钟清理重复标签。"""),
+
+    ("需求文档：检索耗时优化（Q4）", """需求文档：检索耗时优化（Q4）
+背景：用户反馈问答首字出现偏慢，检索阶段偶发超过 3 秒。
+目标：将检索阶段 P95 耗时从 3.2 秒降到 1 秒以内；重排调用超时上限 20 秒，超时回退原候选顺序。
+方案：1）重排候选上限设为 12 条；2）同 query 与候选组合使用 TTL 缓存（10 分钟）；3）缓存命中率验收目标不低于 60%。
+验收标准：评估集 hit@k 不下降、P95 检索耗时小于 1 秒、缓存命中率达到 60%；灰度期间每天查看一次 /metrics/retrieval。
+风险与回退：重排模型不可用时保持原顺序返回，不阻塞问答；若耗时反而上升，关闭重排开关 MKAI_RERANK=0 即可回退。"""),
+
+    ("架构决策记录 ADR-001：检索评估口径", """架构决策记录 ADR-001：检索评估口径
+状态：已采纳（2026-12-23）
+背景：检索质量需要可量化对比，不同轮次的改动必须用同一把尺子。
+决策：评估指标固定为 hit@k、hit@1 与 MRR，并单独统计负例泄漏率（top1 与 topK）；评估集版本升级时保留旧题并只追加新题，题量从 76 题扩到 88 题（新增个人工作文档场景 8 题与生活负例 4 题）。
+理由：hit@k 衡量召回、MRR 衡量排序质量，负例泄漏率衡量拒答边界；三者结合避免只刷命中率。
+后果：每次改检索策略前后都要跑 scripts/eval_retrieval.py，用 --ids 分批回归并记录基线；评估输出不包含片段正文。"""),
+
+    ("发布检查清单 Release Checklist", """发布检查清单（Release Checklist）
+每次发布前逐项确认：
+1. 代码：检查 git 基线，确保工作区没有未提交改动。
+2. 测试：跑全量 pytest（离线，655+ 用例），前端跑 node --check 与 node --test。
+3. 数据库：确认 MIGRATIONS 最新版本与 pg_schema 的 PG_MIGRATION_ROWS 一致，迁移前自动备份。
+4. 配置：新增环境变量写入 README 环境变量表与项目文档。
+5. 发布后：查看 /health 与 /metrics，确认 5 分钟内没有错误日志激增；需要回滚时按升级回滚手册执行。"""),
+
+    ("季度复盘：个人知识库迭代记录", """季度复盘：个人知识库迭代记录
+回顾：从 2026-12 起按长期总目标小步迭代，累计完成 70 多轮，每轮都跑全量 pytest 与前端检查。
+做得好的：检索评估集从 10 题扩到 88 题，混合检索和引用溯源稳定；错误响应不再外泄异常；抓取状态与多 worker 共享。
+待改进：Agent 真实回归要分批跑，避免一次跑全量拖慢本机；个人工作文档语料偏少，下季度首要目标是补齐工作场景语料与负例。
+经验教训：先完善已有功能，再考虑新功能；每次改动都要更新 CHANGELOG 与交接文档，方便下一轮接手。"""),
+]
+
+
+def all_documents():
+    """评估语料全集：原有 20 篇 + 个人工作文档 6 篇（标题唯一）。"""
+    return list(CORPUS) + list(WORK_DOCS)
+
+
+def select_new_documents(existing_titles, documents=None):
+    """按标题幂等挑选尚未入库的语料（同标题已存在则跳过，同一批重复标题只取第一条）。"""
+    docs = all_documents() if documents is None else list(documents)
+    seen = set(existing_titles or ())
+    new_docs = []
+    for title, text in docs:
+        if title in seen:
+            continue
+        seen.add(title)
+        new_docs.append((title, text))
+    return new_docs
+
 HEADERS = {
     "检索增强生成 RAG 入门": ["RAG", "检索增强生成", "chunk", "分块", "hit@k", "MRR"],
     "向量数据库与相似度检索": ["向量数据库", "ANN", "HNSW", "pgvector", "sqlite-vec"],
@@ -247,11 +315,10 @@ HEADERS = {
 def main():
     conn = get_connection()
     existing = {r["title"] for r in conn.execute("SELECT title FROM documents")}
-    added = skipped = 0
-    for title, text in CORPUS:
-        if title in existing:
-            skipped += 1
-            continue
+    docs = all_documents()
+    new_docs = select_new_documents(existing)
+    added = 0
+    for title, text in new_docs:
         cur = conn.execute(
             "INSERT INTO documents (filename, content, title, user_id) VALUES (?, ?, ?, 0)",
             (title + ".md", text, title),
@@ -261,7 +328,8 @@ def main():
         print(f"  + {title}（{n_chunks} chunks）")
         added += 1
     conn.close()
-    print(f"\n完成：新增 {added} 篇，跳过 {skipped} 篇（已存在）")
+    skipped = len(docs) - len(new_docs)
+    print(f"\n完成：语料 {len(docs)} 篇，新增 {added} 篇，跳过 {skipped} 篇（已存在）")
 
 
 if __name__ == "__main__":

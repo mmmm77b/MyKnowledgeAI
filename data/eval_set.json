@@ -1,6 +1,6 @@
 {
-  "version": 4,
-  "description": "检索评估集：按采集文章事实、技术原理/实操、越界负例分组；统计 hit@k / MRR 和负例泄漏率。",
+  "version": 5,
+  "description": "检索评估集：按采集文章事实、技术原理/实操、个人工作文档、越界负例分组；统计 hit@k / MRR 和负例泄漏率。",
   "items": [
     {
       "question": "Hyper3D Low-Poly 是什么，能做什么？",
@@ -569,6 +569,104 @@
       "forbidden_keywords": [
         "发动机",
         "机油"
+      ],
+      "category": "out_of_scope"
+    },
+    {
+      "question": "知识库检索优化里王敏负责的行动项和截止时间是什么？",
+      "expect_keywords": [
+        "王敏",
+        "周五"
+      ],
+      "category": "work_docs"
+    },
+    {
+      "question": "周会确定的灰度比例和回滚触发条件是什么？",
+      "expect_keywords": [
+        "10%",
+        "回滚"
+      ],
+      "category": "work_docs"
+    },
+    {
+      "question": "个人知识库的自动备份在什么时间，保留几份？",
+      "expect_keywords": [
+        "每周日",
+        "10 份"
+      ],
+      "category": "work_docs"
+    },
+    {
+      "question": "本地知识库的数据目录可以用哪个环境变量覆盖？",
+      "expect_keywords": [
+        "MKAI_DATA_DIR"
+      ],
+      "category": "work_docs"
+    },
+    {
+      "question": "检索耗时优化需求里 P95 的目标是多少？",
+      "expect_keywords": [
+        "P95",
+        "1 秒"
+      ],
+      "category": "work_docs"
+    },
+    {
+      "question": "检索耗时优化需求的缓存命中率验收目标是多少？",
+      "expect_keywords": [
+        "60%"
+      ],
+      "category": "work_docs"
+    },
+    {
+      "question": "ADR-001 为什么用 hit@k 和 MRR 作为检索评估指标？",
+      "expect_keywords": [
+        "hit@k",
+        "MRR"
+      ],
+      "category": "work_docs"
+    },
+    {
+      "question": "发布检查清单要求发布前跑哪些测试命令？",
+      "expect_keywords": [
+        "pytest",
+        "node --check"
+      ],
+      "category": "work_docs"
+    },
+    {
+      "question": "怎么判断新鲜鸡蛋还能不能吃？",
+      "negative": true,
+      "forbidden_keywords": [
+        "鸡蛋",
+        "新鲜"
+      ],
+      "category": "out_of_scope"
+    },
+    {
+      "question": "护照过期了怎么申请延期？",
+      "negative": true,
+      "forbidden_keywords": [
+        "护照",
+        "延期"
+      ],
+      "category": "out_of_scope"
+    },
+    {
+      "question": "猫粮怎么选才不容易软便？",
+      "negative": true,
+      "forbidden_keywords": [
+        "猫粮",
+        "软便"
+      ],
+      "category": "out_of_scope"
+    },
+    {
+      "question": "瑜伽初学者每天应该练多久？",
+      "negative": true,
+      "forbidden_keywords": [
+        "瑜伽",
+        "初学者"
       ],
       "category": "out_of_scope"
     }

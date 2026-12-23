@@ -120,20 +120,30 @@ def test_summarize_news_coverage_handles_empty_window(ev):
 
 def test_eval_set_file_is_valid(ev):
     data = ev.load_eval_set(ROOT / "data" / "eval_set.json")
-    assert len(data["items"]) >= 5
+    assert data["version"] == 5
+    assert len(data["items"]) == 88
     assert Counter(item.get("category") for item in data["items"]) == {
         "article_facts": 30,
         "technical_reference": 36,
-        "out_of_scope": 10,
+        "work_docs": 8,
+        "out_of_scope": 14,
     }
+    questions = [item.get("question") for item in data["items"]]
+    assert len(questions) == len(set(questions)), "评估题 question 不应重复"
+    allowed = {"article_facts", "technical_reference", "work_docs", "out_of_scope"}
     for it in data["items"]:
         assert it.get("question")
-        assert it.get("category") in {"article_facts", "technical_reference", "out_of_scope"}
+        assert it.get("category") in allowed
         # 正例要有 expect_keywords；负例（negative=true）要有 forbidden_keywords
         if it.get("negative"):
             assert it.get("forbidden_keywords")
         else:
             assert it.get("expect_keywords")
+    # 个人工作文档场景都是正例，越界负例 14 题里 10 个旧负例 + 4 个新生活负例
+    assert all(not it.get("negative") for it in data["items"] if it["category"] == "work_docs")
+    assert sum(1 for it in data["items"]
+               if it["category"] == "out_of_scope" and it.get("negative")) == 14
+    assert ev.CATEGORY_LABELS.get("work_docs") == "个人工作文档"
 
 
 def test_match_keyword_returns_rank_and_original_keyword(ev):
