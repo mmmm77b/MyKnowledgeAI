@@ -133,6 +133,107 @@ def test_extract_pdf_under_limit_has_no_note(monkeypatch):
     assert "仅解析前" not in out
 
 
+def _fake_mixed_ocr(monkeypatch, calls):
+    def fake_ocr(data, warnings=None, stats=None, pages=None):
+        calls.append(list(pages or []))
+        if stats is not None:
+            stats["ocr"] = True
+        return "\n\n".join(f"OCR-PAGE-{p}" for p in (pages or []))
+
+    monkeypatch.setattr(doc_parse, "_ocr_pdf", fake_ocr)
+    monkeypatch.setattr(doc_parse, "_extract_pdf_tables", lambda data: "")
+
+
+def test_mixed_pdf_ocr_only_missing_pages(monkeypatch):
+    first = "Page one contains enough Latin characters to be treated as text."
+    third = "Page three also has plenty of readable text for extraction."
+    data = _make_multipage_pdf_bytes([first, "", third])
+    calls = []
+    _fake_mixed_ocr(monkeypatch, calls)
+
+    text, meta = doc_parse.extract_text_with_meta("mixed.pdf", data)
+
+    assert calls == [[2]]          # 只 OCR 空白缺文本的第 2 页
+    assert "OCR-PAGE-2" in text
+    assert text.index("Page one") < text.index("OCR-PAGE-2") < text.index("Page three")
+    assert meta["ocr"] is True
+    assert meta["pages"] == 3
+    assert not any("缺少文本" in w for w in meta["warnings"])
+
+
+def test_mixed_pdf_ocr_respects_max_ocr_pages(monkeypatch):
+    first = "Page one contains enough Latin characters to be treated as text."
+    fourth = "Page four also has plenty of readable text for extraction."
+    data = _make_multipage_pdf_bytes([first, "", "", fourth])
+    calls = []
+    _fake_mixed_ocr(monkeypatch, calls)
+    monkeypatch.setenv("MKAI_MAX_OCR_PAGES", "1")
+
+    text, meta = doc_parse.extract_text_with_meta("mixed.pdf", data)
+
+    assert calls == [[2]]          # 缺文本页 2/3 只 OCR 前 1 页
+    assert "OCR-PAGE-2" in text
+    assert "OCR-PAGE-3" not in text
+    assert "【共 2 页缺少文本，仅 OCR 前 1 页】" in text
+    assert any("MKAI_MAX_OCR_PAGES" in w for w in meta["warnings"])
+    assert meta["ocr"] is True
+
+
+def test_pdf_short_text_page_is_ocr_replaced(monkeypatch):
+    second = "Page two contains enough Latin characters to be treated as text."
+    data = _make_multipage_pdf_bytes(["Title", second])
+    calls = []
+    _fake_mixed_ocr(monkeypatch, calls)
+
+    text, meta = doc_parse.extract_text_with_meta("short.pdf", data)
+
+    assert calls == [[1]]          # 有效字符少于阈值的第 1 页会补 OCR
+    assert "OCR-PAGE-1" in text
+    assert "Title" not in text
+    assert "Page two" in text
+    assert meta["ocr"] is True
+
+
+def test_ocr_pdf_only_requested_pages(monkeypatch):
+    calls = []
+
+    class _FakePage:
+        def __init__(self, marker):
+            self.marker = marker
+
+        def to_image(self, **kwargs):
+            return type("Img", (), {"original": self.marker})()
+
+    class _FakePdf:
+        pages = [_FakePage("P1"), _FakePage("P2"), _FakePage("P3")]
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    class _FakePdfplumber:
+        @staticmethod
+        def open(_data):
+            return _FakePdf()
+
+    class _FakeTess:
+        @staticmethod
+        def image_to_string(img):
+            calls.append(img)
+            return f"ocr-{img}"
+
+    monkeypatch.setitem(sys.modules, "pdfplumber", _FakePdfplumber)
+    monkeypatch.setitem(sys.modules, "pytesseract", _FakeTess)
+
+    out = doc_parse._ocr_pdf(b"fake", pages=[1, 3])
+
+    assert calls == ["P1", "P3"]
+    assert "ocr-P1" in out and "ocr-P3" in out and "ocr-P2" not in out
+    assert "仅 OCR 前" not in out
+
+
 def test_ocr_pdf_limits_pages(monkeypatch):
     calls = []
 

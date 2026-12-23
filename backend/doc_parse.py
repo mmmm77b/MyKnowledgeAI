@@ -36,6 +36,10 @@ def _max_ocr_pages() -> int:
     return _env_positive_int("MKAI_MAX_OCR_PAGES", 20)
 
 
+# 单页有效字符数低于该值视为「缺文本页」（扫描页/纯图片页），混合 PDF 只 OCR 这些页
+OCR_MIN_PAGE_CHARS = 20
+
+
 def _extract_subtitle(data: bytes) -> str:
     """字幕文件 -> 带时间戳的文本。"""
     from backend.video_source import parse_subtitle_text, subtitle_to_text
@@ -113,8 +117,12 @@ def _extract_pdf_tables(data: bytes, warnings=None, stats=None) -> str:
     return "\n\n".join(out)
 
 
-def _ocr_pdf(data: bytes, warnings=None, stats=None) -> str:
-    """扫描版 PDF（抽不到文本时）→ 用 pytesseract OCR；失败写 warning 并返回 ""。"""
+def _ocr_pdf(data: bytes, warnings=None, stats=None, pages=None) -> str:
+    """扫描版/缺文本页 → 用 pytesseract OCR。
+
+    pages 为 1-based 页码列表时只 OCR 这些页（混合 PDF 逐页 OCR），
+    不传则 OCR 全部页；两者都受 MKAI_MAX_OCR_PAGES 限制。失败写 warning 并返回 ""。
+    """
     try:
         import pytesseract
         import pdfplumber
@@ -129,15 +137,30 @@ def _ocr_pdf(data: bytes, warnings=None, stats=None) -> str:
         with pdfplumber.open(io.BytesIO(data)) as pdf:
             total = len(pdf.pages)
             max_pages = _max_ocr_pages()
-            for i, page in enumerate(pdf.pages):
-                if i >= max_pages:
-                    break
-                img = page.to_image(resolution=150).original
+            if pages is None:
+                targets = list(range(1, total + 1))
+                limited_note = f"【文档共 {total} 页，仅 OCR 前 {max_pages} 页】"
+                limited_warning = f"扫描版 PDF 共 {total} 页，仅 OCR 前 {max_pages} 页"
+            else:
+                targets = sorted({
+                    int(p) for p in pages
+                    if isinstance(p, int) and 1 <= p <= total
+                })
+                limited_note = (
+                    f"【共 {len(targets)} 页缺少文本，仅 OCR 前 {max_pages} 页】"
+                )
+                limited_warning = (
+                    f"PDF 有 {len(targets)} 页缺少文本，仅 OCR 前 {max_pages} 页"
+                    f"（受 MKAI_MAX_OCR_PAGES 限制）"
+                )
+            selected = targets[:max_pages]
+            for page_no in selected:
+                img = pdf.pages[page_no - 1].to_image(resolution=150).original
                 parts.append(pytesseract.image_to_string(img) or "")
-        if total > max_pages:
-            parts.append(f"【文档共 {total} 页，仅 OCR 前 {max_pages} 页】")
-            if warnings is not None:
-                warnings.append(f"扫描版 PDF 共 {total} 页，仅 OCR 前 {max_pages} 页")
+            if len(targets) > max_pages:
+                parts.append(limited_note)
+                if warnings is not None:
+                    warnings.append(limited_warning)
     except Exception as exc:
         if warnings is not None:
             warnings.append(f"PDF OCR 失败：{type(exc).__name__}")
@@ -148,13 +171,21 @@ def _ocr_pdf(data: bytes, warnings=None, stats=None) -> str:
     return text
 
 
-def _call_pdf_helper(fn, data: bytes, warnings, stats):
-    """调用 PDF 辅助函数；兼容测试里 monkeypatch 的单参数 lambda。"""
-    for args in ((data, warnings, stats), (data, warnings), (data,)):
+def _call_pdf_helper(fn, data: bytes, warnings, stats, pages=None):
+    """调用 PDF 辅助函数；兼容测试里 monkeypatch 的单参数 lambda / 无 pages 假函数。"""
+    candidates = []
+    if pages is not None:
+        candidates.append(((data, warnings, stats), {"pages": pages}))
+    candidates.extend([
+        ((data, warnings, stats), {}),
+        ((data, warnings), {}),
+        ((data,), {}),
+    ])
+    for args, kwargs in candidates:
         try:
-            return fn(*args)
+            return fn(*args, **kwargs)
         except TypeError:
-            if len(args) == 1:
+            if args == (data,):
                 raise
 
 
@@ -219,9 +250,8 @@ def _extract_pdf_with_meta(data: bytes):
     reader = PdfReader(io.BytesIO(data))
     total = len(reader.pages)
     max_pages = _max_pdf_pages()
-    parts = []
+    page_texts = []
     failed_pages = []
-    empty_pages = []
     for i, page in enumerate(reader.pages):
         if i >= max_pages:
             break
@@ -230,37 +260,64 @@ def _extract_pdf_with_meta(data: bytes):
         except Exception:
             failed_pages.append(i + 1)
             page_text = ""
-        if page_text.strip():
-            parts.append(page_text)
-        else:
-            empty_pages.append(i + 1)
-    text = "\n\n".join(p for p in parts if p.strip())
+        page_texts.append(page_text)
     if failed_pages:
         shown = "、".join(str(p) for p in failed_pages[:10])
         if len(failed_pages) > 10:
             shown += " 等"
         warnings.append(f"第 {shown} 页文本抽取失败")
 
+    # 逐页文本量判断：空白/有效字符过少的页视为缺文本页（混合 PDF 只 OCR 这些页）
+    ocr_candidates = [
+        index + 1
+        for index, page_text in enumerate(page_texts)
+        if len(re.sub(r"\s+", "", page_text)) < OCR_MIN_PAGE_CHARS
+    ]
+    max_ocr = _max_ocr_pages()
+    ocr_targets = ocr_candidates[:max_ocr]
+    ocr_limited = ocr_candidates[max_ocr:]
+    ocr_used = False
+    if ocr_candidates and len(ocr_candidates) == len(page_texts):
+        # 全部页都缺文本（扫描版 PDF）：一次 OCR 按页顺序拼接
+        ocr = _call_pdf_helper(_ocr_pdf, data, warnings, stats, pages=ocr_targets)
+        if ocr.strip():
+            page_texts = [ocr]
+            ocr_used = True
+    elif ocr_targets:
+        # 混合 PDF：只 OCR 缺文本页，OCR 文本按原页码替换/回填
+        for page_no in ocr_targets:
+            ocr_page = _call_pdf_helper(
+                _ocr_pdf, data, warnings, stats, pages=[page_no]
+            )
+            if ocr_page and ocr_page.strip() and page_no - 1 < len(page_texts):
+                page_texts[page_no - 1] = ocr_page.strip()
+                ocr_used = True
+    text = "\n\n".join(p.strip() for p in page_texts if p.strip())
+    if ocr_limited:
+        note = f"【共 {len(ocr_candidates)} 页缺少文本，仅 OCR 前 {max_ocr} 页】"
+        text = (text + "\n\n" + note).strip() if text.strip() else note
+        warnings.append(
+            f"PDF 有 {len(ocr_candidates)} 页缺少文本，仅 OCR 前 {max_ocr} 页"
+            f"（受 MKAI_MAX_OCR_PAGES 限制）"
+        )
+    elif ocr_candidates and not ocr_used:
+        warnings.append(
+            f"有 {len(ocr_candidates)} 页缺少文本（未成功 OCR，可能为扫描页）"
+        )
+
     # 表格：pdfplumber 抽出来拼成 "a | b" 文本（pypdf 只给纯文本流，表格会散）
     tables = _call_pdf_helper(_extract_pdf_tables, data, warnings, stats)
     if tables:
         text = (text + "\n\n【表格】\n" + tables).strip()
 
-    # 扫描版 PDF：一页文本都没抽到 → OCR 兜底
-    ocr_used = False
-    if not text.strip():
-        ocr = _call_pdf_helper(_ocr_pdf, data, warnings, stats)
-        if ocr.strip():
-            text = ocr
-            ocr_used = True
-    elif empty_pages:
-        warnings.append(f"有 {len(empty_pages)} 页未抽取到文本（可能为扫描页）")
     if total > max_pages:
         note = f"【文档共 {total} 页，仅解析前 {max_pages} 页】"
         text = (text + "\n\n" + note).strip() if text.strip() else note
         warnings.append(f"PDF 共 {total} 页，仅解析前 {max_pages} 页")
     if not text.strip() and not warnings:
         warnings.append("PDF 未抽取到文本")
+    # 逐页 OCR 失败可能重复写同一 warning，按出现顺序去重
+    warnings[:] = list(dict.fromkeys(warnings))
     meta = {
         "format": "pdf",
         "pages": total,
