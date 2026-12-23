@@ -31,6 +31,6 @@ test("settings: 邮件状态绝不读取或展示密码原文", () => {
     assert.doesNotMatch(settingsJs, /\.password\b/);
 });
 
-test("settings: 引入升级后的 settings.js?v=45", () => {
-    assert.match(settingsHtml, /<script src="js\/settings\.js\?v=45"><\/script>/);
+test("settings: 引入升级后的 settings.js?v=46", () => {
+    assert.match(settingsHtml, /<script src="js\/settings\.js\?v=46"><\/script>/);
 });

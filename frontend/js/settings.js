@@ -490,6 +490,8 @@ async function renderSettings(s) {
         "备份 = 在线一致性快照；恢复会覆盖当前库（恢复前自动先备份一份）；VACUUM 压缩碎片");
     const dbInfo = document.createElement("div");
     dbInfo.className = "msg";
+    const dbAuto = document.createElement("div");
+    dbAuto.className = "msg";
     const dbList = document.createElement("div");
     const dbMsg = document.createElement("div");
     dbMsg.className = "msg";
@@ -520,6 +522,14 @@ async function renderSettings(s) {
             if (s.embedding && s.embedding.match === false && s.embedding.message) {
                 dbInfo.textContent += " · " + s.embedding.message;
             }
+            const ab = s.auto_backup || {};
+            let autoText = "自动备份：" +
+                (ab.enabled ? "已启用（每 " + ab.interval_hours + " 小时）"
+                            : "未启用（设置 MKAI_AUTO_BACKUP_HOURS 开启）");
+            autoText += " · 上次成功 " + (ab.last_success_at || "暂无");
+            if (ab.last_backup) autoText += " · 最近备份 " + ab.last_backup;
+            if (ab.last_error) autoText += " · 最近错误 " + ab.last_error;
+            dbAuto.textContent = autoText;
         } catch (e) { dbInfo.textContent = "状态读取失败：" + e.message; }
     }
 
@@ -607,6 +617,7 @@ async function renderSettings(s) {
     }, false);
 
     dbCard.appendChild(dbInfo);
+    dbCard.appendChild(dbAuto);
     dbCard.appendChild(dbBtns);
     dbCard.appendChild(dbList);
     dbCard.appendChild(dbMsg);

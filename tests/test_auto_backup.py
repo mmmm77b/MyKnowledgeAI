@@ -112,7 +112,12 @@ def test_db_status_includes_auto_backup(test_db, backup_dir, monkeypatch):
     with TestClient(app) as client:
         data = client.get("/db/status").json()
     assert "auto_backup" in data
-    assert data["auto_backup"]["enabled"] is False
+    ab = data["auto_backup"]
+    for key in ("enabled", "interval_hours", "last_attempt_at", "last_success_at",
+                "last_backup", "last_error"):
+        assert key in ab
+    assert ab["enabled"] is False
+    assert ab["last_success_at"] == "" and ab["last_backup"] == "" and ab["last_error"] == ""
     monkeypatch.setenv("MKAI_AUTO_BACKUP_HOURS", "12")
     with TestClient(app) as client:
         data = client.get("/db/status").json()
