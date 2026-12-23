@@ -324,7 +324,7 @@ async function loadConfig() {
         globalMsg.textContent = "共 " + (config.sources || []).length + " 个源";
         globalMsg.className = "msg";
     } catch (error) {
-        listEl.innerHTML = '<div class="card">加载失败：' + escapeHtml(error.message) +
+        listEl.innerHTML = '<div class="card">加载失败：' + MKAI_HTML.escapeHtml(error.message) +
             "<br>确认后端已启动（uvicorn backend.main:app --reload）</div>";
     }
 }
@@ -423,5 +423,5 @@ loadImpls()
     .then(loadConfig)
     .then(loadScheduler)
     .catch(function (error) {
-        listEl.innerHTML = '<div class="card">初始化失败：' + escapeHtml(error.message) + "</div>";
+        listEl.innerHTML = '<div class="card">初始化失败：' + MKAI_HTML.escapeHtml(error.message) + "</div>";
     });

@@ -106,7 +106,7 @@ function renderList() {
         let emptyText = "没有匹配的内容";
         if (ACTIVE_TAG) emptyText += "（当前标签：" + ACTIVE_TAG + "）";
         if (!DOCS.length) emptyText = "知识库还是空的。去热点榜收录几篇试试。";
-        listEl.innerHTML = '<div class="empty">' + escapeHtml(emptyText) + "</div>";
+        listEl.innerHTML = '<div class="empty">' + MKAI_HTML.escapeHtml(emptyText) + "</div>";
         return;
     }
 
@@ -428,12 +428,15 @@ function renderActions(container, data, card) {
     actions.className = "actions";
 
     if (data.source_url) {
-        const link = document.createElement("a");
-        link.href = data.source_url;
-        link.target = "_blank";
-        link.rel = "noreferrer";
-        link.textContent = "打开原文链接 ↗";
-        actions.appendChild(link);
+        const safeUrl = MKAI_HTML.safeHttpUrl(data.source_url);
+        if (safeUrl) {
+            const link = document.createElement("a");
+            link.href = safeUrl;
+            link.target = "_blank";
+            link.rel = "noreferrer";
+            link.textContent = "打开原文链接 ↗";
+            actions.appendChild(link);
+        }
     }
 
     const del = document.createElement("button");
@@ -815,7 +818,7 @@ async function load() {
         renderList();
         await openDocumentFromQuery();
     } catch (error) {
-        listEl.innerHTML = '<div class="empty">加载失败：' + escapeHtml(error.message) +
+        listEl.innerHTML = '<div class="empty">加载失败：' + MKAI_HTML.escapeHtml(error.message) +
             "<br>确认后端已启动（uvicorn backend.main:app --reload）</div>";
     }
 }
@@ -1067,7 +1070,7 @@ async function semanticSearch() {
     if (helper) {
         const dateError = helper.validateDateRange(filters);
         if (dateError) {
-            box.innerHTML = '<div class="msg">' + escapeHtml(dateError) + "</div>";
+            box.innerHTML = '<div class="msg">' + MKAI_HTML.escapeHtml(dateError) + "</div>";
             return;
         }
     }
@@ -1148,7 +1151,7 @@ async function semanticSearch() {
             box.appendChild(empty);
         }
     } catch (error) {
-        box.innerHTML = '<div class="msg">搜索失败：' + escapeHtml(error.message) + "</div>";
+        box.innerHTML = '<div class="msg">搜索失败：' + MKAI_HTML.escapeHtml(error.message) + "</div>";
     }
 }
 

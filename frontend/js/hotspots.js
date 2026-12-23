@@ -64,12 +64,17 @@ function renderCard(hotspot, index) {
     body.style.minWidth = "0";
 
     const title = document.createElement("h2");
-    const link = document.createElement("a");
-    link.href = hotspot.url;
-    link.target = "_blank";
-    link.rel = "noreferrer";
-    link.textContent = hotspot.title;
-    title.appendChild(link);
+    const safeUrl = MKAI_HTML.safeHttpUrl(hotspot.url);
+    if (safeUrl) {
+        const link = document.createElement("a");
+        link.href = safeUrl;
+        link.target = "_blank";
+        link.rel = "noreferrer";
+        link.textContent = hotspot.title;
+        title.appendChild(link);
+    } else {
+        title.textContent = hotspot.title;
+    }
 
     const meta = document.createElement("div");
     meta.className = "meta";
@@ -369,7 +374,7 @@ async function load() {
     } catch (error) {
         coverageLabel = "";
         listEl.innerHTML =
-            '<div class="empty">加载失败：' + escapeHtml(error.message) +
+            '<div class="empty">加载失败：' + MKAI_HTML.escapeHtml(error.message) +
             '<br>确认后端已启动（uvicorn backend.main:app --reload）</div>';
         statusEl.textContent = "";
         updateBatchButton();

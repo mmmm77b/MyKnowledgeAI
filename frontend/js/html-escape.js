@@ -9,6 +9,22 @@
             .replace(/"/g, "&quot;")
             .replace(/'/g, "&#39;");
     }
-    if (typeof module !== "undefined" && module.exports) module.exports = { escapeHtml: escapeHtml };
-    if (root) root.MKAI_HTML = { escapeHtml: escapeHtml };
+    // 外链只允许 http/https：避免 javascript:/data: 之类被写进 href
+    function safeHttpUrl(value) {
+        const text = String(value == null ? "" : value).trim();
+        if (!text) return "";
+        try {
+            const parsed = new URL(text);
+            if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+                return parsed.href;
+            }
+        } catch (error) {
+            /* 非法 URL → 不生成可点链接 */
+        }
+        return "";
+    }
+    if (typeof module !== "undefined" && module.exports) {
+        module.exports = { escapeHtml: escapeHtml, safeHttpUrl: safeHttpUrl };
+    }
+    if (root) root.MKAI_HTML = { escapeHtml: escapeHtml, safeHttpUrl: safeHttpUrl };
 })(typeof window !== "undefined" ? window : null);
