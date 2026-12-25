@@ -52,3 +52,28 @@
 | 工作流 | n8n、Dify | 当前 automations + 内部任务；有可视化编排需求再评估 |
 | 部署 | Docker、Nginx、Caddy | 当前 Docker Compose + Nginx；Caddy 仅备选 |
 | 监控 | Prometheus、Grafana | 当前 `/metrics` 进程内计数；需要集中监控时再接 |
+
+## 功能 × 现成项目复用评估（2026-12-25 重新审视）
+
+> 数据为 2026-12-25 GitHub API stars / license（约数）。「建议」是工程判断：直接替换前必须用现有测试/评估集兜底。
+
+| 功能 | 当前自研 | 现成可复用 | 许可 / 热度 | 建议 |
+|---|---|---|---|---|
+| RSS/Atom 解析 | `feeds.parse_feed` 手写 ElementTree | [`feedparser`](https://github.com/kurtmckee/feedparser) | 2.5k★，BSD 系（GitHub 标 NOASSERTION） | **优先换**：换 parser 实现，保留 `RawItem` 接口 |
+| 网页正文抽取 | `feeds.html_to_main_text` 手写 readability-lite | [`trafilatura`](https://github.com/adbar/trafilatura) | 7.4k★，Apache-2.0 | **优先换**：保留 local→jina→粘贴降级链 |
+| PDF/Office 解析 | pypdf/pdfplumber/python-docx + OCR | [`docling`](https://github.com/docling-project/docling) / [`markitdown`](https://github.com/microsoft/markitdown) | 72k★ MIT / 204k★ MIT | 可选：Docling 补 layout/表格；MarkItDown 快 |
+| 语义分块 | `chunking.py` / `chunk_service.py` | [`chonkie`](https://github.com/feyninc/chonkie) | 4.9k★，MIT | 可选：作为 `MKAI_SEMANTIC_CHUNK` 后端；结构切片保留 |
+| 重排 | LLM listwise qwen3:8b | [`FlashRank`](https://github.com/PrithivirajDamodaran/FlashRank) | 1k★，Apache-2.0 | 仅作快速回退，不替换已评估的 LLM 门控 |
+| 向量库 | sqlite-vec / pgvector | [`qdrant`](https://github.com/qdrant/qdrant) | 36k★，Apache-2.0 | 规模/多机需求再换，当前不动 |
+| RAG 编排 | 自研 `rag_sevice` + `hybrid_search` | [`llama_index`](https://github.com/run-llama/llama_index) / [`langchain`](https://github.com/langchain-ai/langchain) | 53k★ MIT / 151k★ MIT | 不整框架重写（评估集已调优） |
+| Agent | LangGraph StateGraph（已用） | `pydantic-ai` / `smolagents` / `CrewAI` | 22k/31k/62k★ | 已复用 LangGraph；不换 |
+| MCP Server/Client | 官方 `mcp` SDK | [`fastmcp`](https://github.com/PrefectHQ/fastmcp) | 29k★，Apache-2.0 | 可选：用 FastMCP 简化工具定义；当前 SDK 可用 |
+| 定时调度 | 自写 asyncio scheduler | [`APScheduler`](https://github.com/agronholm/apscheduler) | 7.8k★，MIT | 可换；必须保留 crawl_lock/状态表 |
+| 限流 | 自写 ratelimit 滑窗 | [`slowapi`](https://github.com/laurentS/slowapi) | 2k★，MIT | 可换；需确认多 worker/Redis 语义 |
+| 认证 | 自签 JWT + pbkdf2 | [`Authlib`](https://github.com/authlib/authlib) / [`fastapi-users`](https://github.com/fastapi-users/fastapi-users) | 5.5k★ BSD-3 / 6.3k★ MIT | 可选；当前有测试，暂不乱换 |
+| 通知/推送 | 站内通知 + smtplib | [`Apprise`](https://github.com/caronc/apprise) | 18k★，BSD-2 | 可选：多渠通知（邮件/Telegram等） |
+| 评估 | 自写 `scripts/eval_*.py` | [`ragas`](https://github.com/vibrantlabsai/ragas) / [`deepeval`](https://github.com/confident-ai/deepeval) | 16.7k★ Apache / 20.4k★ Apache | 可选：补生成质量；当前固定集保留 |
+| 网页搜索 | 自写 `web_search.py` | [`searxng`](https://github.com/searxng/searxng) | 41k★，AGPL-3.0 | 可选自托管；AGPL 注意，不付费 |
+| 抓取/重试 | curl_cffi + FlareSolverr + tenacity（已用） | Crawlee / Crawl4AI | — | 已采用免费开源组合；Crawlee 线程池不兼容已弃 |
+
+**建议落地顺序**：① `feedparser` 换 RSS 解析 → ② `trafilatura` 换正文抽取 → ③ `chonkie` 评估语义分块 → ④ `APScheduler` 换调度。其余保持现状，避免推翻已有检索/Agent 评估成果。
