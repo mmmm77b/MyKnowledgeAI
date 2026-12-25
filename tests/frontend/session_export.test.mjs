@@ -10,8 +10,8 @@ const FRONTEND = path.join(ROOT, "frontend");
 const indexHtml = fs.readFileSync(path.join(FRONTEND, "index.html"), "utf8");
 const appJs = fs.readFileSync(path.join(FRONTEND, "js", "app.js"), "utf8");
 
-test("index: 升级到 app.js?v=45（含会话导出入口）", () => {
-    assert.match(indexHtml, /<script src="js\/app\.js\?v=45"><\/script>/);
+test("index: 升级到 app.js?v=46（含会话导出入口）", () => {
+    assert.match(indexHtml, /<script src="js\/app\.js\?v=46"><\/script>/);
 });
 
 test("app.js: 会话项提供导出按钮并打开 /sessions/{id}/export?format=markdown", () => {

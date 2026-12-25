@@ -16,7 +16,7 @@ test("index: 思考模式开关在输入框上方", () => {
     assert.match(indexHtml, /<input type="checkbox" id="chat-think" aria-label="模型思考模式">/);
     assert.ok(indexHtml.indexOf('id="chat-think"') > 0);
     assert.ok(indexHtml.indexOf('id="chat-think"') < indexHtml.indexOf('id="question-input"'));
-    assert.match(indexHtml, /<script src="js\/app\.js\?v=45"><\/script>/);
+    assert.match(indexHtml, /<script src="js\/app\.js\?v=46"><\/script>/);
 });
 
 test("app.js: 思考模式用 localStorage 记住并随 chat 请求发送 think", () => {

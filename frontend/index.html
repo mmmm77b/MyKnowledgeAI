@@ -8,7 +8,7 @@
 
     <!-- 引入 CSS 样式（?v= 版本号：改样式后改这里，强制浏览器拉新文件） -->
     <link rel="stylesheet" href="css/style.css?v=35">
-    <link rel="stylesheet" href="css/minimal-theme.css?v=3">
+    <link rel="stylesheet" href="css/minimal-theme.css?v=4">
 </head>
 
 <body>
@@ -86,6 +86,7 @@
                     rows="1">
                 </textarea>
 
+                <button id="stop-btn" type="button" style="display:none">停止</button>
                 <button id="send-btn">
                     发送
                 </button>
@@ -107,7 +108,9 @@
 <script src="js/html-escape.js?v=2"></script>
 <script src="js/api.js?v=34"></script>
 <script src="js/source-links.js?v=1"></script>
-<script src="js/app.js?v=45"></script>
+<script src="vendor/marked.umd.js?v=1844"></script>
+<script src="vendor/purify.min.js?v=352"></script>
+<script src="js/app.js?v=46"></script>
 
 </body>
 

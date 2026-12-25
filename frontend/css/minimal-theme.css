@@ -1049,3 +1049,25 @@ table.users td {
         animation-iteration-count: 1 !important;
     }
 }
+
+/* Q&A markdown (marked + DOMPurify) */
+.message-content.markdown { white-space: normal; }
+.message-content.markdown > :first-child { margin-top: 0; }
+.message-content.markdown > :last-child { margin-bottom: 0; }
+.message-content.markdown p { margin: 0 0 10px; }
+.message-content.markdown h1 { font-size: 20px; margin: 0 0 10px; }
+.message-content.markdown h2 { font-size: 17px; margin: 12px 0 8px; }
+.message-content.markdown h3 { font-size: 15px; margin: 10px 0 6px; }
+.message-content.markdown ul, .message-content.markdown ol { margin: 0 0 10px 22px; padding-left: 0; }
+.message-content.markdown li { margin: 3px 0; }
+.message-content.markdown code { background: #eef2f7; border-radius: 4px; padding: 1px 5px; font-size: 12px; font-family: Consolas, monospace; }
+.message-content.markdown pre { background: #0f172a; color: #e2e8f0; padding: 12px 14px; border-radius: 8px; overflow-x: auto; white-space: pre-wrap; margin: 0 0 10px; }
+.message-content.markdown pre code { background: transparent; color: inherit; padding: 0; }
+.message-content.markdown blockquote { margin: 0 0 10px; padding: 4px 12px; border-left: 3px solid #cbd5e1; color: #64748b; }
+.message-content.markdown table { border-collapse: collapse; width: 100%; margin: 0 0 10px; font-size: 12px; }
+.message-content.markdown th, .message-content.markdown td { border: 1px solid #e2e8f0; padding: 4px 8px; }
+.message-content.markdown a { color: #2563eb; }
+.message-actions { display: flex; gap: 6px; margin-top: 8px; }
+.message-actions button { font-size: 11px; padding: 2px 8px; border: 1px solid var(--ui-border); border-radius: 6px; background: #fff; color: var(--ui-text-soft); cursor: pointer; }
+.message-actions button:hover { color: var(--ui-text); }
+#stop-btn { background: #fff !important; color: #475569 !important; border: 1px solid #d0d7de !important; }

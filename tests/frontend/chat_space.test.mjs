@@ -10,11 +10,11 @@ const FRONTEND = path.join(ROOT, "frontend");
 const indexHtml = fs.readFileSync(path.join(FRONTEND, "index.html"), "utf8");
 const appJs = fs.readFileSync(path.join(FRONTEND, "js", "app.js"), "utf8");
 
-test("index: 问答页包含知识空间下拉并升级 app.js?v=45", () => {
+test("index: 问答页包含知识空间下拉并升级 app.js?v=46", () => {
     assert.match(indexHtml, /<select id="chat-space" aria-label="问答检索知识空间">/);
     assert.match(indexHtml, /<label for="chat-space">知识空间<\/label>/);
     assert.match(indexHtml, /<option value="">全部知识<\/option>/);
-    assert.match(indexHtml, /<script src="js\/app\.js\?v=45"><\/script>/);
+    assert.match(indexHtml, /<script src="js\/app\.js\?v=46"><\/script>/);
 });
 
 test("app.js: 空间下拉从 /spaces 加载并用 localStorage 记忆选择", () => {

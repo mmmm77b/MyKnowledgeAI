@@ -75,6 +75,7 @@ let activeController = null;
 // 获取网页元素
 const questionInput = document.getElementById("question-input");
 const sendBtn = document.getElementById("send-btn");
+const stopBtn = document.getElementById("stop-btn");
 const chatMessages = document.getElementById("chat-messages");
 const welcomeMessage = document.querySelector(".welcome-message");
 const newChatBtn = document.getElementById("new-chat-btn");
@@ -270,36 +271,74 @@ function renderSources(container, sources) {
     container.appendChild(sourcesDiv);
 }
 
-// 把回答里的 [n] 变成可点的引用角标（点击滚到对应来源片段）
-function decorateCitations(contentEl, answerMessage) {
-    if (!contentEl || !contentEl.textContent) return;
-    const text = contentEl.textContent;
-    const re = /\[(\d{1,2})\]/g;
-    if (!re.test(text)) return;
-    re.lastIndex = 0;
-
-    const frag = document.createDocumentFragment();
-    let last = 0;
-    let m;
-    while ((m = re.exec(text)) !== null) {
-        if (m.index > last) {
-            frag.appendChild(document.createTextNode(text.slice(last, m.index)));
-        }
-        const n = m[1];
-        const span = document.createElement("span");
-        span.className = "cite";
-        span.textContent = "[" + n + "]";
-        span.title = "查看引用来源 " + n;
-        span.addEventListener("click", function () {
-            const target = answerMessage.querySelector('.source-item[data-cite-n="' + n + '"]');
-            if (target) target.scrollIntoView({ behavior: "smooth", block: "center" });
-        });
-        frag.appendChild(span);
-        last = re.lastIndex;
+// 用成熟库 marked 渲染 Markdown，再用 DOMPurify 清洗（不依赖 CDN，vendor 在 frontend/vendor）
+function renderMarkdownContent(contentEl, text) {
+    if (!contentEl) return;
+    const raw = String(text || "");
+    if (window.marked && window.DOMPurify) {
+        try {
+            const html = window.marked.parse(raw, { gfm: true, breaks: true });
+            contentEl.innerHTML = window.DOMPurify.sanitize(html);
+            contentEl.classList.add("markdown");
+            return;
+        } catch (e) { /* 渲染失败退回纯文本 */ }
     }
-    if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
-    contentEl.innerHTML = "";
-    contentEl.appendChild(frag);
+    contentEl.classList.remove("markdown");
+    contentEl.textContent = raw;
+}
+
+// 把回答里的 [n] 变成可点的引用角标（点击滚到对应来源片段）；走文本节点，保留 Markdown 结构
+function decorateCitations(contentEl, answerMessage) {
+    if (!contentEl) return;
+    const walker = document.createTreeWalker(contentEl, NodeFilter.SHOW_TEXT, null);
+    const nodes = [];
+    let node;
+    while ((node = walker.nextNode())) nodes.push(node);
+    nodes.forEach(function (textNode) {
+        const text = textNode.nodeValue || "";
+        if (!/\[(\d{1,2})\]/.test(text)) return;
+        const parent = textNode.parentElement;
+        if (parent && parent.closest && parent.closest("pre, code")) return;
+        const re = /\[(\d{1,2})\]/g;
+        const frag = document.createDocumentFragment();
+        let last = 0;
+        let m;
+        while ((m = re.exec(text)) !== null) {
+            if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+            const n = m[1];
+            const span = document.createElement("span");
+            span.className = "cite";
+            span.textContent = "[" + n + "]";
+            span.title = "查看引用来源 " + n;
+            span.addEventListener("click", function () {
+                const target = answerMessage.querySelector('.source-item[data-cite-n="' + n + '"]');
+                if (target) target.scrollIntoView({ behavior: "smooth", block: "center" });
+            });
+            frag.appendChild(span);
+            last = re.lastIndex;
+        }
+        if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
+        if (textNode.parentNode) textNode.parentNode.replaceChild(frag, textNode);
+    });
+}
+
+// 回答操作：复制（Open WebUI / LibreChat 等聊天 UI 的常见最小操作）
+function addMessageActions(messageDiv, text) {
+    if (!messageDiv || !text || messageDiv.querySelector(".message-actions")) return;
+    const bar = document.createElement("div");
+    bar.className = "message-actions";
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.textContent = "复制";
+    copy.addEventListener("click", async function () {
+        try {
+            await navigator.clipboard.writeText(text);
+            copy.textContent = "已复制";
+        } catch (e) { copy.textContent = "复制失败"; }
+        setTimeout(function () { copy.textContent = "复制"; }, 1500);
+    });
+    bar.appendChild(copy);
+    messageDiv.appendChild(bar);
 }
 
 // 发送问题给后端（流式 + 多轮）
@@ -319,6 +358,7 @@ async function sendMessage() {
     questionInput.value = "";
     sendBtn.disabled = true;
     sendBtn.textContent = "检索中...";
+    if (stopBtn) stopBtn.style.display = "";
 
     const answerMessage = addMessage("ai", "");
     const contentEl = answerMessage.querySelector(".message-content");
@@ -399,12 +439,18 @@ async function sendMessage() {
 
         if (!text) contentEl.textContent = "（没有生成内容）";
         else {
+            renderMarkdownContent(contentEl, text);
             decorateCitations(contentEl, answerMessage);
             addFeedback(answerMessage, question, text);
+            addMessageActions(answerMessage, text);
         }
     } catch (error) {
         // 用户主动中断（新建对话/切换会话/连发）：静默返回，不显示错误
         if (error.name === "AbortError") {
+            if (text) {
+                renderMarkdownContent(contentEl, text);
+                decorateCitations(contentEl, answerMessage);
+            }
             return;
         }
         contentEl.textContent =
@@ -418,6 +464,7 @@ async function sendMessage() {
             activeController = null;
             sendBtn.disabled = false;
             sendBtn.textContent = "发送";
+            if (stopBtn) stopBtn.style.display = "none";
             questionInput.focus();
         }
     }
@@ -629,7 +676,11 @@ async function switchSession(sessionId) {
                         .find(function (x) { return x.role === "user"; });
                     addFeedback(div, prevUser ? prevUser.content : "", m.content);
                     const contentEl = div.querySelector(".message-content");
-                    if (contentEl) decorateCitations(contentEl, div);
+                    if (contentEl) {
+                        renderMarkdownContent(contentEl, m.content);
+                        decorateCitations(contentEl, div);
+                    }
+                    addMessageActions(div, m.content);
                     // 恢复「参考知识片段」来源块
                     if (m.sources && m.sources.length) {
                         const slot = document.createElement("div");
@@ -675,6 +726,9 @@ async function loadSessions() {
 // 事件绑定
 sendBtn.addEventListener("click", sendMessage);
 if (newChatBtn) newChatBtn.addEventListener("click", newChat);
+if (stopBtn) stopBtn.addEventListener("click", function () {
+    if (activeController) activeController.abort();
+});
 
 questionInput.addEventListener("keydown", function (event) {
     if (event.key === "Enter" && !event.shiftKey) {
