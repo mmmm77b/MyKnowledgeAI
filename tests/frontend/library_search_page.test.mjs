@@ -7,14 +7,14 @@ const ROOT = path.resolve(import.meta.dirname, "..", "..");
 const html = fs.readFileSync(path.join(ROOT, "frontend", "library.html"), "utf8");
 const js = fs.readFileSync(path.join(ROOT, "frontend", "js", "library.js"), "utf8");
 
-test("library.html: 状态筛选、分页容器与 library.js?v=65", () => {
+test("library.html: 状态筛选、分页容器与 library.js?v=66", () => {
     assert.match(html, /id="status-filter"/);
     assert.match(html, /<option value="active">已收录<\/option>/);
     assert.match(html, /<option value="pending">待分类<\/option>/);
     assert.match(html, /<option value="skipped">已跳过<\/option>/);
     assert.match(html, /id="list-footer"/);
     assert.match(html, /id="load-more"/);
-    assert.match(html, /src="js\/library\.js\?v=65"/);
+    assert.match(html, /src="js\/library\.js\?v=66"/);
 });
 
 test("library.js: 搜索/筛选走服务端参数与分页加载更多", () => {

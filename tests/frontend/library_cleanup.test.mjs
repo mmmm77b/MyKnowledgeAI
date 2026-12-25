@@ -25,8 +25,15 @@ test("library.html: 添加内容默认开，召回测试/高级管理默认折�
     assert.match(html, />召回测试<\/button>/);
 });
 
-test("library.js: 召回测试读 top_k、展示分数，并用 v65", () => {
-    assert.match(html, /<script src="js\/library\.js\?v=65"><\/script>/);
+test("library.js: 召回测试读 top_k、展示分数，并用 v66", () => {
+    assert.match(html, /<script src="js\/library\.js\?v=66"><\/script>/);
     assert.match(js, /document\.getElementById\("recall-topk"\)/);
     assert.match(js, /item\.score\.toFixed\(4\)/);
+});
+
+test("library.js: 文档详情支持懒加载 chunk 预览（kotaemon / WeKnora 式）", () => {
+    assert.match(js, /renderChunks\(detail, data\);/);
+    assert.match(js, /\/documents\/" \+ data\.id \+ "\/chunks"/);
+    assert.match(js, /details\.id = "chunk-view"/);
+    assert.match(js, /分块 #/);
 });

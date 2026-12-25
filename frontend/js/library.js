@@ -307,6 +307,7 @@ async function toggleDetail(doc, card) {
         renderNote(detail, data);
         renderParseMeta(detail, data);
         renderRaw(detail, data);
+        renderChunks(detail, data);
         renderSpaceSelect(detail, data);
         renderActions(detail, data, card);
         renderWatch(detail, data);
@@ -510,6 +511,59 @@ function renderRaw(container, data) {
     pre.textContent = data.content;
     details.appendChild(pre);
 
+    container.appendChild(details);
+}
+
+
+// kotaemon / WeKnora 式 chunk 预览：懒加载 /documents/{id}/chunks，展示序号/字数/正文
+function renderChunks(container, data) {
+    if (!data.chunk_count) return;
+    const details = document.createElement("details");
+    details.className = "raw";
+    details.id = "chunk-view";
+    const summary = document.createElement("summary");
+    summary.textContent = "查看分块（" + data.chunk_count + " 个）";
+    details.appendChild(summary);
+    const box = document.createElement("div");
+    box.className = "chunk-view-list";
+    box.textContent = "展开后加载…";
+    details.appendChild(box);
+    let loaded = false, loading = false;
+    details.addEventListener("toggle", async function () {
+        if (!details.open || loaded || loading) return;
+        loading = true;
+        box.textContent = "加载分块中…";
+        try {
+            const resp = await fetch(API + "/documents/" + data.id + "/chunks");
+            const payload = await resp.json();
+            if (!resp.ok) throw new Error(payload.detail || ("HTTP " + resp.status));
+            box.textContent = "";
+            (payload.chunks || []).forEach(function (chunk) {
+                const item = document.createElement("div");
+                item.className = "search-result-item";
+                const head = document.createElement("div");
+                head.className = "search-result-head";
+                const title = document.createElement("strong");
+                title.textContent = "分块 #" + (Number(chunk.chunk_index) + 1);
+                head.appendChild(title);
+                const n = document.createElement("span");
+                n.className = "msg";
+                n.textContent = (chunk.content || "").length + " 字";
+                head.appendChild(n);
+                item.appendChild(head);
+                const text = document.createElement("div");
+                text.textContent = chunk.content || "";
+                item.appendChild(text);
+                box.appendChild(item);
+            });
+            if (!payload.chunks || !payload.chunks.length) box.textContent = "这篇文档还没有分块";
+            loaded = true;
+        } catch (error) {
+            box.textContent = "加载失败：" + error.message;
+        } finally {
+            loading = false;
+        }
+    });
     container.appendChild(details);
 }
 
