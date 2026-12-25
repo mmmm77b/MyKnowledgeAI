@@ -1796,7 +1796,7 @@ async function semanticSearch() {
 
     const filters = {
         query: q,
-        top_k: 5,
+        top_k: Number((document.getElementById("recall-topk") || {}).value) || 5,
         tag: (document.getElementById("semantic-tag") || {}).value || "",
         source: (document.getElementById("semantic-source") || {}).value || "",
         date_from: (document.getElementById("semantic-from") || {}).value || "",
@@ -1815,7 +1815,7 @@ async function semanticSearch() {
         ? helper.buildSearchParams(filters)
         : "query=" + encodeURIComponent(q) + "&top_k=5";
 
-    box.innerHTML = '<div class="msg">搜索中（混合检索 + LLM 重排）…</div>';
+    box.innerHTML = '<div class="msg">召回测试中（混合检索 + 重排）…</div>';
     try {
         const response = await fetch(API + "/search?" + params);
         const data = await response.json();
@@ -1874,7 +1874,8 @@ async function semanticSearch() {
 
             const score = document.createElement("div");
             score.className = "score";
-            score.textContent = "第 " + (index + 1) + " 条匹配片段";
+            score.textContent = "第 " + (index + 1) + " 条匹配片段"
+                + (typeof item.score === "number" ? " · 分数 " + item.score.toFixed(4) : "");
             div.appendChild(score);
             const text = document.createElement("div");
             text.textContent = item.content;
@@ -1888,7 +1889,7 @@ async function semanticSearch() {
             box.appendChild(empty);
         }
     } catch (error) {
-        box.innerHTML = '<div class="msg">搜索失败：' + MKAI_HTML.escapeHtml(error.message) + "</div>";
+        box.innerHTML = '<div class="msg">召回测试失败：' + MKAI_HTML.escapeHtml(error.message) + "</div>";
     }
 }
 

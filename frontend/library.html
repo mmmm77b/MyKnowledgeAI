@@ -493,6 +493,13 @@
             cursor: pointer;
             margin-right: 6px;
         }
+        .kb-fold { border:1px solid #e5e7eb; border-radius:10px; background:#fff; margin:0 0 10px; padding:8px 14px; }
+        .kb-fold > summary { cursor:pointer; font-size:13px; font-weight:600; color:#1f2328; list-style:none; }
+        .kb-fold > summary::-webkit-details-marker { display:none; }
+        .kb-fold > summary::before { content:"▸"; display:inline-block; width:16px; color:#64748b; }
+        .kb-fold[open] > summary::before { content:"▾"; }
+        .kb-fold[open] > summary { margin-bottom:8px; }
+        .kb-fold .search-bar { margin-top:8px; }
     </style>
     <link rel="stylesheet" href="css/minimal-theme.css?v=3">
 </head>
@@ -523,6 +530,77 @@
         <button id="reload">刷新</button>
         <a href="hotspots.html">去热点榜 →</a>
     </div>
+    <details id="kb-add-panel" class="kb-fold" open>
+        <summary>＋ 添加内容（上传文件 / 网页 URL / 视频）</summary>
+
+    <div class="action-bar">
+        <label class="upload-btn">
+            ⬆ 上传文档（可多选，.txt/.md/.pdf/.docx/.srt/.vtt/.html/.htm）
+            <input type="file" id="upload-file" multiple accept=".txt,.md,.pdf,.docx,.srt,.vtt,.html,.htm" style="display:none">
+        </label>
+        <input id="page-url" type="text" placeholder="网页 URL（自动抓正文收录）">
+        <button id="page-btn">＋ 收录网页</button>
+        <input id="video-url" type="text" placeholder="视频 URL（yt-dlp 抓字幕）">
+        <button id="video-btn">＋ 添加视频</button>
+        <a class="mini-link" href="/export/markdown" target="_blank">导出 Markdown</a>
+        <a class="mini-link" href="/export" target="_blank">导出 JSON</a>
+        <label class="upload-btn" style="font-size:13px;color:#656d76;display:inline-flex;align-items:center;gap:4px;white-space:nowrap;cursor:pointer;">
+            导入 JSON
+            <input type="file" id="import-json" accept=".json,application/json" style="display:none">
+        </label>
+    </div>
+    <div class="msg" id="action-msg"></div>
+    <div id="page-fallback" style="display:none;margin:8px 0 14px;padding:12px 14px;border:1px solid #e5e7eb;border-radius:10px;background:#fff;">
+        <div class="msg" style="margin-bottom:8px;">自动抓取失败（可能是反爬或需要 JS 渲染）。可以手动粘贴网页正文再收录：</div>
+        <input id="page-title" type="text" placeholder="标题（可选，默认取正文首行）"
+               style="width:100%;box-sizing:border-box;font-size:13px;padding:7px 10px;border:1px solid #d0d7de;border-radius:7px;margin-bottom:8px;">
+        <textarea id="page-text" rows="5" placeholder="粘贴网页正文…"
+                  style="width:100%;box-sizing:border-box;font-size:13px;padding:8px 10px;border:1px solid #d0d7de;border-radius:7px;font-family:inherit;"></textarea>
+        <div style="margin-top:8px;display:flex;gap:8px;">
+            <button id="page-fallback-btn" type="button"
+                    style="font-size:13px;padding:7px 14px;border:1px solid #1f2328;border-radius:7px;background:#1f2328;color:#fff;cursor:pointer;">用粘贴正文收录</button>
+            <button id="page-fallback-cancel" type="button"
+                    style="font-size:13px;padding:7px 14px;border:1px solid #d0d7de;border-radius:7px;background:#fff;cursor:pointer;">取消</button>
+        </div>
+    </div>
+
+
+    </details>
+
+    <details id="kb-recall-panel" class="kb-fold">
+        <summary>🔎 召回测试：输入问题，看检索会命中哪些知识片段</summary>
+
+    <div class="search-bar" aria-label="召回测试">
+        <input id="semantic-q" type="text" placeholder="召回测试：输入问题，看会命中哪些知识片段…">
+        <select id="recall-topk" aria-label="召回条数">
+            <option value="3">3 条</option>
+            <option value="5" selected>5 条</option>
+            <option value="10">10 条</option>
+        </select>
+        <button id="semantic-btn">召回测试</button>
+    </div>
+    <div class="search-filters" aria-label="召回测试筛选条件">
+        <input id="semantic-tag" type="text" list="semantic-tag-options" placeholder="标签（可选）">
+        <datalist id="semantic-tag-options"></datalist>
+        <input id="semantic-source" type="text" list="semantic-source-options" placeholder="来源域名（可选，如 qbitai.com）">
+        <datalist id="semantic-source-options"></datalist>
+        <label>从 <input id="semantic-from" type="date"></label>
+        <label>到 <input id="semantic-to" type="date"></label>
+        <span class="date-presets" aria-label="快捷日期范围">
+            <button type="button" class="preset-btn" data-days="7">近 7 天</button>
+            <button type="button" class="preset-btn" data-days="30">近 30 天</button>
+            <button type="button" class="preset-btn" data-days="0">不限时间</button>
+        </span>
+        <button type="button" class="clear-btn" id="semantic-clear">清空筛选</button>
+    </div>
+    <div id="semantic-result"></div>
+
+
+    </details>
+
+    <details id="kb-advanced-panel" class="kb-fold">
+        <summary>⚙ 高级管理（知识空间 · 标签 · 批量 · GitHub 项目订阅 · 学习）</summary>
+
     <div class="toolbar space-bar" aria-label="知识空间">
         <label for="space-filter" style="font-size:13px;color:#656d76;white-space:nowrap;">知识空间</label>
         <select id="space-filter" style="font-size:13px;padding:8px 10px;border:1px solid #d0d7de;border-radius:8px;font-family:inherit;background:#fff;"></select>
@@ -570,59 +648,6 @@
     </div>
     <div id="gh-watch-list" class="gh-watch-list" aria-label="已订阅的 GitHub 项目"></div>
 
-    <!-- 上传 / 网页 / 视频 / 导出 / 语义搜索 -->
-    <div class="action-bar">
-        <label class="upload-btn">
-            ⬆ 上传文档（可多选，.txt/.md/.pdf/.docx/.srt/.vtt/.html/.htm）
-            <input type="file" id="upload-file" multiple accept=".txt,.md,.pdf,.docx,.srt,.vtt,.html,.htm" style="display:none">
-        </label>
-        <input id="page-url" type="text" placeholder="网页 URL（自动抓正文收录）">
-        <button id="page-btn">＋ 收录网页</button>
-        <input id="video-url" type="text" placeholder="视频 URL（yt-dlp 抓字幕）">
-        <button id="video-btn">＋ 添加视频</button>
-        <a class="mini-link" href="/export/markdown" target="_blank">导出 Markdown</a>
-        <a class="mini-link" href="/export" target="_blank">导出 JSON</a>
-        <label class="upload-btn" style="font-size:13px;color:#656d76;display:inline-flex;align-items:center;gap:4px;white-space:nowrap;cursor:pointer;">
-            导入 JSON
-            <input type="file" id="import-json" accept=".json,application/json" style="display:none">
-        </label>
-    </div>
-    <div class="msg" id="action-msg"></div>
-    <div id="page-fallback" style="display:none;margin:8px 0 14px;padding:12px 14px;border:1px solid #e5e7eb;border-radius:10px;background:#fff;">
-        <div class="msg" style="margin-bottom:8px;">自动抓取失败（可能是反爬或需要 JS 渲染）。可以手动粘贴网页正文再收录：</div>
-        <input id="page-title" type="text" placeholder="标题（可选，默认取正文首行）"
-               style="width:100%;box-sizing:border-box;font-size:13px;padding:7px 10px;border:1px solid #d0d7de;border-radius:7px;margin-bottom:8px;">
-        <textarea id="page-text" rows="5" placeholder="粘贴网页正文…"
-                  style="width:100%;box-sizing:border-box;font-size:13px;padding:8px 10px;border:1px solid #d0d7de;border-radius:7px;font-family:inherit;"></textarea>
-        <div style="margin-top:8px;display:flex;gap:8px;">
-            <button id="page-fallback-btn" type="button"
-                    style="font-size:13px;padding:7px 14px;border:1px solid #1f2328;border-radius:7px;background:#1f2328;color:#fff;cursor:pointer;">用粘贴正文收录</button>
-            <button id="page-fallback-cancel" type="button"
-                    style="font-size:13px;padding:7px 14px;border:1px solid #d0d7de;border-radius:7px;background:#fff;cursor:pointer;">取消</button>
-        </div>
-    </div>
-
-    <!-- 语义搜索（hybrid + 重排） -->
-    <div class="search-bar" aria-label="在知识片段中搜索">
-        <input id="semantic-q" type="text" placeholder="语义搜索（混合检索 + 重排）…">
-        <button id="semantic-btn">语义搜索</button>
-    </div>
-    <div class="search-filters" aria-label="语义搜索筛选条件">
-        <input id="semantic-tag" type="text" list="semantic-tag-options" placeholder="标签（可选）">
-        <datalist id="semantic-tag-options"></datalist>
-        <input id="semantic-source" type="text" list="semantic-source-options" placeholder="来源域名（可选，如 qbitai.com）">
-        <datalist id="semantic-source-options"></datalist>
-        <label>从 <input id="semantic-from" type="date"></label>
-        <label>到 <input id="semantic-to" type="date"></label>
-        <span class="date-presets" aria-label="快捷日期范围">
-            <button type="button" class="preset-btn" data-days="7">近 7 天</button>
-            <button type="button" class="preset-btn" data-days="30">近 30 天</button>
-            <button type="button" class="preset-btn" data-days="0">不限时间</button>
-        </span>
-        <button type="button" class="clear-btn" id="semantic-clear">清空筛选</button>
-    </div>
-    <div id="semantic-result"></div>
-
     <!-- 学习讲解（基于知识库生成分级讲解 + 自测题） -->
     <div class="search-bar" aria-label="学习讲解">
         <input id="learn-topic" type="text" placeholder="输入想学的主题，比如：RAG 的核心流程">
@@ -646,6 +671,9 @@
     <div id="learn-reminders"></div>
     <div id="learn-review"></div>
 
+
+    </details>
+
     <div id="list"><div class="empty">加载中…</div></div>
     <div id="list-footer" class="msg" style="margin-top:10px;"></div>
     <button id="load-more" type="button" style="display:none;margin-top:8px;font-size:13px;padding:8px 14px;border-radius:8px;border:1px solid #d0d7de;background:#fff;cursor:pointer;">加载更多</button>
@@ -660,7 +688,7 @@
 <script src="js/source-links.js?v=1"></script>
 <script src="js/search-filters.js?v=2"></script>
 <script src="js/upload-summary.js?v=1"></script>
-<script src="js/library.js?v=64"></script>
+<script src="js/library.js?v=65"></script>
 
 </body>
 

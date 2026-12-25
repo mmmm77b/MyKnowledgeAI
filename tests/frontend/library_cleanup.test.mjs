@@ -1,0 +1,32 @@
+// 知识库首页减法改版：主区域只留搜索 → 添加内容 → 文档列表；管理项折叠到高级管理。
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const html = fs.readFileSync(path.join(ROOT, "frontend", "library.html"), "utf8");
+const js = fs.readFileSync(path.join(ROOT, "frontend", "js", "library.js"), "utf8");
+
+test("library.html: 首页按 搜索→添加内容→召回测试→高级管理→文档列表 排序", () => {
+    const order = ['id="q"', 'id="kb-add-panel"', 'id="kb-recall-panel"', 'id="kb-advanced-panel"', 'id="list"']
+        .map(function (s) { return html.indexOf(s); });
+    assert.ok(order.every(function (n) { return n > 0; }), "缺少关键区块");
+    assert.deepEqual([...order].sort(function (a, b) { return a - b; }), order);
+});
+
+test("library.html: 添加内容默认开，召回测试/高级管理默认折叠", () => {
+    assert.match(html, /<details id="kb-add-panel" class="kb-fold" open>/);
+    assert.match(html, /<details id="kb-recall-panel" class="kb-fold">/);
+    assert.match(html, /<details id="kb-advanced-panel" class="kb-fold">/);
+    assert.match(html, /<summary>⚙ 高级管理/);
+    assert.match(html, /id="recall-topk"/);
+    assert.match(html, />召回测试<\/button>/);
+});
+
+test("library.js: 召回测试读 top_k、展示分数，并用 v65", () => {
+    assert.match(html, /<script src="js\/library\.js\?v=65"><\/script>/);
+    assert.match(js, /document\.getElementById\("recall-topk"\)/);
+    assert.match(js, /item\.score\.toFixed\(4\)/);
+});
