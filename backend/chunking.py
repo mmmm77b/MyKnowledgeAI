@@ -27,6 +27,14 @@ def split_text(text, chunk_size=300, overlap=50):
 
 import re
 
+try:
+    import numpy as np
+    from chonkie import CharacterTokenizer, SemanticChunker
+    from chonkie.embeddings import BaseEmbeddings
+except Exception:  # 未安装 chonkie 时退回自研语义分块
+    np = None
+    CharacterTokenizer = SemanticChunker = BaseEmbeddings = None
+
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[。！？!?；;])|\n+")
 _HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s+\S")
 
@@ -103,7 +111,7 @@ def _split_sentences(text):
     return [p.strip() for p in parts if p and p.strip()]
 
 
-def split_text_semantic(text, max_chars=500, threshold=0.45):
+def _split_text_semantic_fallback(text, max_chars=500, threshold=0.45):
     """语义分块：先按句子切，再用 embedding 余弦相似度找「话题断点」。
 
     - 相邻句子相似度 < threshold → 在这里切一刀
@@ -148,6 +156,59 @@ def split_text_semantic(text, max_chars=500, threshold=0.45):
         elif c.strip():
             out.append(c.strip())
     return out
+
+
+def _chonkie_semantic(text, max_chars, threshold):
+    """用 chonkie SemanticChunker（开源库）做语义分块；embedding 复用 bge-m3。"""
+    from backend.embedding import get_embeddings
+
+    class _OllamaEmbeddings(BaseEmbeddings):
+        @property
+        def dimension(self):
+            return 1024
+
+        def embed(self, text):
+            return np.asarray(get_embeddings([text])[0], dtype=np.float32)
+
+        def embed_batch(self, texts):
+            return [np.asarray(v, dtype=np.float32) for v in get_embeddings(list(texts))]
+
+        def get_tokenizer(self):
+            return CharacterTokenizer()
+
+    chunker = SemanticChunker(
+        embedding_model=_OllamaEmbeddings(),
+        threshold=threshold,
+        chunk_size=max_chars,
+        similarity_window=1,
+        min_characters_per_sentence=1,
+        delim=["。", "！", "？", "!", "?", "；", ";", "\n"],
+        filter_window=3,
+        filter_polyorder=2,
+    )
+    chunks = [c.text for c in chunker.chunk(text) if c.text.strip()]
+    out = []
+    for c in chunks:
+        if len(c) > max_chars:
+            out.extend(split_text(c, chunk_size=max_chars, overlap=0))
+        elif c.strip():
+            out.append(c.strip())
+    return out
+
+
+def split_text_semantic(text, max_chars=500, threshold=0.45):
+    """语义分块：优先 chonkie SemanticChunker（开源库），失败/单句回退自研。"""
+    if SemanticChunker is None:
+        return _split_text_semantic_fallback(text, max_chars=max_chars, threshold=threshold)
+    sentences = _split_sentences(text)
+    if len(sentences) <= 1:
+        return split_text(text, chunk_size=max_chars, overlap=0)
+    try:
+        if not (0 < threshold < 1):
+            raise ValueError("threshold must be between 0 and 1")
+        return _chonkie_semantic(text, max_chars=max_chars, threshold=threshold)
+    except Exception:
+        return _split_text_semantic_fallback(text, max_chars=max_chars, threshold=threshold)
 
 
 if __name__ == "__main__":

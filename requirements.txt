@@ -7,6 +7,8 @@ curl_cffi==0.17.1
 tenacity==9.2.1
 feedparser==6.0.14
 trafilatura==2.4.0
+chonkie==1.7.0
+APScheduler==3.11.4
 pytest==9.2.0
 sqlite-vec==0.1.9
 pypdf==7.4.0

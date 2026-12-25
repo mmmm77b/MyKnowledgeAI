@@ -1,15 +1,17 @@
-"""定时抓取：进程内 asyncio 循环 + 状态落库。
+"""定时抓取：APScheduler AsyncIOScheduler 定时 tick + 状态落库。
 
 设计要点：
-- 不引入 APScheduler 之类的依赖，一个循环就够
+- 用 APScheduler AsyncIOScheduler 每 20 秒 tick 一次，不再自写 while 循环
 - 状态存在 scheduler_state 表：重启后按 last_run_at + interval 推算，
   所以服务停了两小时再起来，会立刻补抓一次，而不是重新等 30 分钟
-- 循环每 20 秒醒一次，改配置后最多 20 秒生效，不用重启
+- tick 每 20 秒检查一次，改配置后最多 20 秒生效，不用重启
 - 和手动"立即抓取"共用 hotspot.crawl_all()，靠它内部的 running 标志防撞车
 """
 
 import asyncio
 from datetime import datetime, timedelta, timezone
+
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from backend import hotspot
 from backend.database import get_connection
@@ -19,7 +21,7 @@ MIN_INTERVAL_MINUTES = 5
 MAX_INTERVAL_MINUTES = 24 * 60
 POLL_SECONDS = 20
 
-_task = None
+_scheduler = None
 
 
 def _now():
@@ -105,7 +107,7 @@ def get_state():
         "seconds_until_next": seconds,
         "last_error": row["last_error"],
         "running": running,
-        "loop_active": bool(_task and not _task.done()),
+        "loop_active": bool(_scheduler is not None and _scheduler.running),
     }
 
 
@@ -169,55 +171,50 @@ def mark_run_finished(interval_minutes, error=""):
 
 # ---------------------------------------------------------------- 循环
 
-async def _loop():
-    while True:
+async def _tick():
+    """APScheduler 每 POLL_SECONDS 调一次：判断是否到点（状态仍在 scheduler_state 表）。"""
+    try:
+        state = get_state()
+        if not state["enabled"]:
+            return
+        if (state["seconds_until_next"] or 0) > 0:
+            return
+        if hotspot.crawl_status()["running"]:
+            return
+        interval = state["interval_minutes"]
+        mark_run_started()
         try:
-            state = get_state()
-
-            if not state["enabled"]:
-                await asyncio.sleep(POLL_SECONDS)
-                continue
-
-            due = state["seconds_until_next"] or 0
-            if due > 0:
-                await asyncio.sleep(min(due, POLL_SECONDS))
-                continue
-
-            # 到点了，但手动抓取正在跑，让一让
-            if hotspot.crawl_status()["running"]:
-                await asyncio.sleep(POLL_SECONDS)
-                continue
-
-            interval = state["interval_minutes"]
-            mark_run_started()
-            try:
-                result = await asyncio.to_thread(hotspot.crawl_all)
-                added = result.get("added", 0)
-                print(f"[scheduler] 定时抓取完成，新增 {added} 条")
-                mark_run_finished(interval)
-            except Exception as exc:
-                print(f"[scheduler] 定时抓取失败：{exc}")
-                mark_run_finished(interval, error=f"{type(exc).__name__}: {exc}")
-
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:  # 循环本身不能死
-            print(f"[scheduler] 循环出错：{type(exc).__name__}: {exc}")
-            await asyncio.sleep(POLL_SECONDS)
+            result = await asyncio.to_thread(hotspot.crawl_all)
+            added = result.get("added", 0)
+            print(f"[scheduler] 定时抓取完成，新增 {added} 条")
+            mark_run_finished(interval)
+        except Exception as exc:
+            print(f"[scheduler] 定时抓取失败：{exc}")
+            mark_run_finished(interval, error=f"{type(exc).__name__}: {exc}")
+    except Exception as exc:  # 单次 tick 不能死
+        print(f"[scheduler] 循环出错：{type(exc).__name__}: {exc}")
 
 
 def start():
     """在事件循环里启动。必须在 async 上下文中调用。"""
-    global _task
+    global _scheduler
     ensure_table()
-    if _task and not _task.done():
+    if _scheduler is not None and _scheduler.running:
         return
-    _task = asyncio.create_task(_loop())
-    print(f"[scheduler] 已启动，检查间隔 {POLL_SECONDS}s")
+    _scheduler = AsyncIOScheduler(timezone=timezone.utc)
+    _scheduler.add_job(
+        _tick, "interval", seconds=POLL_SECONDS, id="crawl-tick",
+        max_instances=1, coalesce=True,
+    )
+    _scheduler.start()
+    print(f"[scheduler] 已启动（APScheduler），检查间隔 {POLL_SECONDS}s")
 
 
 def stop():
-    global _task
-    if _task and not _task.done():
-        _task.cancel()
-    _task = None
+    global _scheduler
+    if _scheduler is not None:
+        try:
+            _scheduler.shutdown(wait=False)
+        except Exception:
+            pass
+    _scheduler = None
