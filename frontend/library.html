@@ -503,9 +503,14 @@
         .citation-ref { border:0; background:#eef2ff; color:#1d4ed8; border-radius:4px; padding:0 2px; cursor:pointer; font-size:11px; line-height:1; }
         .citation-ref:hover { text-decoration:underline; }
         .search-result-item.citation-target { outline:2px solid #93c5fd; }
+        .upload-dropzone { border: 1.5px dashed #d0d7de; border-radius: 10px; background: #f8fafc; padding: 12px 16px; min-height: 0; margin: 0 0 10px; cursor: pointer; transition: border-color 150ms ease, background 150ms ease; }
+        .upload-dropzone:hover, .upload-dropzone.dz-drag-hover { border-color: #1f2328; background: #f0f6ff; }
+        .upload-dropzone .dz-message { margin: 0; font-size: 13px; color: #64748b; }
+        .upload-dropzone.dz-drag-hover .dz-message { color: #1f2328; }
     </style>
     <link rel="stylesheet" href="css/minimal-theme.css?v=4">
-</head>
+    <link rel="stylesheet" href="vendor/dropzone.css?v=635">
+    </head>
 
 <body>
 
@@ -546,6 +551,8 @@
     </div>
     <details id="kb-add-panel" class="kb-fold" open>
         <summary>＋ 添加内容（上传文件 / 网页 URL / 视频）</summary>
+
+    <div id="upload-dropzone" class="dropzone upload-dropzone"></div>
 
     <div class="action-bar">
         <label class="upload-btn">
@@ -712,7 +719,8 @@
 <script src="js/source-links.js?v=1"></script>
 <script src="js/search-filters.js?v=2"></script>
 <script src="js/upload-summary.js?v=1"></script>
-<script src="js/library.js?v=72"></script>
+<script src="vendor/dropzone.min.js?v=635"></script>
+<script src="js/library.js?v=73"></script>
 
 </body>
 

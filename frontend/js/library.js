@@ -1673,6 +1673,37 @@ if (uploadInput) {
 }
 
 
+// 拖拽上传交给 Dropzone 6（成熟库）：Dropzone 只负责拖拽/文件校验，
+// 实际上传仍复用现有 uploadFiles（保留批量汇总、重复/失败统计）。
+(function initUploadDropzone() {
+    if (!window.Dropzone) return;
+    window.Dropzone.autoDiscover = false;
+    const el = document.getElementById("upload-dropzone");
+    if (!el || el.dropzone) return;
+    new window.Dropzone(el, {
+        url: API + "/documents/upload",
+        autoProcessQueue: false,
+        acceptedFiles: ".txt,.md,.pdf,.docx,.srt,.vtt,.html,.htm",
+        uploadMultiple: false,
+        parallelUploads: 1,
+        addRemoveLinks: false,
+        dictDefaultMessage: "把文件拖到这里，或点此选择（可多选，.txt/.md/.pdf/.docx/.srt/.vtt/.html/.htm）",
+        init: function () {
+            this.on("addedfiles", function (files) {
+                const picked = Array.from(files || []);
+                this.removeAllFiles(true);
+                if (picked.length) uploadFiles(picked);
+            });
+            this.on("error", function (file, message) {
+                if (typeof message === "string") {
+                    actionMsg.textContent = "不能上传：" + (file.name || "") + "（" + message + "）";
+                }
+            });
+        }
+    });
+})();
+
+
 async function importJsonFile(file) {
     if (importBusy) return;
     importBusy = true;

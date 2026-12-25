@@ -9,12 +9,12 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 const html = fs.readFileSync(path.join(ROOT, "frontend", "library.html"), "utf8");
 const js = fs.readFileSync(path.join(ROOT, "frontend", "js", "library.js"), "utf8");
 
-test("library.html: 含 GitHub 项目更新订阅条并升级 library.js?v=72", () => {
+test("library.html: 含 GitHub 项目更新订阅条并升级 library.js?v=73", () => {
     assert.match(html, /id="gh-watch-bar"/);
     assert.match(html, /id="gh-repo-input"/);
     assert.match(html, /id="gh-watch-add"/);
     assert.match(html, /id="gh-watch-list"/);
-    assert.match(html, /<script src="js\/library\.js\?v=72"><\/script>/);
+    assert.match(html, /<script src="js\/library\.js\?v=73"><\/script>/);
 });
 
 test("library.js: 文档详情有更新监视入口（GET/POST/DELETE watch）", () => {
