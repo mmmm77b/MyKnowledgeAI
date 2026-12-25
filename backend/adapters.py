@@ -58,6 +58,16 @@ def keyword_match(text, keywords):
     return False
 
 
+def _timeout(options, settings, default=10):
+    """单源可覆盖全局超时：backend.timeout_seconds > settings.timeout_seconds > default。"""
+    for value in (options.get("timeout_seconds"), settings.get("timeout_seconds"), default):
+        try:
+            return max(1.0, float(value))
+        except (TypeError, ValueError):
+            continue
+    return float(default)
+
+
 # ---------------------------------------------------------------- RSS
 
 def backend_rss(options, settings):
@@ -259,7 +269,7 @@ def backend_arxiv_api(options, settings):
         f"?search_query={quote(query)}"
         f"&sortBy=submittedDate&sortOrder=descending&max_results={max_results}"
     )
-    resp = http_get(url, timeout=settings.get("timeout_seconds", 10))
+    resp = http_get(url, timeout=_timeout(options, settings))
     entries = parse_feed(resp.content)
 
     items = []

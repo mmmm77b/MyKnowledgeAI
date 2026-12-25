@@ -7,6 +7,7 @@
 
 import re
 import ipaddress
+import os
 import socket
 import ssl
 import threading
@@ -18,6 +19,11 @@ from urllib.parse import urljoin, urlparse
 
 import requests
 from requests.adapters import HTTPAdapter
+
+try:
+    from curl_cffi import requests as cffi_requests
+except Exception:  # 未安装时退回 requests，保持旧环境可运行
+    cffi_requests = None
 
 DEFAULT_UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -46,13 +52,18 @@ def get_session():
 
     抓取现在是有限并发（多线程），requests.Session 不保证线程安全，
     按线程隔离后各线程有自己的连接池/Cookie 状态，互不串扰。
+    优先用 curl_cffi 模拟浏览器 TLS/JA3/HTTP2 指纹（免费开源反爬能力）；
+    未安装 curl_cffi 时退回 requests。
     """
     session = getattr(_session_local, "session", None)
     if session is None:
-        session = requests.Session()
-        adapter = _SystemTrustAdapter()
-        session.mount("https://", adapter)
-        session.mount("http://", HTTPAdapter())
+        if cffi_requests is not None:
+            session = cffi_requests.Session(impersonate="chrome")
+        else:
+            session = requests.Session()
+            adapter = _SystemTrustAdapter()
+            session.mount("https://", adapter)
+            session.mount("http://", HTTPAdapter())
         _session_local.session = session
     return session
 
@@ -101,11 +112,59 @@ def validate_url(url):
     return True, ""
 
 
+def _flare_solverr_url():
+    return (os.environ.get("MKAI_FLARESOLVERR_URL") or "").strip().rstrip("/")
+
+
+def _looks_blocked(resp):
+    if resp.status_code in (403, 429, 503):
+        return True
+    if resp.status_code == 200:
+        text = (getattr(resp, "text", "") or "")[:2000].lower()
+        return "just a moment" in text or "cf-chl" in text
+    return False
+
+
+def _flare_solverr_get(url, timeout):
+    """调用自托管 FlareSolverr 解 Cloudflare/DDoS-GUARD 挑战，返回 Response 兼容对象。"""
+    base = _flare_solverr_url()
+    if not base:
+        return None
+    payload = {
+        "cmd": "request.get",
+        "url": url,
+        "maxTimeout": int(max(1, timeout) * 1000),
+    }
+    try:
+        result = requests.post(base + "/v1", json=payload, timeout=timeout + 15)
+        data = result.json()
+    except Exception:
+        return None
+    if data.get("status") != "ok" or not isinstance(data.get("solution"), dict):
+        return None
+    solution = data["solution"]
+    final_url = solution.get("url") or url
+    ok, _ = validate_url(final_url)
+    if not ok:
+        return None
+    resp = requests.Response()
+    resp.status_code = int(solution.get("status") or 200)
+    resp._content = (solution.get("response") or "").encode("utf-8", "replace")
+    resp.headers = requests.structures.CaseInsensitiveDict(
+        solution.get("headers") or {}
+    )
+    resp.url = final_url
+    resp.encoding = "utf-8"
+    return resp
+
+
 def http_get(url, timeout=10, ua=DEFAULT_UA, referer=None):
     """GET 一个地址，返回 requests.Response（已 raise_for_status）。
 
     referer：有些站点的 WAF 要求带来源页（CSDN 不带会返回 521）。
     重定向逐跳校验：每跳之前先 validate_url，防止 302 到内网/云元数据地址绕过初始校验。
+    被 403/429/503 或 Cloudflare 挑战拦截且配置了 MKAI_FLARESOLVERR_URL 时，
+    自动走自托管 FlareSolverr 兜底一次。
     """
     headers = {"User-Agent": ua, "Accept": "*/*"}
     if referer:
@@ -125,6 +184,11 @@ def http_get(url, timeout=10, ua=DEFAULT_UA, referer=None):
                 return resp
             current = urljoin(current, location)
             continue
+        if _looks_blocked(resp):
+            solved = _flare_solverr_get(current, timeout)
+            if solved is not None:
+                solved.raise_for_status()
+                return solved
         resp.raise_for_status()
         return resp
     raise requests.exceptions.TooManyRedirects("重定向次数过多")

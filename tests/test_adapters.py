@@ -49,3 +49,10 @@ def test_csdn_period_converts_beijing_to_utc():
 def test_csdn_period_invalid_returns_none():
     assert adapters._csdn_period("") is None
     assert adapters._csdn_period("不是时间") is None
+
+
+def test_timeout_precedence_backend_over_settings():
+    assert adapters._timeout({"timeout_seconds": 25}, {"timeout_seconds": 12}) == 25
+    assert adapters._timeout({}, {"timeout_seconds": 12}) == 12
+    assert adapters._timeout({}, {}) == 10
+    assert adapters._timeout({"timeout_seconds": "bad"}, {"timeout_seconds": 12}) == 12

@@ -62,7 +62,8 @@
             "cs.CL",
             "cs.LG"
           ],
-          "max_results": 30
+          "max_results": 10,
+          "timeout_seconds": 25
         }
       ]
     },
