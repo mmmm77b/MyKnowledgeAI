@@ -11,7 +11,6 @@ import os
 import socket
 import ssl
 import threading
-import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
@@ -19,6 +18,13 @@ from urllib.parse import urljoin, urlparse
 
 import requests
 from requests.adapters import HTTPAdapter
+
+import feedparser
+
+try:
+    import trafilatura
+except Exception:  # 未安装时退回自研轻量提取
+    trafilatura = None
 
 try:
     from curl_cffi import requests as cffi_requests
@@ -465,7 +471,7 @@ def _find_title(root):
     return re.sub(r"\s+", " ", raw).strip()
 
 
-def html_to_main_text(html):
+def _html_to_main_text_fallback(html):
     """轻量正文提取：返回最像文章正文的纯文本；失败/太短返回 ""（调用方回退 html_to_text）。"""
     if not html or len(html) < 50:
         return ""
@@ -515,40 +521,21 @@ def html_to_main_text(html):
     return body
 
 
-# ---------------------------------------------------------------- RSS / Atom
-
-def _local(tag):
-    """去掉命名空间，只留标签本地名。"""
-    return tag.rsplit("}", 1)[-1] if "}" in tag else tag
-
-
-def _child(node, name):
-    for child in node:
-        if _local(child.tag) == name:
-            return child
-    return None
-
-
-def _text(node, *names):
-    for name in names:
-        child = _child(node, name)
-        if child is not None:
-            value = "".join(child.itertext()).strip()
-            if value:
-                return value
-    return ""
-
-
-def _link_of(node):
-    """取条目链接：RSS 是 <link>文本</link>，Atom 是 <link href="..."/>。"""
-    child = _child(node, "link")
-    if child is None:
+def html_to_main_text(html):
+    """网页正文提取：优先用 trafilatura（成熟开源库），失败/太短回退自研轻量提取。"""
+    if not html or len(html) < 50:
         return ""
-    href = (child.get("href") or "").strip()
-    if href:
-        return href
-    return "".join(child.itertext()).strip()
+    if trafilatura is not None:
+        try:
+            text = trafilatura.extract(html, include_comments=False)
+            if text and len(text.strip()) >= 80:
+                return text.strip()
+        except Exception:
+            pass
+    return _html_to_main_text_fallback(html)
 
+
+# ---------------------------------------------------------------- RSS / Atom
 
 def parse_date(raw):
     """解析 RFC822 或 ISO8601 时间，统一成 UTC aware datetime。"""
@@ -570,48 +557,53 @@ def parse_date(raw):
     return parsed.astimezone(timezone.utc)
 
 
+def _struct_time_to_datetime(st):
+    if not st:
+        return None
+    try:
+        return datetime(*st[:6], tzinfo=timezone.utc)
+    except Exception:
+        return None
+
+
 def parse_feed(content):
     """解析 RSS 2.0 / RSS 1.0(RDF) / Atom，返回统一结构的列表。
 
-    content 传 bytes，让 ElementTree 按 XML 声明自己决定编码，
-    避免中文站点（gb2312/gbk）被 requests 猜错解码。
+    用 feedparser（成熟开源库）解析，content 传 bytes 以按 XML 声明正确解码。
     """
     try:
-        root = ET.fromstring(content)
-    except ET.ParseError:
+        parsed = feedparser.parse(content)
+    except Exception:
         return []
 
-    kind = _local(root.tag)
-    if kind == "rss":
-        channel = next((c for c in root if _local(c.tag) == "channel"), None)
-        if channel is None:
-            return []
-        nodes = [c for c in channel if _local(c.tag) == "item"]
-    elif kind == "feed":
-        nodes = [c for c in root if _local(c.tag) == "entry"]
-    else:
-        nodes = [c for c in root if _local(c.tag) == "item"]
-
     items = []
-    for node in nodes:
-        title = _text(node, "title")
-        url = _link_of(node)
-        if not title or not url:
+    for entry in parsed.entries:
+        try:
+            title = entry.get("title") or ""
+            url = entry.get("link") or ""
+            if not title or not url:
+                continue
+            guid = entry.get("id") or entry.get("guid") or url
+            published = _struct_time_to_datetime(
+                entry.get("published_parsed") or entry.get("updated_parsed")
+            ) or parse_date(entry.get("published") or entry.get("updated") or "")
+            summary_raw = entry.get("summary") or entry.get("description") or ""
+            if not summary_raw and entry.get("content"):
+                try:
+                    summary_raw = entry["content"][0].get("value") or ""
+                except Exception:
+                    summary_raw = ""
+            items.append(
+                {
+                    "external_id": guid,
+                    "title": html_to_text(title) or title,
+                    "url": url,
+                    "published_at": published,
+                    "summary": html_to_text(summary_raw),
+                }
+            )
+        except Exception:
             continue
-        guid = _text(node, "guid", "id") or url
-        published = parse_date(_text(node, "pubDate", "published", "updated", "date"))
-        summary = html_to_text(
-            _text(node, "description", "summary", "encoded", "content")
-        )
-        items.append(
-            {
-                "external_id": guid,
-                "title": html_to_text(title) or title,
-                "url": url,
-                "published_at": published,
-                "summary": summary,
-            }
-        )
     return items
 
 

@@ -59,8 +59,8 @@
 
 | 功能 | 当前自研 | 现成可复用 | 许可 / 热度 | 建议 |
 |---|---|---|---|---|
-| RSS/Atom 解析 | `feeds.parse_feed` 手写 ElementTree | [`feedparser`](https://github.com/kurtmckee/feedparser) | 2.5k★，BSD 系（GitHub 标 NOASSERTION） | **优先换**：换 parser 实现，保留 `RawItem` 接口 |
-| 网页正文抽取 | `feeds.html_to_main_text` 手写 readability-lite | [`trafilatura`](https://github.com/adbar/trafilatura) | 7.4k★，Apache-2.0 | **优先换**：保留 local→jina→粘贴降级链 |
+| RSS/Atom 解析 | `feeds.parse_feed` 手写 ElementTree | [`feedparser`](https://github.com/kurtmckee/feedparser) | 2.5k★，BSD 系（GitHub 标 NOASSERTION） | ✅ **已换 2026-12-25**：feedparser 6.0.14，保留 `RawItem` 接口 |
+| 网页正文抽取 | `feeds.html_to_main_text` 手写 readability-lite | [`trafilatura`](https://github.com/adbar/trafilatura) | 7.4k★，Apache-2.0 | ✅ **已换 2026-12-25**：trafilatura 2.4.0，失败/太短回退自研提取，保留降级链 |
 | PDF/Office 解析 | pypdf/pdfplumber/python-docx + OCR | [`docling`](https://github.com/docling-project/docling) / [`markitdown`](https://github.com/microsoft/markitdown) | 72k★ MIT / 204k★ MIT | 可选：Docling 补 layout/表格；MarkItDown 快 |
 | 语义分块 | `chunking.py` / `chunk_service.py` | [`chonkie`](https://github.com/feyninc/chonkie) | 4.9k★，MIT | 可选：作为 `MKAI_SEMANTIC_CHUNK` 后端；结构切片保留 |
 | 重排 | LLM listwise qwen3:8b | [`FlashRank`](https://github.com/PrithivirajDamodaran/FlashRank) | 1k★，Apache-2.0 | 仅作快速回退，不替换已评估的 LLM 门控 |
@@ -76,4 +76,4 @@
 | 网页搜索 | 自写 `web_search.py` | [`searxng`](https://github.com/searxng/searxng) | 41k★，AGPL-3.0 | 可选自托管；AGPL 注意，不付费 |
 | 抓取/重试 | curl_cffi + FlareSolverr + tenacity（已用） | Crawlee / Crawl4AI | — | 已采用免费开源组合；Crawlee 线程池不兼容已弃 |
 
-**建议落地顺序**：① `feedparser` 换 RSS 解析 → ② `trafilatura` 换正文抽取 → ③ `chonkie` 评估语义分块 → ④ `APScheduler` 换调度。其余保持现状，避免推翻已有检索/Agent 评估成果。
+**落地进度**：① `feedparser` 换 RSS 解析 ✅ → ② `trafilatura` 换正文抽取 ✅ → ③ `chonkie` 评估语义分块 → ④ `APScheduler` 换调度。其余保持现状，避免推翻已有检索/Agent 评估成果。
