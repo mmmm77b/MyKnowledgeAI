@@ -2040,6 +2040,7 @@ def search_knowledge(
     date_to: str = "",
     source: str = "",
     space_id: int | None = None,
+    document_ids: str = "",
 ):
     if not query.strip():
         raise HTTPException(
@@ -2059,6 +2060,11 @@ def search_knowledge(
                                   ("date_to", date_to), ("source", source)) if v}
     if space_id is not None:
         filters["space_id"] = str(space_id)
+    if document_ids.strip():
+        try:
+            filters["document_ids"] = [int(x) for x in document_ids.split(",") if x.strip()]
+        except ValueError:
+            raise HTTPException(status_code=400, detail="document_ids 必须是逗号分隔的正整数")
     from backend import app_settings
     results = hybrid_search(
         query=query,
@@ -2086,6 +2092,7 @@ class ChatRequest(BaseModel):
     session_id: int = None  # 可选：多轮对话的会话 id，不传则单轮
     published_within_hours: int = 0  # 0 = 全部知识；否则只检索近期发布资讯
     space_id: int | None = None  # 可选：只检索指定知识空间（0 = 未分组）
+    document_ids: list[int] | None = None  # 可选：只在这几篇文档里检索（SurfSense source scope）
 
 
 def _chat_filters(payload):
@@ -2101,6 +2108,18 @@ def _chat_filters(payload):
         if space_id < 0:
             raise HTTPException(status_code=400, detail="space_id 不能为负")
         filters["space_id"] = str(space_id)
+    document_ids = getattr(payload, "document_ids", None)
+    if document_ids:
+        if len(document_ids) > 500:
+            raise HTTPException(status_code=400, detail="document_ids 最多 500 个")
+        try:
+            clean = sorted({int(x) for x in document_ids})
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="document_ids 必须是正整数")
+        if any(x < 1 for x in clean):
+            raise HTTPException(status_code=400, detail="document_ids 必须是正整数")
+        if clean:
+            filters["document_ids"] = clean
     return filters or None
 
 # 注册 POST 接口，地址 /chat

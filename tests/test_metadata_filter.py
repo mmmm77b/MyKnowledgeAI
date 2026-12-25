@@ -205,3 +205,48 @@ def test_chat_routes_forward_think_flag(client, monkeypatch):
     assert client.post("/chat", json={"question": "q", "think": True}).status_code == 200
     assert client.post("/chat/stream", json={"question": "q", "think": True}).status_code == 200
     assert captured == {"chat": True, "stream": True}
+
+
+def test_chat_document_ids_scope_forwarded(client, monkeypatch):
+    from backend import main
+
+    captured = {}
+
+    def fake_answer(question, top_k=3, think=False, **kwargs):
+        captured["chat"] = kwargs.get("filters")
+        return {"question": question, "answer": "ok", "sources": [], "citations": []}
+
+    def fake_stream(question, top_k=3, think=False, **kwargs):
+        captured["stream"] = kwargs.get("filters")
+        yield {"type": "sources", "sources": []}
+        yield {"type": "token", "text": "ok"}
+        yield {"type": "done"}
+
+    monkeypatch.setattr(main, "answer_question", fake_answer)
+    monkeypatch.setattr(main, "answer_question_stream", fake_stream)
+
+    body = {"question": "q", "document_ids": [3, 1, 3]}
+    assert client.post("/chat", json=body).status_code == 200
+    assert client.post("/chat/stream", json=body).status_code == 200
+    assert captured["chat"]["document_ids"] == [1, 3]
+    assert captured["stream"]["document_ids"] == [1, 3]
+
+
+def test_search_document_ids_filter(test_db):
+    from backend import hybrid_search
+    from backend.database import get_connection
+
+    conn = get_connection()
+    try:
+        ids = []
+        for title in ("one.md", "two.md", "three.md"):
+            cur = conn.execute(
+                "INSERT INTO documents (filename, content, user_id, title) VALUES (?, 'x', 0, ?)",
+                (title, title),
+            )
+            ids.append(cur.lastrowid)
+        conn.commit()
+    finally:
+        conn.close()
+    assert hybrid_search._allowed_document_ids(0, {"document_ids": [ids[0], ids[2]]}) == {ids[0], ids[2]}
+    assert hybrid_search._allowed_document_ids(0, {"document_ids": str(ids[1])}) == {ids[1]}

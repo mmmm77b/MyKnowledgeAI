@@ -18,6 +18,6 @@ test("library: 详情操作区提供重新生成笔记按钮并 POST /reanalyze"
     assert.match(libraryJs, /actions\.appendChild\(reBtn\);/);
 });
 
-test("library: 升级到 library.js?v=66", () => {
-    assert.match(libraryHtml, /<script src="js\/library\.js\?v=66"><\/script>/);
+test("library: 升级到 library.js?v=67", () => {
+    assert.match(libraryHtml, /<script src="js\/library\.js\?v=67"><\/script>/);
 });

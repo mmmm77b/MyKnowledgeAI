@@ -333,6 +333,7 @@ def _allowed_document_ids(user_id=None, filters=None):
     """按 metadata 过滤器 → 允许的 document_id 集合（None 表示不过滤）。
 
     filters 支持（都可选）：
+      document_ids —— 只在这些 document_id 里检索（list[int] 或逗号分隔字符串）
       tag        —— 文档 summary JSON 里的 tags 包含它（不区分大小写）
       date_from  —— 文档 created_at >= 该日期（'2026-12-01'）
       date_to    —— 文档 created_at <= 该日期（含当天）
@@ -350,6 +351,15 @@ def _allowed_document_ids(user_id=None, filters=None):
     source = (filters.get("source") or "").strip().lower()
     published_from = (filters.get("published_from") or "").strip()
     published_to = (filters.get("published_to") or "").strip()
+    raw_ids = filters.get("document_ids")
+    document_ids = None
+    if raw_ids is not None and str(raw_ids).strip() != "":
+        if isinstance(raw_ids, str):
+            raw_ids = raw_ids.split(",")
+        try:
+            document_ids = {int(x) for x in raw_ids if str(x).strip()}
+        except (TypeError, ValueError):
+            return set()
     space_id = None
     raw_space = filters.get("space_id")
     if raw_space is not None and str(raw_space).strip() != "":
@@ -357,7 +367,7 @@ def _allowed_document_ids(user_id=None, filters=None):
             space_id = int(raw_space)
         except (TypeError, ValueError):
             space_id = None
-    if not (tag or date_from or date_to or source or space_id is not None
+    if not (tag or date_from or date_to or source or space_id is not None or document_ids is not None
             or published_from or published_to):
         return None
 
@@ -374,6 +384,8 @@ def _allowed_document_ids(user_id=None, filters=None):
 
     allowed = set()
     for row in rows:
+        if document_ids is not None and row["id"] not in document_ids:
+            continue
         if tag:
             try:
                 note = json.loads(row["summary"] or "{}")

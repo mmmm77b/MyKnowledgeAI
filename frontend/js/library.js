@@ -1948,6 +1948,94 @@ async function semanticSearch() {
 }
 
 
+// SurfSense「source scope」式问答：勾选文档 → document_ids 只问这些；不选 → 当前知识空间/全库
+function kbAskScopeText() {
+    if (SELECTED.size) return "范围：已勾选的 " + SELECTED.size + " 篇文档";
+    if (ACTIVE_SPACE !== null) return "范围：知识空间「" + spaceName(ACTIVE_SPACE) + "」";
+    return "范围：全部知识库";
+}
+
+async function askKnowledgeBase() {
+    const input = document.getElementById("kb-ask-input");
+    const box = document.getElementById("kb-ask-result");
+    const scope = document.getElementById("kb-ask-scope");
+    const btn = document.getElementById("kb-ask-btn");
+    const question = (input.value || "").trim();
+    if (!question) { alert("请输入问题"); return; }
+    const payload = {
+        question: question,
+        top_k: 3,
+        think: false,
+        published_within_hours: 0,
+    };
+    if (SELECTED.size) payload.document_ids = [...SELECTED].map(Number).filter(Number.isFinite);
+    else if (ACTIVE_SPACE !== null) payload.space_id = ACTIVE_SPACE;
+    if (scope) scope.textContent = kbAskScopeText();
+    btn.disabled = true;
+    box.textContent = "思考中…";
+    try {
+        const resp = await fetch(API + "/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.detail || ("HTTP " + resp.status));
+        box.textContent = "";
+        const answer = document.createElement("div");
+        answer.className = "search-result-item";
+        answer.textContent = data.answer || "（没有回答）";
+        box.appendChild(answer);
+        const sources = data.sources || [];
+        if (sources.length) {
+            const title = document.createElement("div");
+            title.className = "msg";
+            title.style.fontWeight = "600";
+            title.textContent = "引用来源（" + sources.length + "）";
+            box.appendChild(title);
+        }
+        sources.forEach(function (item, index) {
+            const row = document.createElement("div");
+            row.className = "search-result-item";
+            const head = document.createElement("div");
+            head.className = "search-result-head";
+            const label = document.createElement("strong");
+            label.textContent = "来源 " + (index + 1) + " · " + (item.title || ("文档 #" + (item.document_id || "?")));
+            head.appendChild(label);
+            if (item.document_id) {
+                const open = document.createElement("button");
+                open.type = "button";
+                open.className = "open-document-btn";
+                open.textContent = "查看文档";
+                open.addEventListener("click", function () { openDocumentFromSearch(item.document_id); });
+                head.appendChild(open);
+            }
+            row.appendChild(head);
+            const text = document.createElement("div");
+            text.textContent = item.content || "";
+            row.appendChild(text);
+            box.appendChild(row);
+        });
+    } catch (error) {
+        box.textContent = "提问失败：" + error.message;
+    } finally {
+        btn.disabled = false;
+    }
+}
+
+const kbAskBtn = document.getElementById("kb-ask-btn");
+if (kbAskBtn) kbAskBtn.addEventListener("click", askKnowledgeBase);
+const kbAskInput = document.getElementById("kb-ask-input");
+if (kbAskInput) kbAskInput.addEventListener("keydown", function (event) {
+    if (event.key === "Enter") { event.preventDefault(); askKnowledgeBase(); }
+});
+const kbAskPanel = document.getElementById("kb-ask-panel");
+if (kbAskPanel) kbAskPanel.addEventListener("toggle", function () {
+    const scope = document.getElementById("kb-ask-scope");
+    if (scope) scope.textContent = kbAskScopeText();
+});
+
+
 async function openDocumentFromSearch(documentId) {
     // 清除列表筛选，避免搜索结果对应的文档卡片被隐藏。
     const hadFilters = Boolean(
