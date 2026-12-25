@@ -686,6 +686,15 @@ def knowledge_health(request: Request):
     }
 
 
+@app.get("/crawl/runs")
+def crawl_runs(limit: int = 20):
+    """每轮抓取账本：fetched / new_items / ingested / 成功失败源 / 耗时。"""
+    if limit < 1 or limit > 200:
+        raise HTTPException(status_code=400, detail="limit 必须在 1 到 200 之间")
+    from backend import hotspot
+    return {"runs": hotspot.list_crawl_runs(limit)}
+
+
 @app.get("/llm/info")
 def llm_info():
     """当前 LLM 配置：provider=ollama（默认）或 openai-compatible（MKAI_LLM_BASE_URL）。"""

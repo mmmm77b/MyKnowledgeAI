@@ -22,6 +22,6 @@ test("library: 详情渲染解析元数据与 warnings", () => {
     assert.match(js, /renderNote\(detail, data\);\s*renderParseMeta\(detail, data\);\s*renderRaw\(detail, data\);/);
 });
 
-test("library: 引入升级后的 library.js?v=71", () => {
-    assert.match(html, /<script src="js\/library\.js\?v=71"><\/script>/);
+test("library: 引入升级后的 library.js?v=72", () => {
+    assert.match(html, /<script src="js\/library\.js\?v=72"><\/script>/);
 });

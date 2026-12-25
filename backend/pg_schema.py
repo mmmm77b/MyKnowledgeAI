@@ -314,6 +314,20 @@ CREATE TABLE IF NOT EXISTS document_sync_run (
 );
 CREATE INDEX IF NOT EXISTS idx_document_sync_run_watch
     ON document_sync_run(watch_id, id);
+
+CREATE TABLE IF NOT EXISTS crawl_runs (
+    id SERIAL PRIMARY KEY,
+    started_at TEXT,
+    finished_at TEXT,
+    fetched INTEGER NOT NULL DEFAULT 0,
+    new_items INTEGER NOT NULL DEFAULT 0,
+    ingested INTEGER NOT NULL DEFAULT 0,
+    ok_sources INTEGER NOT NULL DEFAULT 0,
+    failed_sources INTEGER NOT NULL DEFAULT 0,
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    error TEXT DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_crawl_runs_started ON crawl_runs(started_at);
 """
 
 # sqlite MIGRATIONS 的三条（版本、名字）——PG 建完表后写进 schema_migrations
@@ -345,4 +359,5 @@ PG_MIGRATION_ROWS = [
     (28, "space_order_archive: spaces.sort_order/archived（排序与归档）"),
     (29, "document_parse_meta: documents.parse_meta（解析元数据与 warnings）"),
     (30, "document_watch: 文档更新监视 document_watch + document_sync_run"),
+    (31, "crawl_runs: 每轮抓取/入库统计"),
 ]

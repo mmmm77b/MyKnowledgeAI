@@ -329,6 +329,11 @@ def crawl_all(only=None):
     if not _try_acquire_crawl_lock(lock_owner):
         return {"status": "running"}
 
+    started_dt = datetime.now(timezone.utc)
+    try:
+        docs_before = _document_count()
+    except Exception:
+        docs_before = 0
     status = _empty_crawl_status()
     status.update(running=True, started_at=now_iso())
     with _status_lock:
@@ -417,8 +422,62 @@ def crawl_all(only=None):
             status["running"] = False
             status["finished_at"] = now_iso()
             _write_crawl_status(status)
+        try:
+            _record_crawl_run(status, started_dt, docs_before)
+        except Exception as exc:
+            print(f"[crawl] 写 crawl_runs 失败（忽略）：{exc}")
 
     return {"status": "done", "added": status["added"]}
+
+
+def _document_count():
+    conn = get_connection()
+    try:
+        return int(conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0])
+    finally:
+        conn.close()
+
+
+def _record_crawl_run(status, started_dt, docs_before):
+    """写一行 crawl_runs：fetched=源返回总数，new_items=去重新增，ingested=本轮期间新增文档。"""
+    sources = [s for s in (status.get("sources") or []) if isinstance(s, dict)]
+    fetched = sum(int(s.get("count") or 0) for s in sources)
+    ok = sum(1 for s in sources if s.get("ok"))
+    try:
+        docs_after = _document_count()
+        ingested = max(0, docs_after - int(docs_before or 0))
+    except Exception:
+        ingested = 0
+    try:
+        duration_ms = int((datetime.now(timezone.utc) - started_dt).total_seconds() * 1000)
+    except Exception:
+        duration_ms = 0
+    conn = get_connection()
+    try:
+        conn.execute(
+            "INSERT INTO crawl_runs (started_at, finished_at, fetched, new_items, ingested, "
+            "ok_sources, failed_sources, duration_ms, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (status.get("started_at"), status.get("finished_at"), fetched,
+             int(status.get("added") or 0), ingested, ok, max(0, len(sources) - ok),
+             duration_ms, (status.get("error") or "")[:500]),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def list_crawl_runs(limit=20):
+    conn = get_connection()
+    try:
+        n = max(1, min(int(limit or 20), 200))
+        rows = conn.execute(
+            "SELECT id, started_at, finished_at, fetched, new_items, ingested, "
+            "ok_sources, failed_sources, duration_ms, error FROM crawl_runs "
+            "ORDER BY id DESC LIMIT ?", (n,)
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
 
 
 def crawl_status():

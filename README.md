@@ -394,7 +394,7 @@ curl -X PUT http://127.0.0.1:8000/scheduler \
 | 向量索引 | sqlite-vec（`chunk_vec` KNN）；PG 模式 pgvector（`embedding_vec` + hnsw）；都没就回退全表余弦 |
 | 调度多进程 | 有 `crawl_lock` 表（DB CAS 锁），多 worker 只抓一份 |
 | 上传格式 | .txt / .md / .pdf / .docx / .srt / .vtt / .html / .htm 均可（`doc_parse.py`）；旧版只支持 .txt |
-| 测试覆盖 | 843 个 pytest 用例 + CI + 前端 JS 纯逻辑单测（node:test 109 个）；真 Ollama 调用 / DOM 交互未覆盖 |
+| 测试覆盖 | 847 个 pytest 用例 + CI + 前端 JS 纯逻辑单测（node:test 110 个）；真 Ollama 调用 / DOM 交互未覆盖 |
 | 限流 | 默认进程内滑窗；`MKAI_REDIS_URL` 设了走 Redis sorted set（多 worker 共享），挂了回退内存 |
 | 分页 | `/documents` `/sessions` `/hotspots` `/automations` 都有 limit/offset；items 等没有 |
 | 认证（可选） | `MKAI_AUTH=1` 开；注册/登录 JWT；数据按 user_id 隔离 |
@@ -409,7 +409,7 @@ curl -X PUT http://127.0.0.1:8000/scheduler \
 |---|---|---|---|
 | ✅ | 知识库页面（列表 / 详情 / 删除） | 已上线：`library.html` | 能浏览、看笔记、硬删级联清片段 |
 | ✅ | 数据概览 | 已上线：`GET /stats` + 页面顶部卡片 | 文档数 / 片段数 / 今日新增 / 来源分布 |
-| ✅ | pytest 关键路径测试 + CI | 已上线：843 个用例，GitHub Actions 自动跑 | 解析 / 去重 / 打分 / 切片 / 删除 / 抽取都有用例 |
+| ✅ | pytest 关键路径测试 + CI | 已上线：847 个用例，GitHub Actions 自动跑 | 解析 / 去重 / 打分 / 切片 / 删除 / 抽取都有用例 |
 | ✅ | 多轮对话 | 已上线：sessions/messages + 会话持久化 | 同一个会话内能追问 |
 | ✅ | 混合检索 | 已上线：BM25 + 向量 RRF 融合 | 关键词 + 向量双路召回 |
 | ✅ | ReAct Agent | 已上线：`backend/agent.py`（3 个工具） | 模型能调 search_kb / fetch_url / summarize |

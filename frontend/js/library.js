@@ -2993,13 +2993,44 @@ if (kbHealthReindex) kbHealthReindex.addEventListener("click", async function ()
         msg.textContent = "已补算 " + (d.reindexed || 0) + " 条，失败 " + (d.failed || 0) + "，剩余 " + (d.remaining || 0);
         await loadKbHealth();
     } catch (e) { msg.textContent = "补算失败：" + e.message; }
-    kbHealthReindex.disabled = false;
+kbHealthReindex.disabled = false;
 });
+
+async function loadCrawlRuns() {
+    const panel = document.getElementById("kb-crawl-runs-panel");
+    const body = document.getElementById("kb-crawl-runs-body");
+    const summary = document.getElementById("kb-crawl-runs-summary");
+    if (!panel || !body || !summary) return;
+    try {
+        const resp = await fetch(API + "/crawl/runs?limit=10");
+        if (!resp.ok) return;
+        const data = await resp.json();
+        const runs = data.runs || [];
+        if (!runs.length) {
+            summary.textContent = "📊 每轮抓取 → 知识库（暂无记录，下一轮开始）";
+            return;
+        }
+        summary.textContent = "📊 每轮抓取 → 知识库（最近 " + runs.length + " 轮）";
+        body.textContent = "";
+        runs.forEach(function (r) {
+            const row = document.createElement("div");
+            row.className = "search-result-item";
+            const when = String(r.started_at || "").slice(5, 16).replace("T", " ");
+            const secs = Math.round(Number(r.duration_ms || 0) / 1000);
+            row.textContent = when + " · 抓取 " + (r.fetched || 0) + " 条 · 新候选 "
+                + (r.new_items || 0) + " · 入库 " + (r.ingested || 0) + " 篇 · 成功 "
+                + (r.ok_sources || 0) + "/" + ((r.ok_sources || 0) + (r.failed_sources || 0))
+                + " 源 · " + secs + "s";
+            body.appendChild(row);
+        });
+    } catch (e) { /* 忽略 */ }
+}
 
 
 load();
 loadStats();
 loadKbHealth();
+loadCrawlRuns();
 loadGhWatches();
 loadLearningHistory();
 loadLearningReminders();

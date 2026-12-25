@@ -19,7 +19,7 @@ def _find(mod, name_part):
     return [r for r in mod.results if name_part in r[1]]
 
 
-def _make_db(path, schema_version=30, tables=("documents", "chunks", "items",
+def _make_db(path, schema_version=31, tables=("documents", "chunks", "items",
                                               "sources", "scheduler_state")):
     conn = sqlite3.connect(path)
     try:
@@ -75,23 +75,23 @@ def test_database_schema_version_ok_and_lagging(tmp_path, monkeypatch):
     mod = _load_doctor()
     monkeypatch.setenv("MKAI_DATA_DIR", str(tmp_path))
     db = tmp_path / "knowledge.db"
-    _make_db(db, schema_version=30)
+    _make_db(db, schema_version=31)
     mod.results.clear()
     mod.check_database()
     ok_rows = [r for r in mod.results if r[0] == "ok" and r[1] == "数据库"]
-    assert ok_rows and "schema v30" in ok_rows[0][2]
+    assert ok_rows and "schema v31" in ok_rows[0][2]
     assert not _find(mod, "落后")
 
     # 删掉最新版本模拟待迁移旧库
     conn = sqlite3.connect(db)
-    conn.execute("DELETE FROM schema_migrations WHERE version = 30")
+    conn.execute("DELETE FROM schema_migrations WHERE version = 31")
     conn.commit()
     conn.close()
     mod.results.clear()
     mod.check_database()
     lag = _find(mod, "schema 版本落后")
     assert lag and lag[0][0] == "warn"
-    assert "v29" in lag[0][2] and "v30" in lag[0][2]
+    assert "v30" in lag[0][2] and "v31" in lag[0][2]
     assert "MKAI_DATA_DIR" not in lag[0][2]
 
 

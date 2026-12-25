@@ -728,6 +728,56 @@ def _migration_030_document_watch(conn):
     )
 
 
+def _migration_031_crawl_runs(conn):
+    """抓取轮次账本：每轮 fetched / new_items / ingested / ok/failed / duration。"""
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS crawl_runs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            started_at TEXT,
+            finished_at TEXT,
+            fetched INTEGER NOT NULL DEFAULT 0,
+            new_items INTEGER NOT NULL DEFAULT 0,
+            ingested INTEGER NOT NULL DEFAULT 0,
+            ok_sources INTEGER NOT NULL DEFAULT 0,
+            failed_sources INTEGER NOT NULL DEFAULT 0,
+            duration_ms INTEGER NOT NULL DEFAULT 0,
+            error TEXT DEFAULT ''
+        )
+    """)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_crawl_runs_started ON crawl_runs(started_at)")
+    try:
+        import json
+        from datetime import datetime
+        row = conn.execute(
+            "SELECT started_at, finished_at, added, sources, error FROM crawl_status WHERE id = 1"
+        ).fetchone()
+        if row and row["finished_at"] and not conn.execute("SELECT COUNT(*) FROM crawl_runs").fetchone()[0]:
+            sources = json.loads(row["sources"] or "[]")
+            fetched = sum(int(s.get("count") or 0) for s in sources)
+            ok = sum(1 for s in sources if s.get("ok"))
+            try:
+                ms = int((datetime.fromisoformat(row["finished_at"]) - datetime.fromisoformat(row["started_at"])).total_seconds() * 1000)
+            except Exception:
+                ms = 0
+            ingested = 0
+            try:
+                ingested = conn.execute(
+                    "SELECT COUNT(*) FROM items WHERE document_id IS NOT NULL AND "
+                    "datetime(created_at) BETWEEN datetime(?) AND datetime(?)",
+                    (row["started_at"], row["finished_at"]),
+                ).fetchone()[0]
+            except Exception:
+                pass
+            conn.execute(
+                "INSERT INTO crawl_runs (started_at, finished_at, fetched, new_items, ingested, "
+                "ok_sources, failed_sources, duration_ms, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (row["started_at"], row["finished_at"], fetched, int(row["added"] or 0), ingested,
+                 ok, max(0, len(sources) - ok), ms, (row["error"] or "")[:500]),
+            )
+    except Exception:
+        pass
+
+
 MIGRATIONS = [
     (1, "baseline: documents/chunks/sources/items/ingest_tasks/sessions/messages/chunk_vec/crawl_lock",
      _migration_001_baseline),
@@ -767,6 +817,7 @@ MIGRATIONS = [
      _migration_029_document_parse_meta),
     (30, "document_watch: 文档更新监视 document_watch + document_sync_run",
      _migration_030_document_watch),
+    (31, "crawl_runs: 每轮抓取/入库统计", _migration_031_crawl_runs),
 ]
 
 

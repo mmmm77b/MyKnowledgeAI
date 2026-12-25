@@ -7,6 +7,7 @@
 
 ### Improved
 
+- **每轮抓取→知识库账本**：migration v31 新增 `crawl_runs`（started_at/finished_at/fetched/new_items/ingested/ok_sources/failed_sources/duration_ms/error；并从 crawl_status 回填最近一轮）；`hotspot.crawl_all` 结束写 `_record_crawl_run`（fetched=sum source count、new_items=added、ingested=文档数差）；新增 `GET /crawl/runs?limit=20`；`library.html` 新增 `kb-crawl-runs-panel`，`library.js` v72 `loadCrawlRuns` 显示「time · 抓取 N 条 · 新候选 N · 入库 N 篇 · 成功 a/b 源 · Ns」；新增 tests/test_crawl_runs.py 4 项 + frontend 1 项；pytest 843→847 passed、node:test 109→110 passed、API 124→125。
 - **知识库问答引用高亮**：`library.js` v71 新增 `renderAnswerWithCitations`，把回答里的 `[n]` 变成可点击 `.citation-ref` 按钮 → 滚到 `kb-ask-source-n` 来源行并短暂 `.citation-target` 高亮；来源行带 id；新增 `.citation-ref` / `.citation-target` CSS 和 1 项静态测试；node:test 108→109 passed、pytest 843 passed。
 - **知识库健康度问题明细**：`GET /knowledge/health` 增加 `warning_items` / `failed_items` / `missing_vector_items`（各最多 20，含 document_id/title/warnings 或 error 或 count）；`library.html` 新增折叠 `kb-health-detail`，`library.js` v70 `renderKbHealthIssues` 自动显示「查看健康度问题」并列出解析警告/分析失败/缺向量文档；node:test 107→108 passed、pytest 843 passed。
 - **知识库健康度可操作**：`#kb-health` 增显示「分析失败 N」；`missing_vectors>0` 显示 `#kb-health-reindex`「补算缺向量（N）」按钮，点击复用 `POST /db/reindex-vectors?limit=100` 并回显「已补算/失败/剩余」→ `loadKbHealth()` 刷新；`library.js` v69；新增 1 项静态测试；node:test 106→107 passed、pytest 843 passed。

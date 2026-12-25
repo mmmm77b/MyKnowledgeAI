@@ -25,8 +25,8 @@ test("library.html: 添加内容默认开，召回测试/高级管理默认折�
     assert.match(html, />召回测试<\/button>/);
 });
 
-test("library.js: 召回测试读 top_k、展示分数，并用 v71", () => {
-    assert.match(html, /<script src="js\/library\.js\?v=71"><\/script>/);
+test("library.js: 召回测试读 top_k、展示分数，并用 v72", () => {
+    assert.match(html, /<script src="js\/library\.js\?v=72"><\/script>/);
     assert.match(js, /document\.getElementById\("recall-topk"\)/);
     assert.match(js, /item\.score\.toFixed\(4\)/);
 });
@@ -75,4 +75,12 @@ test("library.js: 知识库问答引用 [n] 可点击高亮对应来源", () => 
     assert.match(js, /kb-ask-source-/);
     assert.match(js, /citation-target/);
     assert.match(html, /\.citation-ref/);
+});
+
+test("library: 每轮抓取→知识库账本面板读 /crawl/runs", () => {
+    assert.match(html, /id="kb-crawl-runs-panel"/);
+    assert.match(html, /id="kb-crawl-runs-body"/);
+    assert.match(js, /async function loadCrawlRuns/);
+    assert.match(js, /API \+ "\/crawl\/runs\?limit=10"/);
+    assert.match(js, /loadCrawlRuns\(\);/);
 });

@@ -55,7 +55,7 @@ test("library.html: 上传 input 支持 multiple 并先加载 upload-summary.js"
     assert.match(libraryHtml, /<input type="file" id="upload-file" multiple accept="\.txt,\.md,\.pdf,\.docx,\.srt,\.vtt,\.html,\.htm"/);
     assert.match(libraryHtml, /上传文档（可多选/);
     const helper = libraryHtml.indexOf('src="js/upload-summary.js?v=1"');
-    const main = libraryHtml.indexOf('src="js/library.js?v=71"');
+    const main = libraryHtml.indexOf('src="js/library.js?v=72"');
     assert.ok(helper > 0 && main > helper, "upload-summary.js 应在 library.js 之前");
 });
 
