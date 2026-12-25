@@ -43,7 +43,7 @@ const PAGES = [
     ["settings.html", "settings.js", "51"],
     ["admin.html", "admin.js", "36"],
     ["automations.html", "automations.js", "39"],
-    ["index.html", "app.js", "43"],
+    ["index.html", "app.js", "44"],
 ];
 
 for (const [page, js, oldVersion] of PAGES) {

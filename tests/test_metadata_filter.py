@@ -182,3 +182,26 @@ def test_chat_rejects_invalid_publication_window(client):
         "/chat", json={"question": "new news", "published_within_hours": 721}
     )
     assert response.status_code == 400
+
+
+def test_chat_routes_forward_think_flag(client, monkeypatch):
+    from backend import main
+
+    captured = {}
+
+    def fake_answer(question, top_k=3, think=False, **kwargs):
+        captured["chat"] = think
+        return {"question": question, "answer": "ok", "sources": [], "citations": []}
+
+    def fake_stream(question, top_k=3, think=False, **kwargs):
+        captured["stream"] = think
+        yield {"type": "sources", "sources": []}
+        yield {"type": "token", "text": "ok"}
+        yield {"type": "done"}
+
+    monkeypatch.setattr(main, "answer_question", fake_answer)
+    monkeypatch.setattr(main, "answer_question_stream", fake_stream)
+
+    assert client.post("/chat", json={"question": "q", "think": True}).status_code == 200
+    assert client.post("/chat/stream", json={"question": "q", "think": True}).status_code == 200
+    assert captured == {"chat": True, "stream": True}

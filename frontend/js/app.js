@@ -51,6 +51,21 @@ function setStoredChatSpace(value) {
     } catch (e) { /* 隐私模式等场景忽略 */ }
 }
 
+// 思考模式（qwen3 think）持久化：默认关；开了首字约慢 8 秒，但回答更深。
+const CHAT_THINK_KEY = "mkai_chat_think";
+function getStoredChatThink() {
+    try { return localStorage.getItem(CHAT_THINK_KEY) === "1"; } catch (e) { return false; }
+}
+function setStoredChatThink(enabled) {
+    try {
+        if (enabled) {
+            localStorage.setItem(CHAT_THINK_KEY, "1");
+        } else {
+            localStorage.removeItem(CHAT_THINK_KEY);
+        }
+    } catch (e) { /* 隐私模式等场景忽略 */ }
+}
+
 // 当前会话 id（从 localStorage 恢复；null = 还没开始）
 let currentSessionId = getStoredSessionId();
 
@@ -83,6 +98,20 @@ function currentChatSpaceId() {
     if (!chatSpace || chatSpace.value === "") return null;
     const n = Number(chatSpace.value);
     return Number.isFinite(n) ? n : null;
+}
+
+const chatThink = document.getElementById("chat-think");
+const chatThinkState = document.getElementById("chat-think-state");
+function renderChatThinkState() {
+    if (chatThinkState) chatThinkState.textContent = chatThink && chatThink.checked ? "开启" : "关闭";
+}
+if (chatThink) {
+    chatThink.checked = getStoredChatThink();
+    renderChatThinkState();
+    chatThink.addEventListener("change", function () {
+        setStoredChatThink(chatThink.checked);
+        renderChatThinkState();
+    });
 }
 
 async function loadChatSpaces() {
@@ -314,6 +343,7 @@ async function sendMessage() {
         const chatBody = {
             question: question,
             top_k: 3,
+            think: !!(chatThink && chatThink.checked),
             session_id: currentSessionId,   // 多轮：带上会话 id
             published_within_hours: Number(publishedWindow.value) || 0,
         };
