@@ -63,6 +63,26 @@
 
 ---
 
+## 开源复用（2026-12-25）
+
+> 原则：能复用就复用，减少消耗。完整评估（候选/许可/热度/是否采用）见 [docs/REUSE_REGISTRY.md](docs/REUSE_REGISTRY.md)。
+
+| 能力 | 复用的现成项目 | 许可 | 用在 |
+|---|---|---|---|
+| RSS/Atom 解析 | feedparser 6.0.14 | BSD 系 | `feeds.parse_feed` |
+| 网页正文抽取 | trafilatura 2.4.0 | Apache-2.0 | `feeds.html_to_main_text`（失败回退自研） |
+| 语义分块 | chonkie 1.7.0 | MIT | `chunking.split_text_semantic`（bge-m3 适配器） |
+| 定时调度 | APScheduler 3.11.4 | MIT | `scheduler.AsyncIOScheduler` |
+| 抓取指纹 / 反爬 | curl_cffi 0.17.1 + FlareSolverr（自托管可选） | MIT / MIT | `feeds.get_session` / `MKAI_FLARESOLVERR_URL` |
+| 抓取重试 | tenacity 9.2.1 | Apache-2.0 | `retry_runner.run_with_retry` |
+| 通知 | Apprise 2.4.0 | BSD-2 | `apprise_notify.py`（`MKAI_APPRISE_URLS`） |
+| 密码哈希 | fastapi-users 15.0.5 `PasswordHelper` | MIT | `auth.hash_password`（Argon2，兼容旧 PBKDF2） |
+| Agent | LangGraph 1.3.5 | MIT | `agent.py` StateGraph |
+
+（另有 FastAPI / sqlite-vec / pgvector / pypdf / pdfplumber / python-docx / yt-dlp / httpx / mcp 等既有复用。）
+
+---
+
 ## 快速开始
 
 ### Electron 桌面端（Windows，推荐）
