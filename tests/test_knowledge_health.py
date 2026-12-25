@@ -19,8 +19,8 @@ def test_knowledge_health_counts(test_db):
             )
             doc_id = cur.lastrowid
             conn.execute(
-                "INSERT INTO documents (filename, content, user_id, status, enrich) "
-                "VALUES ('b.md', 'y', 0, 'skipped', 'done')"
+                "INSERT INTO documents (filename, content, user_id, status, enrich, enrich_error) "
+                "VALUES ('b.md', 'y', 0, 'skipped', 'error', 'boom')"
             )
             conn.execute(
                 "INSERT INTO chunks (document_id, chunk_index, content, vector_status) "
@@ -39,3 +39,8 @@ def test_knowledge_health_counts(test_db):
     assert d["chunks"] == 2 and d["missing_vectors"] == 1
     assert d["parse_warning_docs"] == 1
     assert "watch_enabled" in d
+    assert d["warning_items"][0]["document_id"] == doc_id
+    assert d["warning_items"][0]["warnings"] == ["x"]
+    assert d["failed_items"][0]["error"] == "boom"
+    assert d["missing_vector_items"][0]["document_id"] == doc_id
+    assert d["missing_vector_items"][0]["count"] == 1

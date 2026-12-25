@@ -2908,7 +2908,48 @@ async function loadKbHealth() {
             btn.style.display = (d.missing_vectors || 0) > 0 ? "" : "none";
             btn.textContent = "补算缺向量（" + (d.missing_vectors || 0) + "）";
         }
+        renderKbHealthIssues(d);
     } catch (e) { el.textContent = ""; }
+}
+
+function renderKbHealthIssues(d) {
+    const detail = document.getElementById("kb-health-detail");
+    const body = document.getElementById("kb-health-detail-body");
+    const summary = document.getElementById("kb-health-detail-summary");
+    if (!detail || !body || !summary) return;
+    const warnings = d.warning_items || [];
+    const failed = d.failed_items || [];
+    const missing = d.missing_vector_items || [];
+    if (!warnings.length && !failed.length && !missing.length) {
+        detail.style.display = "none";
+        return;
+    }
+    detail.style.display = "";
+    summary.textContent = "查看健康度问题（解析警告 " + warnings.length + " · 分析失败 "
+        + failed.length + " · 缺向量文档 " + missing.length + "）";
+    body.textContent = "";
+    function addSection(title, items, textFn) {
+        if (!items.length) return;
+        const h = document.createElement("div");
+        h.style.fontWeight = "600";
+        h.textContent = title;
+        body.appendChild(h);
+        items.forEach(function (item) {
+            const row = document.createElement("div");
+            row.className = "search-result-item";
+            row.textContent = textFn(item);
+            body.appendChild(row);
+        });
+    }
+    addSection("解析警告", warnings, function (it) {
+        return "#" + it.document_id + " " + it.title + "：" + (it.warnings || []).join("；");
+    });
+    addSection("分析失败", failed, function (it) {
+        return "#" + it.document_id + " " + it.title + "：" + (it.error || "（无错误信息）");
+    });
+    addSection("缺向量文档", missing, function (it) {
+        return "#" + it.document_id + " " + it.title + "（" + it.count + " 个片段缺向量）";
+    });
 }
 
 const kbHealthReindex = document.getElementById("kb-health-reindex");

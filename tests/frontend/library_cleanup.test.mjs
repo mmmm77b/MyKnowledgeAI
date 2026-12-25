@@ -25,8 +25,8 @@ test("library.html: 添加内容默认开，召回测试/高级管理默认折�
     assert.match(html, />召回测试<\/button>/);
 });
 
-test("library.js: 召回测试读 top_k、展示分数，并用 v69", () => {
-    assert.match(html, /<script src="js\/library\.js\?v=69"><\/script>/);
+test("library.js: 召回测试读 top_k、展示分数，并用 v70", () => {
+    assert.match(html, /<script src="js\/library\.js\?v=70"><\/script>/);
     assert.match(js, /document\.getElementById\("recall-topk"\)/);
     assert.match(js, /item\.score\.toFixed\(4\)/);
 });
@@ -58,4 +58,13 @@ test("library: 缺向量时可一键补算（复用 /db/reindex-vectors）", () 
     assert.match(html, /id="kb-health-reindex"/);
     assert.match(js, /kbHealthReindex\.addEventListener/);
     assert.match(js, /API \+ "\/db\/reindex-vectors\?limit=100"/);
+});
+
+test("library: 健康度问题明细展示 warning / 分析失败 / 缺向量文档", () => {
+    assert.match(html, /id="kb-health-detail"/);
+    assert.match(html, /id="kb-health-detail-body"/);
+    assert.match(js, /function renderKbHealthIssues/);
+    assert.match(js, /d\.warning_items/);
+    assert.match(js, /d\.failed_items/);
+    assert.match(js, /d\.missing_vector_items/);
 });

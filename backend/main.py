@@ -618,8 +618,9 @@ def knowledge_health(request: Request):
     conn = get_connection()
     try:
         rows = conn.execute(
-            "SELECT COALESCE(status, 'active') AS status, COALESCE(enrich, 'done') AS enrich, "
-            "parse_meta, created_at FROM documents WHERE user_id = ?",
+            "SELECT id, title, filename, COALESCE(status, 'active') AS status, "
+            "COALESCE(enrich, 'done') AS enrich, enrich_error, parse_meta, created_at "
+            "FROM documents WHERE user_id = ? ORDER BY id DESC",
             (uid,),
         ).fetchall()
         chunk_row = conn.execute(
@@ -631,12 +632,21 @@ def knowledge_health(request: Request):
         watch_enabled = conn.execute(
             "SELECT COUNT(*) FROM document_watch WHERE user_id = ? AND enabled = 1", (uid,)
         ).fetchone()[0]
+        missing_rows = conn.execute(
+            "SELECT d.id AS document_id, d.title, d.filename, COUNT(*) AS count "
+            "FROM chunks c JOIN documents d ON d.id = c.document_id "
+            "WHERE d.user_id = ? AND COALESCE(c.vector_status, 'ok') != 'ok' "
+            "GROUP BY d.id, d.title, d.filename ORDER BY count DESC LIMIT 20",
+            (uid,),
+        ).fetchall()
     finally:
         conn.close()
 
     counts = {"active": 0, "pending": 0, "skipped": 0}
     enrich_counts = {"pending": 0, "running": 0, "done": 0, "error": 0}
     warning_docs = 0
+    warning_items = []
+    failed_items = []
     for row in rows:
         counts[row["status"]] = counts.get(row["status"], 0) + 1
         enrich_counts[row["enrich"]] = enrich_counts.get(row["enrich"], 0) + 1
@@ -644,8 +654,20 @@ def knowledge_health(request: Request):
             meta = json.loads(row["parse_meta"] or "{}")
             if meta.get("warnings"):
                 warning_docs += 1
+                if len(warning_items) < 20:
+                    warning_items.append({
+                        "document_id": row["id"],
+                        "title": row["title"] or row["filename"],
+                        "warnings": [str(w)[:300] for w in (meta.get("warnings") or [])[:5]],
+                    })
         except Exception:
             pass
+        if row["enrich"] == "error" and len(failed_items) < 20:
+            failed_items.append({
+                "document_id": row["id"],
+                "title": row["title"] or row["filename"],
+                "error": (row["enrich_error"] or "")[:300],
+            })
     return {
         "documents": len(rows),
         "by_status": counts,
@@ -654,6 +676,13 @@ def knowledge_health(request: Request):
         "missing_vectors": int(chunk_row["missing"] or 0),
         "parse_warning_docs": warning_docs,
         "watch_enabled": int(watch_enabled or 0),
+        "warning_items": warning_items,
+        "failed_items": failed_items,
+        "missing_vector_items": [
+            {"document_id": r["document_id"], "title": r["title"] or r["filename"],
+             "count": int(r["count"] or 0)}
+            for r in missing_rows
+        ],
     }
 
 
