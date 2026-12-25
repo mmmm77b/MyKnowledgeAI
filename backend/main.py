@@ -321,6 +321,8 @@ def auth_login(payload: AuthRequest, response: Response):
     if user.get("disabled"):
         raise HTTPException(status_code=403, detail="账号已被禁用")
     login_guard.clear(username)
+    if _auth.needs_rehash(user["password_hash"]):
+        _auth.update_password(user["id"], payload.password)   # 老 PBKDF2 登录后升级 Argon2
     token = _auth.create_token(user["id"], user["username"])
     # HttpOnly Cookie 持有 token（JS 读不到，防 XSS）；响应仍带 token 供 CLI/测试用
     response.set_cookie(AUTH_COOKIE_NAME, token,

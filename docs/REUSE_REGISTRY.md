@@ -70,7 +70,7 @@
 | MCP Server/Client | 官方 `mcp` SDK | [`fastmcp`](https://github.com/PrefectHQ/fastmcp) | 29k★，Apache-2.0 | 可选：用 FastMCP 简化工具定义；当前 SDK 可用 |
 | 定时调度 | 自写 asyncio scheduler | [`APScheduler`](https://github.com/agronholm/apscheduler) | 7.8k★，MIT | ✅ **已换 2026-12-25**：AsyncIOScheduler 每 20s tick；状态仍存 scheduler_state，保留重启补抓语义 |
 | 限流 | 自写 ratelimit 滑窗 | [`slowapi`](https://github.com/laurentS/slowapi) | 2k★，MIT | 可换；需确认多 worker/Redis 语义 |
-| 认证 | 自签 JWT + pbkdf2 | [`Authlib`](https://github.com/authlib/authlib) / [`fastapi-users`](https://github.com/fastapi-users/fastapi-users) | 5.5k★ BSD-3 / 6.3k★ MIT | 可选；当前有测试，暂不乱换 |
+| 认证 | 自签 JWT + pbkdf2 | [`Authlib`](https://github.com/authlib/authlib) / [`fastapi-users`](https://github.com/fastapi-users/fastapi-users) | 5.5k★ BSD-3 / 6.3k★ MIT | 部分复用：fastapi-users 15.0.5 `PasswordHelper` 做 Argon2 哈希（老 PBKDF2 兼容，登录自动升级）；整站 router 不采用（维护模式/SQLAlchemy async） |
 | 通知/推送 | 站内通知 + smtplib | [`Apprise`](https://github.com/caronc/apprise) | 18k★，BSD-2 | ✅ **已接 2026-12-25**：`backend/apprise_notify.py`，`MKAI_APPRISE_URLS` 配置才启用，站内通知落库后异步推送 |
 | 评估 | 自写 `scripts/eval_*.py` | [`ragas`](https://github.com/vibrantlabsai/ragas) / [`deepeval`](https://github.com/confident-ai/deepeval) | 16.7k★ Apache / 20.4k★ Apache | 可选：补生成质量；当前固定集保留 |
 | 网页搜索 | 自写 `web_search.py` | [`searxng`](https://github.com/searxng/searxng) | 41k★，AGPL-3.0 | 可选自托管；AGPL 注意，不付费 |

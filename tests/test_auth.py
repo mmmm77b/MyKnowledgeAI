@@ -25,6 +25,57 @@ def test_verify_password_bad_format():
     assert auth.verify_password("x", "not-a-hash") is False
 
 
+def test_hash_uses_fastapi_users_password_helper_when_installed():
+    if auth._PASSWORD_HELPER is None:
+        pytest.skip("fastapi-users 未安装")
+    h = auth.hash_password("secret123")
+    assert h.startswith("$argon2")
+    assert auth.verify_password("secret123", h) is True
+    assert auth.verify_password("wrong", h) is False
+
+
+def test_verify_password_accepts_legacy_pbkdf2_and_marks_rehash():
+    import hashlib
+    import secrets
+
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", b"legacy-pass", salt, auth.PBKDF2_ITERATIONS)
+    stored = salt.hex() + "$" + digest.hex()
+    assert auth.verify_password("legacy-pass", stored) is True
+    assert auth.needs_rehash(stored) is True
+    assert auth.needs_rehash(auth.hash_password("new-pass")) is False
+
+
+def test_login_upgrades_legacy_pbkdf2_hash_to_argon2(client, test_db):
+    import hashlib
+    import secrets
+    from backend.database import get_connection
+
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", b"legacy-pass", salt, auth.PBKDF2_ITERATIONS)
+    stored = salt.hex() + "$" + digest.hex()
+    conn = get_connection()
+    try:
+        conn.execute(
+            "INSERT INTO users (username, password_hash, is_admin, disabled) VALUES (?, ?, 0, 0)",
+            ("legacy-user", stored),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    r = client.post("/auth/login", json={"username": "legacy-user", "password": "legacy-pass"})
+    assert r.status_code == 200
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT password_hash FROM users WHERE username = 'legacy-user'"
+        ).fetchone()
+    finally:
+        conn.close()
+    assert row["password_hash"].startswith("$argon2")
+
+
 # ---------------------------------------------------------------- JWT
 
 def test_token_roundtrip():

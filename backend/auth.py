@@ -20,6 +20,12 @@ from pathlib import Path
 
 from backend.database import get_connection
 
+try:
+    from fastapi_users.password import PasswordHelper
+    _PASSWORD_HELPER = PasswordHelper()
+except Exception:  # 未安装 fastapi-users 时退回自研 pbkdf2
+    _PASSWORD_HELPER = None
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 from backend.database import DATA_DIR
 SECRET_FILE = DATA_DIR / ".auth_secret"
@@ -71,7 +77,9 @@ def _get_secret():
 # ---------------------------------------------------------------- 密码
 
 def hash_password(password: str) -> str:
-    """pbkdf2_hmac('sha256') 哈希，格式 salt$hash（hex）。"""
+    """密码哈希：优先 fastapi-users PasswordHelper（Argon2）；未装则退回 pbkdf2。"""
+    if _PASSWORD_HELPER is not None:
+        return _PASSWORD_HELPER.hash(password)
     salt = secrets.token_bytes(16)
     digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"),
                                  salt, PBKDF2_ITERATIONS)
@@ -79,6 +87,13 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(password: str, stored: str) -> bool:
+    if _PASSWORD_HELPER is not None:
+        try:
+            ok, _ = _PASSWORD_HELPER.verify_and_update(password, stored)
+            if ok:
+                return True
+        except Exception:
+            pass   # 老 PBKDF2 哈希不认识 → 走下面兼容校验
     try:
         salt_hex, hash_hex = stored.split("$", 1)
         salt = bytes.fromhex(salt_hex)
@@ -87,6 +102,11 @@ def verify_password(password: str, stored: str) -> bool:
     digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"),
                                  salt, PBKDF2_ITERATIONS)
     return hmac.compare_digest(digest.hex(), hash_hex)
+
+
+def needs_rehash(stored: str) -> bool:
+    """老 PBKDF2 哈希（salt$hash）→ 登录成功后升级成 Argon2。"""
+    return _PASSWORD_HELPER is not None and not str(stored or "").startswith("$argon")
 
 
 # ---------------------------------------------------------------- 用户

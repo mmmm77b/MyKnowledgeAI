@@ -10,6 +10,7 @@ trafilatura==2.4.0
 chonkie==1.7.0
 APScheduler==3.11.4
 apprise==2.4.0
+fastapi-users==15.0.5
 pytest==9.2.0
 sqlite-vec==0.1.9
 pypdf==7.4.0
