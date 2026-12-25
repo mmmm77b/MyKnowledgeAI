@@ -13,7 +13,7 @@ const js = fs.readFileSync(path.join(FRONTEND, "js", "library.js"), "utf8");
 test("library.html: 提供导入 JSON 入口并升级脚本 v61", () => {
     assert.match(html, /<input type="file" id="import-json" accept="\.json,application\/json"[^>]*>/);
     assert.match(html, /导入 JSON/);
-    assert.match(html, /<script src="js\/library\.js\?v=67"><\/script>/);
+    assert.match(html, /<script src="js\/library\.js\?v=68"><\/script>/);
 });
 
 test("library.js: 读取文件 JSON 并 POST /documents/import，展示导入结果与失败", () => {

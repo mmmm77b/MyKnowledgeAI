@@ -2884,8 +2884,30 @@ if (ghWatchAdd) {
 }
 
 
+async function loadKbHealth() {
+    const el = document.getElementById("kb-health");
+    if (!el) return;
+    try {
+        const resp = await fetch(API + "/knowledge/health");
+        if (!resp.ok) { el.textContent = ""; return; }
+        const d = await resp.json();
+        const pending = (d.by_enrich && (d.by_enrich.pending || 0)) + (d.by_enrich && (d.by_enrich.running || 0));
+        const parts = [
+            "文档 " + (d.documents || 0) + " 篇",
+            "片段 " + (d.chunks || 0),
+            "待分析 " + pending,
+            "缺向量 " + (d.missing_vectors || 0),
+            "解析警告 " + (d.parse_warning_docs || 0),
+            "更新监视 " + (d.watch_enabled || 0),
+        ];
+        el.textContent = "知识库健康：" + parts.join(" · ");
+    } catch (e) { el.textContent = ""; }
+}
+
+
 load();
 loadStats();
+loadKbHealth();
 loadGhWatches();
 loadLearningHistory();
 loadLearningReminders();

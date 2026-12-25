@@ -25,8 +25,8 @@ test("library.html: 添加内容默认开，召回测试/高级管理默认折�
     assert.match(html, />召回测试<\/button>/);
 });
 
-test("library.js: 召回测试读 top_k、展示分数，并用 v67", () => {
-    assert.match(html, /<script src="js\/library\.js\?v=67"><\/script>/);
+test("library.js: 召回测试读 top_k、展示分数，并用 v68", () => {
+    assert.match(html, /<script src="js\/library\.js\?v=68"><\/script>/);
     assert.match(js, /document\.getElementById\("recall-topk"\)/);
     assert.match(js, /item\.score\.toFixed\(4\)/);
 });
@@ -45,4 +45,11 @@ test("library.js: 向知识库提问支持勾选文档 document_ids source scope
     assert.match(js, /payload\.document_ids = \[\.\.\.SELECTED\]/);
     assert.match(js, /function kbAskScopeText/);
     assert.match(js, /API \+ "\/chat"/);
+});
+
+test("library: 顶部知识库健康度行加载 /knowledge/health", () => {
+    assert.match(html, /id="kb-health"/);
+    assert.match(js, /async function loadKbHealth/);
+    assert.match(js, /API \+ "\/knowledge\/health"/);
+    assert.match(js, /loadKbHealth\(\);/);
 });

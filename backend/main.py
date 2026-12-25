@@ -611,6 +611,52 @@ def quality_metrics():
     return metrics.collect_ingest_quality()
 
 
+@app.get("/knowledge/health")
+def knowledge_health(request: Request):
+    """当前用户的知识库健康度：文档状态 / enrich 状态 / 缺向量 / 解析 warning / 更新监视数。"""
+    uid = _uid(request)
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT COALESCE(status, 'active') AS status, COALESCE(enrich, 'done') AS enrich, "
+            "parse_meta, created_at FROM documents WHERE user_id = ?",
+            (uid,),
+        ).fetchall()
+        chunk_row = conn.execute(
+            "SELECT COUNT(*) AS total, "
+            "COALESCE(SUM(CASE WHEN COALESCE(c.vector_status, 'ok') != 'ok' THEN 1 ELSE 0 END), 0) AS missing "
+            "FROM chunks c JOIN documents d ON d.id = c.document_id WHERE d.user_id = ?",
+            (uid,),
+        ).fetchone()
+        watch_enabled = conn.execute(
+            "SELECT COUNT(*) FROM document_watch WHERE user_id = ? AND enabled = 1", (uid,)
+        ).fetchone()[0]
+    finally:
+        conn.close()
+
+    counts = {"active": 0, "pending": 0, "skipped": 0}
+    enrich_counts = {"pending": 0, "running": 0, "done": 0, "error": 0}
+    warning_docs = 0
+    for row in rows:
+        counts[row["status"]] = counts.get(row["status"], 0) + 1
+        enrich_counts[row["enrich"]] = enrich_counts.get(row["enrich"], 0) + 1
+        try:
+            meta = json.loads(row["parse_meta"] or "{}")
+            if meta.get("warnings"):
+                warning_docs += 1
+        except Exception:
+            pass
+    return {
+        "documents": len(rows),
+        "by_status": counts,
+        "by_enrich": enrich_counts,
+        "chunks": int(chunk_row["total"] or 0),
+        "missing_vectors": int(chunk_row["missing"] or 0),
+        "parse_warning_docs": warning_docs,
+        "watch_enabled": int(watch_enabled or 0),
+    }
+
+
 @app.get("/llm/info")
 def llm_info():
     """当前 LLM 配置：provider=ollama（默认）或 openai-compatible（MKAI_LLM_BASE_URL）。"""

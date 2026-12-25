@@ -7,6 +7,7 @@
 
 ### Improved
 
+- **知识库健康度条**：新增 `GET /knowledge/health`（当前用户：documents / by_status / by_enrich / chunks / missing_vectors / parse_warning_docs / watch_enabled）；`frontend/library.html` 顶部新增 `#kb-health` 健康度行，`library.js` v68 `loadKbHealth()` 加载显示「文档 N 篇 · 片段 N · 待分析 N · 缺向量 N · 解析警告 N · 更新监视 N」；新增 pytest 1 项 + frontend 1 项；pytest 842→843 passed、node:test 105→106 passed、API 路径 123→124。
 - **知识库第三阶段：SurfSense source-scope 问答**：`hybrid_search._allowed_document_ids` 新增 `document_ids` 过滤（list[int] 或逗号字符串）；`ChatRequest.document_ids`（≤500 正整数）由 `_chat_filters` 转 filters，`/chat` 与 `/chat/stream` 都支持；`GET /search` 加 `document_ids=1,2`；`frontend/library.html` 新增折叠 `kb-ask-panel`（💬 向知识库提问）：勾选文档 → 只问这些来源，未选 → 当前知识空间/全库；`library.js` v67 `askKnowledgeBase` 调 `/chat` 展示答案+引用来源；新增 pytest 2 项 + frontend 静态 1 项；pytest 840→842 passed、node:test 104→105 passed。
 - **知识库第二阶段：文档 chunk 预览**（参考 kotaemon / WeKnora 的文档→chunk 层级）：`frontend/js/library.js` v66 在文档详情新增 `<details id="chunk-view">`「查看分块（N 个）」，懒加载 `GET /documents/{id}/chunks`，每条显示 `分块 #i`、字数、正文；新增 1 项静态测试；node:test 103→104 passed、pytest 840 passed。
 - **知识库首页减法改版 + 召回测试**：`frontend/library.html` 重排为 搜索 → 「＋ 添加内容」→ 折叠的「召回测试」→ 折叠的「高级管理」→ 文档列表；知识空间/标签管理/批量操作/GitHub 项目订阅/学习区全部收进 `<details id="kb-advanced-panel">`（默认收起，ID 全保留）；`#semantic-btn` 文案改「召回测试」，新增 `#recall-topk`（3/5/10）、结果展示 `score.toFixed(4)`；`library.js` v65；新增 `tests/frontend/library_cleanup.test.mjs` 3 项；node:test 100→103 passed、pytest 840 passed。
