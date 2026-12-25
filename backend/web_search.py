@@ -7,6 +7,7 @@
 """
 
 import html as html_mod
+import os
 import re
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -20,6 +21,7 @@ except Exception:
 DDG_HTML = "https://html.duckduckgo.com/html/"
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/120.0 Safari/537.36")
+DEFAULT_DDGS_BACKEND = "duckduckgo,brave,startpage,mojeek,yahoo"
 
 _RESULT_RE = re.compile(
     r'<a[^>]*class="result__a"[^>]*href="(?P<url>[^"]+)"[^>]*>(?P<title>.*?)</a>',
@@ -45,9 +47,13 @@ def _ddgs_search(query, top_k=5, timeout=15):
     """ddgs 文本搜索 → [{title, url, snippet}]；DDGS 不可用/异常返回 None 让上层回退。"""
     if DDGS is None:
         return None
+    backend = (os.environ.get("MKAI_WEB_SEARCH_BACKEND") or "").strip() or DEFAULT_DDGS_BACKEND
+    proxy = (os.environ.get("MKAI_WEB_SEARCH_PROXY") or "").strip() or None
+    if proxy:
+        os.environ.setdefault("DDGS_PROXY", proxy)   # ddgs 9.16.1 的 proxy= 参数不可靠，走它原生 env
     try:
         with DDGS(timeout=timeout) as engine:
-            rows = engine.text(query, max_results=top_k)
+            rows = engine.text(query, max_results=top_k, backend=backend)
     except Exception:
         return None
     out = []

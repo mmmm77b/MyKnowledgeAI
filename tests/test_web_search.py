@@ -29,7 +29,8 @@ class _FakeDDGS:
     def __exit__(self, *args):
         return False
 
-    def text(self, query, max_results=5):
+    def text(self, query, max_results=5, backend=None):
+        self.backend = backend
         return [
             {"title": "Example A", "href": "https://example.com/a", "body": "这是 A 的摘要"},
             {"title": "Example B", "href": "https://example.com/b", "body": "B snippet"},
@@ -42,6 +43,27 @@ def test_search_uses_ddgs(monkeypatch):
     assert len(out) == 2
     assert out[0] == {"title": "Example A", "url": "https://example.com/a", "snippet": "这是 A 的摘要"}
     assert out[1]["url"] == "https://example.com/b"
+
+
+def test_search_uses_default_backend_and_passes_env(monkeypatch):
+    monkeypatch.setenv("MKAI_WEB_SEARCH_BACKEND", "duckduckgo")
+    monkeypatch.setenv("MKAI_WEB_SEARCH_PROXY", "http://127.0.0.1:7897")
+    monkeypatch.delenv("DDGS_PROXY", raising=False)
+    seen = {}
+
+    class FakeDDGS(_FakeDDGS):
+        def __init__(self, timeout=5):
+            pass
+
+        def text(self, query, max_results=5, backend=None):
+            seen["backend"] = backend
+            return []
+
+    monkeypatch.setattr(web_search, "DDGS", FakeDDGS)
+    assert web_search.search("hello", top_k=3) == []
+    assert seen == {"backend": "duckduckgo"}
+    import os
+    assert os.environ.get("DDGS_PROXY") == "http://127.0.0.1:7897"
 
 
 def test_search_uses_ddgs_and_limits_top_k(monkeypatch):
