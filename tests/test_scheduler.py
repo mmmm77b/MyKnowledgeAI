@@ -56,3 +56,24 @@ def test_parse_iso_and_garbage():
     assert scheduler._parse("2026-01-01T00:00:00+00:00") is not None
     assert scheduler._parse("not-a-date") is None
     assert scheduler._parse(None) is None
+
+
+def test_tick_spawns_background_thread_and_returns(monkeypatch):
+    """APScheduler tick 不能等 crawl_all（否则每 20s 报 max_instances 跳过）。"""
+    import asyncio
+    import threading
+
+    state = {"enabled": True, "seconds_until_next": 0, "interval_minutes": 30}
+    monkeypatch.setattr(scheduler, "get_state", lambda: state)
+    monkeypatch.setattr(scheduler.hotspot, "crawl_status", lambda: {"running": False, "sources": []})
+    monkeypatch.setattr(scheduler, "mark_run_started", lambda: None)
+    monkeypatch.setattr(scheduler, "mark_run_finished", lambda interval, error="": None)
+    done = threading.Event()
+
+    def fake_crawl():
+        done.set()
+        return {"added": 0}
+
+    monkeypatch.setattr(scheduler.hotspot, "crawl_all", fake_crawl)
+    asyncio.run(scheduler._tick())
+    assert done.wait(2), "后台抓取线程没有启动"

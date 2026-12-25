@@ -8,7 +8,7 @@
 - 和手动"立即抓取"共用 hotspot.crawl_all()，靠它内部的 running 标志防撞车
 """
 
-import asyncio
+import threading
 from datetime import datetime, timedelta, timezone
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -22,6 +22,8 @@ MAX_INTERVAL_MINUTES = 24 * 60
 POLL_SECONDS = 20
 
 _scheduler = None
+_crawl_thread = None
+_crawl_lock = threading.Lock()
 
 
 def _now():
@@ -171,26 +173,47 @@ def mark_run_finished(interval_minutes, error=""):
 
 # ---------------------------------------------------------------- 循环
 
+def _run_crawl(interval):
+    """后台线程执行一次 crawl_all，完成后更新 scheduler_state 并打印结果。"""
+    global _crawl_thread
+    try:
+        result = hotspot.crawl_all()
+        added = int(result.get("added", 0)) if isinstance(result, dict) else 0
+        status = hotspot.crawl_status()
+        sources = status.get("sources") or []
+        total = sum(int(s.get("count") or 0) for s in sources)
+        ok = sum(1 for s in sources if s.get("ok"))
+        print(f"[scheduler] 定时抓取完成：抓取 {total} 条，新增 {added} 条，成功 {ok}/{len(sources)} 源")
+        mark_run_finished(interval)
+    except Exception as exc:
+        print(f"[scheduler] 定时抓取失败：{exc}")
+        mark_run_finished(interval, error=f"{type(exc).__name__}: {exc}")
+    finally:
+        with _crawl_lock:
+            _crawl_thread = None
+
+
 async def _tick():
-    """APScheduler 每 POLL_SECONDS 调一次：判断是否到点（状态仍在 scheduler_state 表）。"""
+    """APScheduler 每 POLL_SECONDS 调一次：到点就派后台线程，立即返回（不占 job 实例）。"""
+    global _crawl_thread
     try:
         state = get_state()
         if not state["enabled"]:
             return
         if (state["seconds_until_next"] or 0) > 0:
             return
+        with _crawl_lock:
+            if _crawl_thread is not None and _crawl_thread.is_alive():
+                return
         if hotspot.crawl_status()["running"]:
             return
         interval = state["interval_minutes"]
         mark_run_started()
-        try:
-            result = await asyncio.to_thread(hotspot.crawl_all)
-            added = result.get("added", 0)
-            print(f"[scheduler] 定时抓取完成，新增 {added} 条")
-            mark_run_finished(interval)
-        except Exception as exc:
-            print(f"[scheduler] 定时抓取失败：{exc}")
-            mark_run_finished(interval, error=f"{type(exc).__name__}: {exc}")
+        with _crawl_lock:
+            _crawl_thread = threading.Thread(
+                target=_run_crawl, args=(interval,), daemon=True, name="scheduler-crawl"
+            )
+            _crawl_thread.start()
     except Exception as exc:  # 单次 tick 不能死
         print(f"[scheduler] 循环出错：{type(exc).__name__}: {exc}")
 
