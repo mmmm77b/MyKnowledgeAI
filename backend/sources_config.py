@@ -21,6 +21,7 @@ IMPLS = {
     "csdn_hot": "CSDN 热榜 API",
     "arxiv_api": "arXiv API",
     "html_list": "HTML 列表页",
+    "github_trending": "GitHub Trending",
 }
 
 # 每个 impl 必须提供的字段
@@ -30,6 +31,7 @@ REQUIRED = {
     "hn_algolia": (),
     "csdn_hot": (),
     "arxiv_api": (),
+    "github_trending": ("url",),
 }
 
 ID_PATTERN = re.compile(r"^[a-zA-Z0-9_-]{2,40}$")

@@ -75,10 +75,12 @@ def backend_rss(options, settings):
 
     可选 keywords：只在标题/摘要里出现这些词时才保留。
     综合科技站必须配这个，否则会把娱乐体育新闻一起抓进来。
+    可选 limit：只保留前 N 条（防止超大历史 RSS 一次灌入）。
+    可选 max_age_days：只保留最近 N 天发布的条目（无发布时间的保留）。
     """
     resp = http_get(
         options["url"],
-        timeout=settings.get("timeout_seconds", 10),
+        timeout=_timeout(options, settings),
         ua=settings.get("user_agent", DEFAULT_UA),
     )
     entries = parse_feed(resp.content)
@@ -92,6 +94,24 @@ def backend_rss(options, settings):
             for entry in entries
             if keyword_match(entry["title"] + " " + entry.get("summary", ""), keywords)
         ]
+
+    max_age_days = options.get("max_age_days")
+    if max_age_days is not None:
+        try:
+            cutoff = datetime.now(timezone.utc) - timedelta(days=float(max_age_days))
+            entries = [
+                e for e in entries
+                if not e.get("published_at") or e["published_at"] >= cutoff
+            ]
+        except (TypeError, ValueError):
+            pass
+
+    limit = options.get("limit")
+    if limit is not None:
+        try:
+            entries = entries[:max(0, int(limit))]
+        except (TypeError, ValueError):
+            pass
 
     return [
         RawItem(

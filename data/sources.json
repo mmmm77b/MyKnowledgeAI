@@ -185,5 +185,122 @@
         }
       ]
     }
+    ,
+    {
+      "id": "infoq",
+      "name": "InfoQ 中文",
+      "weight": 1.2,
+      "enabled": true,
+      "backends": [
+        {
+          "impl": "rss",
+          "priority": 1,
+          "url": "https://www.infoq.cn/feed",
+          "keywords": ["AI", "人工智能", "大模型", "LLM", "Agent", "智能体", "机器学习", "深度学习", "多模态", "GPT", "RAG", "OpenAI", "DeepSeek", "Claude", "算力", "微调", "Transformer", "向量"],
+          "limit": 30
+        }
+      ]
+    },
+    {
+      "id": "hellogithub",
+      "name": "HelloGitHub",
+      "weight": 1.1,
+      "enabled": true,
+      "backends": [
+        {
+          "impl": "rss",
+          "priority": 1,
+          "url": "https://hellogithub.com/rss",
+          "limit": 20
+        }
+      ]
+    },
+    {
+      "id": "openai-news",
+      "name": "OpenAI News",
+      "weight": 1.4,
+      "enabled": true,
+      "backends": [
+        {
+          "impl": "rss",
+          "priority": 1,
+          "url": "https://openai.com/news/rss.xml",
+          "max_age_days": 14,
+          "limit": 30
+        }
+      ]
+    },
+    {
+      "id": "deepmind-blog",
+      "name": "Google DeepMind Blog",
+      "weight": 1.4,
+      "enabled": true,
+      "backends": [
+        {
+          "impl": "rss",
+          "priority": 1,
+          "url": "https://deepmind.google/blog/rss.xml",
+          "max_age_days": 30,
+          "limit": 30
+        }
+      ]
+    },
+    {
+      "id": "aws-ml-blog",
+      "name": "AWS Machine Learning Blog",
+      "weight": 1.1,
+      "enabled": true,
+      "backends": [
+        {
+          "impl": "rss",
+          "priority": 1,
+          "url": "https://aws.amazon.com/blogs/machine-learning/feed/",
+          "limit": 20
+        }
+      ]
+    },
+    {
+      "id": "google-ai-blog",
+      "name": "Google AI Blog",
+      "weight": 1.3,
+      "enabled": true,
+      "backends": [
+        {
+          "impl": "rss",
+          "priority": 1,
+          "url": "https://blog.google/technology/ai/rss/",
+          "limit": 20
+        }
+      ]
+    },
+    {
+      "id": "techcrunch-ai",
+      "name": "TechCrunch AI",
+      "weight": 1.1,
+      "enabled": true,
+      "backends": [
+        {
+          "impl": "rss",
+          "priority": 1,
+          "url": "https://techcrunch.com/category/artificial-intelligence/feed/",
+          "limit": 20,
+          "timeout_seconds": 25
+        }
+      ]
+    },
+    {
+      "id": "mit-tr",
+      "name": "MIT Technology Review",
+      "weight": 1.2,
+      "enabled": true,
+      "backends": [
+        {
+          "impl": "rss",
+          "priority": 1,
+          "url": "https://www.technologyreview.com/feed/",
+          "limit": 15
+        }
+      ]
+    }
   ]
 }

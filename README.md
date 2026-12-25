@@ -40,7 +40,7 @@
 
 | 能力 | 状态 | 说明 |
 |---|---|---|
-| 多源抓取 | ✅ | Hacker News / arXiv / 量子位 / 雷锋网 / CSDN 热榜 / GitHub Trending |
+| 多源抓取 | ✅ | Hacker News / arXiv / 量子位 / 雷锋网 / CSDN 热榜 / GitHub Trending / InfoQ / HelloGitHub / OpenAI News / Google DeepMind Blog / AWS ML Blog / Google AI Blog / TechCrunch AI / MIT Technology Review |
 | 源自动降级 | ✅ | 一个源配多个后端，主后端失败自动切备用 |
 | 去重 | ✅ | 同源二次抓取新增 0 条 |
 | 热点打分 | ✅ | 多源佐证 + 互动量 + 时效，按源归一化，单源配额 1/3 |
