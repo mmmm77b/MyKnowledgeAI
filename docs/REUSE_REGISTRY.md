@@ -73,7 +73,7 @@
 | 认证 | 自签 JWT + pbkdf2 | [`Authlib`](https://github.com/authlib/authlib) / [`fastapi-users`](https://github.com/fastapi-users/fastapi-users) | 5.5k★ BSD-3 / 6.3k★ MIT | 部分复用：fastapi-users 15.0.5 `PasswordHelper` 做 Argon2 哈希（老 PBKDF2 兼容，登录自动升级）；整站 router 不采用（维护模式/SQLAlchemy async） |
 | 通知/推送 | 站内通知 + smtplib | [`Apprise`](https://github.com/caronc/apprise) | 18k★，BSD-2 | ✅ **已接 2026-12-25**：`backend/apprise_notify.py`，`MKAI_APPRISE_URLS` 配置才启用，站内通知落库后异步推送 |
 | 评估 | 自写 `scripts/eval_*.py` | [`ragas`](https://github.com/vibrantlabsai/ragas) / [`deepeval`](https://github.com/confident-ai/deepeval) | 16.7k★ Apache / 20.4k★ Apache | 可选：补生成质量；当前固定集保留 |
-| 网页搜索 | 自写 `web_search.py` | [`searxng`](https://github.com/searxng/searxng) | 41k★，AGPL-3.0 | 可选自托管；AGPL 注意，不付费 |
+| 网页搜索 | 自写 DuckDuckGo HTML 正则 | [`ddgs`](https://github.com/deedy5/ddgs) / [`searxng`](https://github.com/searxng/searxng) | 9.16.1 MIT / 41k★ AGPL-3.0 | ✅ **已换 2026-12-25**：`web_search.search` 优先 `DDGS().text()`（多搜索后端），失败回退旧 HTML 解析；SearXNG 自托管仍候选 |
 | 抓取/重试 | curl_cffi + FlareSolverr + tenacity（已用） | Crawlee / Crawl4AI | — | 已采用免费开源组合；Crawlee 线程池不兼容已弃 |
 
-**落地进度**：① `feedparser` ✅ → ② `trafilatura` ✅ → ③ `chonkie` ✅ → ④ `APScheduler` ✅。其余保持现状，避免推翻已有检索/Agent 评估成果。
+**落地进度**：① `feedparser` ✅ → ② `trafilatura` ✅ → ③ `chonkie` ✅ → ④ `APScheduler` ✅ → ⑤ `ddgs` ✅。其余保持现状，避免推翻已有检索/Agent 评估成果。

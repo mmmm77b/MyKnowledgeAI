@@ -7,6 +7,7 @@
 
 ### Improved
 
+- **联网搜索复用 ddgs**：`backend/web_search.py` 的 `search()` 优先 `ddgs 9.16.1`（MIT）`DDGS().text()`（多搜索后端，返回 title/href/body）；`DDGS` 未安装或异常 → 回退原 DuckDuckGo HTML 正则解析 `_search_duckduckgo_html`；对外 `[{title,url,snippet}]` 结构不变；requirements 加 ddgs==9.16.1；tests/test_web_search.py 改成假 DDGS 覆盖（新增 ddgs 映射/top_k 限制），全量 pytest 829→831 passed。
 - **问答页新增「思考模式」开关**：`frontend/index.html` 在知识空间下方、输入框上方新增 `#chat-think` 开关（默认关，`localStorage.mkai_chat_think` 记忆）；`frontend/js/app.js` v45 在 `/chat/stream` 请求体加 `think: !!chatThink.checked`，`/chat` 与 `/chat/stream` 后端已支持 `think: bool=False`；`minimal-theme.css` v3 加 toggle 轨道样式（全站 CSS 缓存号同步 v3）；新增 `tests/frontend/chat_think.test.mjs` 3 项 + `test_metadata_filter` 1 项（think 透传）；全量 pytest 828→829 passed、node:test 94→97 passed。
 - **定时抓取：APScheduler tick 非阻塞 + 日志解释“新增 0”**：`backend/scheduler.py` 的 `_tick` 原来 `await asyncio.to_thread(hotspot.crawl_all)`（40–60s）导致每 20s 报 `maximum number of running instances reached (1)`；改为 tick 立即派后台 `threading.Thread` 跑 crawl_all（`_crawl_thread` 防重）——不再刷 skip 日志；完成后打印「抓取 N 条，新增 X 条，成功 a/b 源」解释新增 0 = 全部 `external_id` 已在库（去重），不是失败；新增 1 项 scheduler 测试；全量 pytest 827→828 passed。
 - **用户管理：复用 fastapi-users PasswordHelper**：`backend/auth.py` 的 `hash_password` 优先 fastapi-users 15.0.5 `PasswordHelper`（Argon2）；`verify_password` 兼容旧 PBKDF2 并在登录成功后由 `needs_rehash` 自动升级为 Argon2；整站 fastapi-users router 未采用（维护模式、SQLAlchemy async、与现有 users 表/18 个 auth 测试冲突）；requirements 加 fastapi-users==15.0.5；新增 3 项 auth 测试；全量 pytest 824→827 passed。

@@ -1,4 +1,4 @@
-"""联网搜索（web_search）的测试：假 requests.post，不联网。"""
+"""联网搜索（web_search）的测试：假 ddgs / 假 requests，不联网。"""
 
 from backend import web_search
 
@@ -17,14 +17,47 @@ class _R:
         pass
 
 
-def test_search_parses_results(monkeypatch):
+class _FakeDDGS:
+    """ddgs.DDGS 的最小假对象。"""
+
+    def __init__(self, timeout=5, **kwargs):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def text(self, query, max_results=5):
+        return [
+            {"title": "Example A", "href": "https://example.com/a", "body": "这是 A 的摘要"},
+            {"title": "Example B", "href": "https://example.com/b", "body": "B snippet"},
+        ][:max_results]
+
+
+def test_search_uses_ddgs(monkeypatch):
+    monkeypatch.setattr(web_search, "DDGS", _FakeDDGS)
+    out = web_search.search("hello", top_k=5)
+    assert len(out) == 2
+    assert out[0] == {"title": "Example A", "url": "https://example.com/a", "snippet": "这是 A 的摘要"}
+    assert out[1]["url"] == "https://example.com/b"
+
+
+def test_search_uses_ddgs_and_limits_top_k(monkeypatch):
+    monkeypatch.setattr(web_search, "DDGS", _FakeDDGS)
+    out = web_search.search("hello", top_k=1)
+    assert [x["title"] for x in out] == ["Example A"]
+
+
+def test_search_falls_back_to_html_parser_when_ddgs_none(monkeypatch):
+    monkeypatch.setattr(web_search, "DDGS", None)
     monkeypatch.setattr(web_search.requests, "post", lambda *a, **k: _R())
     out = web_search.search("hello", top_k=5)
     assert len(out) == 2
     assert out[0]["title"] == "Example A"
     assert out[0]["url"] == "https://example.com/a"
     assert "摘要" in out[0]["snippet"]
-    # uddg= 包一层的链接还原
     assert out[1]["url"] == "https://example.com/b"
 
 
@@ -32,6 +65,7 @@ def test_search_returns_empty_on_error(monkeypatch):
     def boom(*a, **k):
         raise ConnectionError("no net")
 
+    monkeypatch.setattr(web_search, "DDGS", None)
     monkeypatch.setattr(web_search.requests, "post", boom)
     assert web_search.search("hello") == []
 
