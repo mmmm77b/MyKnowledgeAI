@@ -35,7 +35,7 @@ test("html-escape: safeHttpUrl 只放行 http/https", () => {
 
 // 页面 -> 业务脚本 -> 本轮升级前的缓存号（升级后应为 oldVersion + 1）
 const PAGES = [
-    ["library.html", "library.js", "69"],
+    ["library.html", "library.js", "70"],
     ["sources.html", "sources.js", "36"],
     ["hotspots.html", "hotspots.js", "42"],
     ["agent.html", "agent.js", "50"],

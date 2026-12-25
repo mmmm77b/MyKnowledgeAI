@@ -394,7 +394,7 @@ curl -X PUT http://127.0.0.1:8000/scheduler \
 | 向量索引 | sqlite-vec（`chunk_vec` KNN）；PG 模式 pgvector（`embedding_vec` + hnsw）；都没就回退全表余弦 |
 | 调度多进程 | 有 `crawl_lock` 表（DB CAS 锁），多 worker 只抓一份 |
 | 上传格式 | .txt / .md / .pdf / .docx / .srt / .vtt / .html / .htm 均可（`doc_parse.py`）；旧版只支持 .txt |
-| 测试覆盖 | 843 个 pytest 用例 + CI + 前端 JS 纯逻辑单测（node:test 108 个）；真 Ollama 调用 / DOM 交互未覆盖 |
+| 测试覆盖 | 843 个 pytest 用例 + CI + 前端 JS 纯逻辑单测（node:test 109 个）；真 Ollama 调用 / DOM 交互未覆盖 |
 | 限流 | 默认进程内滑窗；`MKAI_REDIS_URL` 设了走 Redis sorted set（多 worker 共享），挂了回退内存 |
 | 分页 | `/documents` `/sessions` `/hotspots` `/automations` 都有 limit/offset；items 等没有 |
 | 认证（可选） | `MKAI_AUTH=1` 开；注册/登录 JWT；数据按 user_id 隔离 |

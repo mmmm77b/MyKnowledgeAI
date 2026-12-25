@@ -1955,6 +1955,34 @@ function kbAskScopeText() {
     return "范围：全部知识库";
 }
 
+function renderAnswerWithCitations(container, text, citations) {
+    container.textContent = "";
+    const map = new Map();
+    (citations || []).forEach(function (c) { if (c && c.n) map.set(Number(c.n), c); });
+    const parts = String(text || "").split(/(\[\d+\])/g);
+    parts.forEach(function (part) {
+        const m = /^\[(\d+)\]$/.exec(part);
+        const n = m ? Number(m[1]) : 0;
+        if (m && map.has(n)) {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "citation-ref";
+            btn.textContent = "[" + n + "]";
+            btn.title = map.get(n).title || "";
+            btn.addEventListener("click", function () {
+                const target = document.getElementById("kb-ask-source-" + n);
+                if (!target) return;
+                target.scrollIntoView({ block: "center" });
+                target.classList.add("citation-target");
+                setTimeout(function () { target.classList.remove("citation-target"); }, 1600);
+            });
+            container.appendChild(btn);
+        } else {
+            container.appendChild(document.createTextNode(part));
+        }
+    });
+}
+
 async function askKnowledgeBase() {
     const input = document.getElementById("kb-ask-input");
     const box = document.getElementById("kb-ask-result");
@@ -1984,7 +2012,7 @@ async function askKnowledgeBase() {
         box.textContent = "";
         const answer = document.createElement("div");
         answer.className = "search-result-item";
-        answer.textContent = data.answer || "（没有回答）";
+        renderAnswerWithCitations(answer, data.answer || "（没有回答）", data.citations || []);
         box.appendChild(answer);
         const sources = data.sources || [];
         if (sources.length) {
@@ -1997,6 +2025,7 @@ async function askKnowledgeBase() {
         sources.forEach(function (item, index) {
             const row = document.createElement("div");
             row.className = "search-result-item";
+            row.id = "kb-ask-source-" + (index + 1);
             const head = document.createElement("div");
             head.className = "search-result-head";
             const label = document.createElement("strong");

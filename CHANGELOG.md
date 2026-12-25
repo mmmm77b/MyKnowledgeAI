@@ -7,6 +7,7 @@
 
 ### Improved
 
+- **知识库问答引用高亮**：`library.js` v71 新增 `renderAnswerWithCitations`，把回答里的 `[n]` 变成可点击 `.citation-ref` 按钮 → 滚到 `kb-ask-source-n` 来源行并短暂 `.citation-target` 高亮；来源行带 id；新增 `.citation-ref` / `.citation-target` CSS 和 1 项静态测试；node:test 108→109 passed、pytest 843 passed。
 - **知识库健康度问题明细**：`GET /knowledge/health` 增加 `warning_items` / `failed_items` / `missing_vector_items`（各最多 20，含 document_id/title/warnings 或 error 或 count）；`library.html` 新增折叠 `kb-health-detail`，`library.js` v70 `renderKbHealthIssues` 自动显示「查看健康度问题」并列出解析警告/分析失败/缺向量文档；node:test 107→108 passed、pytest 843 passed。
 - **知识库健康度可操作**：`#kb-health` 增显示「分析失败 N」；`missing_vectors>0` 显示 `#kb-health-reindex`「补算缺向量（N）」按钮，点击复用 `POST /db/reindex-vectors?limit=100` 并回显「已补算/失败/剩余」→ `loadKbHealth()` 刷新；`library.js` v69；新增 1 项静态测试；node:test 106→107 passed、pytest 843 passed。
 - **知识库健康度条**：新增 `GET /knowledge/health`（当前用户：documents / by_status / by_enrich / chunks / missing_vectors / parse_warning_docs / watch_enabled）；`frontend/library.html` 顶部新增 `#kb-health` 健康度行，`library.js` v68 `loadKbHealth()` 加载显示「文档 N 篇 · 片段 N · 待分析 N · 缺向量 N · 解析警告 N · 更新监视 N」；新增 pytest 1 项 + frontend 1 项；pytest 842→843 passed、node:test 105→106 passed、API 路径 123→124。

@@ -25,8 +25,8 @@ test("library.html: 添加内容默认开，召回测试/高级管理默认折�
     assert.match(html, />召回测试<\/button>/);
 });
 
-test("library.js: 召回测试读 top_k、展示分数，并用 v70", () => {
-    assert.match(html, /<script src="js\/library\.js\?v=70"><\/script>/);
+test("library.js: 召回测试读 top_k、展示分数，并用 v71", () => {
+    assert.match(html, /<script src="js\/library\.js\?v=71"><\/script>/);
     assert.match(js, /document\.getElementById\("recall-topk"\)/);
     assert.match(js, /item\.score\.toFixed\(4\)/);
 });
@@ -67,4 +67,12 @@ test("library: 健康度问题明细展示 warning / 分析失败 / 缺向量文
     assert.match(js, /d\.warning_items/);
     assert.match(js, /d\.failed_items/);
     assert.match(js, /d\.missing_vector_items/);
+});
+
+test("library.js: 知识库问答引用 [n] 可点击高亮对应来源", () => {
+    assert.match(js, /function renderAnswerWithCitations/);
+    assert.match(js, /className = "citation-ref"/);
+    assert.match(js, /kb-ask-source-/);
+    assert.match(js, /citation-target/);
+    assert.match(html, /\.citation-ref/);
 });
