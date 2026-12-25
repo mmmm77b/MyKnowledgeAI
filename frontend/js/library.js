@@ -2892,17 +2892,39 @@ async function loadKbHealth() {
         if (!resp.ok) { el.textContent = ""; return; }
         const d = await resp.json();
         const pending = (d.by_enrich && (d.by_enrich.pending || 0)) + (d.by_enrich && (d.by_enrich.running || 0));
+        const failed = (d.by_enrich && (d.by_enrich.error || 0)) || 0;
         const parts = [
             "文档 " + (d.documents || 0) + " 篇",
             "片段 " + (d.chunks || 0),
             "待分析 " + pending,
+            "分析失败 " + failed,
             "缺向量 " + (d.missing_vectors || 0),
             "解析警告 " + (d.parse_warning_docs || 0),
             "更新监视 " + (d.watch_enabled || 0),
         ];
         el.textContent = "知识库健康：" + parts.join(" · ");
+        const btn = document.getElementById("kb-health-reindex");
+        if (btn) {
+            btn.style.display = (d.missing_vectors || 0) > 0 ? "" : "none";
+            btn.textContent = "补算缺向量（" + (d.missing_vectors || 0) + "）";
+        }
     } catch (e) { el.textContent = ""; }
 }
+
+const kbHealthReindex = document.getElementById("kb-health-reindex");
+if (kbHealthReindex) kbHealthReindex.addEventListener("click", async function () {
+    const msg = document.getElementById("kb-health-msg");
+    kbHealthReindex.disabled = true;
+    msg.textContent = "正在补算缺向量…";
+    try {
+        const resp = await fetch(API + "/db/reindex-vectors?limit=100", { method: "POST" });
+        const d = await resp.json();
+        if (!resp.ok) throw new Error(d.detail || ("HTTP " + resp.status));
+        msg.textContent = "已补算 " + (d.reindexed || 0) + " 条，失败 " + (d.failed || 0) + "，剩余 " + (d.remaining || 0);
+        await loadKbHealth();
+    } catch (e) { msg.textContent = "补算失败：" + e.message; }
+    kbHealthReindex.disabled = false;
+});
 
 
 load();

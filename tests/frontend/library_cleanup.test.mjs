@@ -25,8 +25,8 @@ test("library.html: 添加内容默认开，召回测试/高级管理默认折�
     assert.match(html, />召回测试<\/button>/);
 });
 
-test("library.js: 召回测试读 top_k、展示分数，并用 v68", () => {
-    assert.match(html, /<script src="js\/library\.js\?v=68"><\/script>/);
+test("library.js: 召回测试读 top_k、展示分数，并用 v69", () => {
+    assert.match(html, /<script src="js\/library\.js\?v=69"><\/script>/);
     assert.match(js, /document\.getElementById\("recall-topk"\)/);
     assert.match(js, /item\.score\.toFixed\(4\)/);
 });
@@ -52,4 +52,10 @@ test("library: 顶部知识库健康度行加载 /knowledge/health", () => {
     assert.match(js, /async function loadKbHealth/);
     assert.match(js, /API \+ "\/knowledge\/health"/);
     assert.match(js, /loadKbHealth\(\);/);
+});
+
+test("library: 缺向量时可一键补算（复用 /db/reindex-vectors）", () => {
+    assert.match(html, /id="kb-health-reindex"/);
+    assert.match(js, /kbHealthReindex\.addEventListener/);
+    assert.match(js, /API \+ "\/db\/reindex-vectors\?limit=100"/);
 });

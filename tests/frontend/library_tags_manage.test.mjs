@@ -7,7 +7,7 @@ const ROOT = path.resolve(import.meta.dirname, "..", "..");
 const html = fs.readFileSync(path.join(ROOT, "frontend", "library.html"), "utf8");
 const js = fs.readFileSync(path.join(ROOT, "frontend", "js", "library.js"), "utf8");
 
-test("library.html: 标签管理面板控件与 library.js?v=68", () => {
+test("library.html: 标签管理面板控件与 library.js?v=69", () => {
     assert.match(html, /id="tag-manage-toggle"/);
     assert.match(html, /id="tag-manage-panel"/);
     assert.match(html, /id="tag-old"/);
@@ -16,7 +16,7 @@ test("library.html: 标签管理面板控件与 library.js?v=68", () => {
     assert.match(html, /id="tag-delete"/);
     assert.match(html, /id="tag-delete-btn"/);
     assert.match(html, /id="tag-manage-msg"/);
-    assert.match(html, /src="js\/library\.js\?v=68"/);
+    assert.match(html, /src="js\/library\.js\?v=69"/);
 });
 
 test("library.js: 标签重命名/删除调用后端接口并刷新列表", () => {
