@@ -281,6 +281,39 @@ CREATE INDEX IF NOT EXISTS idx_memories_user ON memories(user_id, id);
 CREATE INDEX IF NOT EXISTS idx_mcp_call_logs_kind ON mcp_call_logs(kind, id);
 CREATE INDEX IF NOT EXISTS idx_agent_approvals_user ON agent_approvals(user_id, id);
 CREATE INDEX IF NOT EXISTS idx_spaces_user ON spaces(user_id, id);
+
+CREATE TABLE IF NOT EXISTS document_watch (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL DEFAULT 0,
+    source_type TEXT NOT NULL DEFAULT 'url',
+    source_ref TEXT NOT NULL,
+    document_id INTEGER,
+    title TEXT,
+    content_hash TEXT,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    interval_minutes INTEGER NOT NULL DEFAULT 30,
+    next_sync_at TEXT,
+    last_synced_at TEXT,
+    fail_count INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_document_watch_src
+    ON document_watch(user_id, source_type, source_ref);
+CREATE INDEX IF NOT EXISTS idx_document_watch_due
+    ON document_watch(enabled, next_sync_at);
+
+CREATE TABLE IF NOT EXISTS document_sync_run (
+    id SERIAL PRIMARY KEY,
+    watch_id INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    document_id INTEGER,
+    message TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_document_sync_run_watch
+    ON document_sync_run(watch_id, id);
 """
 
 # sqlite MIGRATIONS 的三条（版本、名字）——PG 建完表后写进 schema_migrations
@@ -311,4 +344,5 @@ PG_MIGRATION_ROWS = [
     (27, "crawl_status: 抓取状态落库（多 worker 共享）"),
     (28, "space_order_archive: spaces.sort_order/archived（排序与归档）"),
     (29, "document_parse_meta: documents.parse_meta（解析元数据与 warnings）"),
+    (30, "document_watch: 文档更新监视 document_watch + document_sync_run"),
 ]

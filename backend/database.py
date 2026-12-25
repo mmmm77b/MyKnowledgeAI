@@ -683,6 +683,51 @@ def _migration_029_document_parse_meta(conn):
     _ensure_column(conn, "documents", "parse_meta", "TEXT")
 
 
+def _migration_030_document_watch(conn):
+    """文档更新监视：document_watch（watch 配置/状态）+ document_sync_run（同步历史）。"""
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS document_watch (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL DEFAULT 0,
+            source_type TEXT NOT NULL DEFAULT 'url',
+            source_ref TEXT NOT NULL,
+            document_id INTEGER,
+            title TEXT,
+            content_hash TEXT,
+            enabled INTEGER NOT NULL DEFAULT 1,
+            interval_minutes INTEGER NOT NULL DEFAULT 30,
+            next_sync_at TEXT,
+            last_synced_at TEXT,
+            fail_count INTEGER NOT NULL DEFAULT 0,
+            last_error TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT
+        )
+    """)
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_document_watch_src "
+        "ON document_watch(user_id, source_type, source_ref)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_document_watch_due "
+        "ON document_watch(enabled, next_sync_at)"
+    )
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS document_sync_run (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            watch_id INTEGER NOT NULL,
+            status TEXT NOT NULL,
+            document_id INTEGER,
+            message TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_document_sync_run_watch "
+        "ON document_sync_run(watch_id, id)"
+    )
+
+
 MIGRATIONS = [
     (1, "baseline: documents/chunks/sources/items/ingest_tasks/sessions/messages/chunk_vec/crawl_lock",
      _migration_001_baseline),
@@ -720,6 +765,8 @@ MIGRATIONS = [
      _migration_028_space_order_archive),
     (29, "document_parse_meta: documents.parse_meta（解析元数据与 warnings）",
      _migration_029_document_parse_meta),
+    (30, "document_watch: 文档更新监视 document_watch + document_sync_run",
+     _migration_030_document_watch),
 ]
 
 

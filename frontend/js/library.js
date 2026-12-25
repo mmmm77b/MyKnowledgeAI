@@ -309,6 +309,7 @@ async function toggleDetail(doc, card) {
         renderRaw(detail, data);
         renderSpaceSelect(detail, data);
         renderActions(detail, data, card);
+        renderWatch(detail, data);
         renderRelated(detail, data);
     } catch (error) {
         detail.textContent = "加载失败：" + error.message;
@@ -560,6 +561,72 @@ function renderActions(container, data, card) {
     actions.appendChild(msg);
 
     container.appendChild(actions);
+}
+
+
+// ---------------------------------------------------------------- 更新监视（document watch）
+
+function renderWatch(container, data) {
+    if (!data.source_url) return;
+    const box = document.createElement("div");
+    box.className = "note-block";
+    container.appendChild(box);
+    refreshWatchBox(box, data);
+}
+
+async function refreshWatchBox(box, data) {
+    box.innerHTML = "";
+    const heading = document.createElement("h3");
+    heading.textContent = "更新监视";
+    box.appendChild(heading);
+    const info = document.createElement("div");
+    info.className = "msg";
+    info.textContent = "读取中…";
+    box.appendChild(info);
+    let watch = null;
+    try {
+        const resp = await fetch(API + "/documents/" + data.id + "/watch");
+        const j = await resp.json();
+        watch = j.watch || null;
+    } catch (e) {
+        info.textContent = "读取监视状态失败：" + e.message;
+        return;
+    }
+    if (watch && watch.enabled) {
+        info.textContent = "已开启 · 每 " + watch.interval_minutes + " 分钟检查 · 上次同步 "
+            + (watch.last_synced_at || "—") + " · 下次 " + (watch.next_sync_at || "—")
+            + " · 失败 " + (watch.fail_count || 0) + "/5";
+        const stop = document.createElement("button");
+        stop.type = "button";
+        stop.textContent = "停止监视";
+        stop.addEventListener("click", async function () {
+            await fetch(API + "/watches/" + watch.id, { method: "DELETE" });
+            refreshWatchBox(box, data);
+        });
+        box.appendChild(stop);
+    } else if (watch) {
+        info.textContent = "已停止" + (watch.last_error ? "：" + watch.last_error : "");
+        const again = document.createElement("button");
+        again.type = "button";
+        again.textContent = "重新开启监视";
+        again.addEventListener("click", async function () {
+            await fetch(API + "/documents/" + data.id + "/watch", { method: "POST" });
+            refreshWatchBox(box, data);
+        });
+        box.appendChild(again);
+    } else {
+        info.textContent = "未监视。开启后每 30 分钟重新抓原文，内容变了会新增一篇更新文档。";
+        const go = document.createElement("button");
+        go.type = "button";
+        go.textContent = "监视此文档更新（30 分钟）";
+        go.addEventListener("click", async function () {
+            const resp = await fetch(API + "/documents/" + data.id + "/watch", { method: "POST" });
+            const j = await resp.json().catch(function () { return {}; });
+            if (!resp.ok) { alert("开启失败：" + (j.detail || ("HTTP " + resp.status))); return; }
+            refreshWatchBox(box, data);
+        });
+        box.appendChild(go);
+    }
 }
 
 
@@ -2610,8 +2677,73 @@ document.querySelectorAll(".mini-link").forEach(function (link) {
 });
 
 
+// ---------------------------------------------------------------- GitHub 项目更新订阅
+const ghRepoInput = document.getElementById("gh-repo-input");
+const ghWatchAdd = document.getElementById("gh-watch-add");
+const ghWatchMsg = document.getElementById("gh-watch-msg");
+const ghWatchList = document.getElementById("gh-watch-list");
+
+async function loadGhWatches() {
+    if (!ghWatchList) return;
+    try {
+        const resp = await fetch(API + "/watches?source_type=github_repo");
+        if (!resp.ok) return;
+        const data = await resp.json();
+        const items = data.watches || [];
+        ghWatchList.innerHTML = "";
+        items.forEach(function (w) {
+            const row = document.createElement("div");
+            row.className = "msg";
+            row.textContent = (w.title || w.source_ref) + " · 每 " + w.interval_minutes + " 分钟"
+                + (w.enabled ? "" : " · 已停止")
+                + " · 上次 " + (w.last_synced_at || "—") + " · 下次 " + (w.next_sync_at || "—")
+                + " · 失败 " + (w.fail_count || 0) + "/5";
+            const run = document.createElement("button");
+            run.type = "button";
+            run.textContent = "立即同步";
+            run.addEventListener("click", async function () {
+                await fetch(API + "/watches/" + w.id + "/run", { method: "POST" });
+                loadGhWatches();
+            });
+            row.appendChild(run);
+            const stop = document.createElement("button");
+            stop.type = "button";
+            stop.textContent = "取消订阅";
+            stop.addEventListener("click", async function () {
+                await fetch(API + "/watches/" + w.id, { method: "DELETE" });
+                loadGhWatches();
+            });
+            row.appendChild(stop);
+            ghWatchList.appendChild(row);
+        });
+    } catch (e) { /* 忽略 */ }
+}
+
+if (ghWatchAdd) {
+    ghWatchAdd.addEventListener("click", async function () {
+        const repo = (ghRepoInput.value || "").trim();
+        if (!repo) { ghWatchMsg.textContent = "请输入 owner/repo"; return; }
+        ghWatchAdd.disabled = true;
+        try {
+            const resp = await fetch(API + "/watches/github", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ repo: repo, interval_minutes: 30 }),
+            });
+            const data = await resp.json().catch(function () { return {}; });
+            if (!resp.ok) throw new Error(data.detail || ("HTTP " + resp.status));
+            ghWatchMsg.textContent = "已订阅 " + data.watch.source_ref + "，首次同步会在下一轮开始";
+            ghRepoInput.value = "";
+            loadGhWatches();
+        } catch (e) { ghWatchMsg.textContent = "订阅失败：" + e.message; }
+        ghWatchAdd.disabled = false;
+    });
+}
+
+
 load();
 loadStats();
+loadGhWatches();
 loadLearningHistory();
 loadLearningReminders();
 loadLearningReview();

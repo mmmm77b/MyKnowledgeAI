@@ -3780,3 +3780,79 @@ def auth_delete_user(user_id: int, request: Request):
     finally:
         conn.close()
     return {"ok": True, "deleted": user_id}
+
+
+# ---------------------------------------------------------------- 文档更新监视（document watch）
+
+class WatchIntervalIn(BaseModel):
+    interval_minutes: int = 30
+
+
+class GitHubWatchIn(BaseModel):
+    repo: str
+    interval_minutes: int = 30
+
+
+@app.get("/watches")
+def list_document_watches(request: Request, source_type: str = ""):
+    from backend import document_watch
+    return {"watches": document_watch.list_watches(_uid(request), source_type or None)}
+
+
+@app.post("/watches/github")
+def create_github_watch(payload: GitHubWatchIn, request: Request):
+    from backend import document_watch
+    try:
+        watch = document_watch.start_github_watch(payload.repo, _uid(request), payload.interval_minutes)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    try:
+        document_watch.kick()
+    except Exception:
+        pass
+    return {"watch": watch}
+
+
+@app.get("/documents/{document_id}/watch")
+def get_document_watch(document_id: int, request: Request):
+    from backend import document_watch
+    return {"watch": document_watch.get_watch_for_document(document_id, _uid(request))}
+
+
+@app.post("/documents/{document_id}/watch")
+def start_document_watch(document_id: int, request: Request,
+                         payload: WatchIntervalIn | None = None):
+    from backend import document_watch
+    interval = payload.interval_minutes if payload else 30
+    try:
+        watch = document_watch.start_document_watch(document_id, _uid(request), interval)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="文档不存在")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"watch": watch}
+
+
+@app.post("/watches/{watch_id}/run")
+def run_document_watch(watch_id: int, request: Request):
+    from backend import document_watch
+    if document_watch.get_watch(watch_id, _uid(request)) is None:
+        raise HTTPException(status_code=404, detail="监视记录不存在")
+    return {"result": document_watch.sync_watch(watch_id)}
+
+
+@app.get("/watches/{watch_id}/runs")
+def document_watch_runs(watch_id: int, request: Request, limit: int = 20):
+    from backend import document_watch
+    rows = document_watch.list_sync_runs(watch_id, _uid(request), limit)
+    if rows is None:
+        raise HTTPException(status_code=404, detail="监视记录不存在")
+    return {"runs": rows}
+
+
+@app.delete("/watches/{watch_id}")
+def stop_document_watch(watch_id: int, request: Request):
+    from backend import document_watch
+    if not document_watch.stop_watch(watch_id, _uid(request)):
+        raise HTTPException(status_code=404, detail="监视记录不存在")
+    return {"ok": True}

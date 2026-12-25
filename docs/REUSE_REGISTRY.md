@@ -75,5 +75,6 @@
 | 评估 | 自写 `scripts/eval_*.py` | [`ragas`](https://github.com/vibrantlabsai/ragas) / [`deepeval`](https://github.com/confident-ai/deepeval) | 16.7k★ Apache / 20.4k★ Apache | 可选：补生成质量；当前固定集保留 |
 | 网页搜索 | 自写 DuckDuckGo HTML 正则 | [`ddgs`](https://github.com/deedy5/ddgs) / [`searxng`](https://github.com/searxng/searxng) | 9.16.1 MIT / 41k★ AGPL-3.0 | ✅ **已换 2026-12-25**：`web_search.search` 优先 `DDGS().text()`（多搜索后端），失败回退旧 HTML 解析；SearXNG 自托管仍候选 |
 | 抓取/重试 | curl_cffi + FlareSolverr + tenacity（已用） | Crawlee / Crawl4AI | — | 已采用免费开源组合；Crawlee 线程池不兼容已弃 |
+| 文档更新监视 | 无（新增） | [`AnythingLLM`](https://github.com/Mintplex-Labs/anything-llm) watched-document sync + GithubRepoLoader | MIT | ✅ **已搬 2026-12-25**：`document_watch.py` 状态机 + `document_watch/document_sync_run` 表；内容变新增版本文档 |
 
 **落地进度**：① `feedparser` ✅ → ② `trafilatura` ✅ → ③ `chonkie` ✅ → ④ `APScheduler` ✅ → ⑤ `ddgs` ✅。其余保持现状，避免推翻已有检索/Agent 评估成果。

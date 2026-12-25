@@ -197,6 +197,11 @@ async def _tick():
     """APScheduler 每 POLL_SECONDS 调一次：到点就派后台线程，立即返回（不占 job 实例）。"""
     global _crawl_thread
     try:
+        from backend import document_watch
+        document_watch.kick()
+    except Exception as exc:
+        print(f"[scheduler] 文档 watch 检查失败：{type(exc).__name__}: {exc}")
+    try:
         state = get_state()
         if not state["enabled"]:
             return
