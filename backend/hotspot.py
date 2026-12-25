@@ -21,6 +21,7 @@ from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 from backend import adapters, feeds
+from backend import retry_runner
 from backend import extract as extract_text
 from backend import sources_config
 from backend.database import get_connection
@@ -181,7 +182,7 @@ def crawl_source(source, settings):
             continue
         started = time.time()
         try:
-            items = func(backend, settings)
+            items = retry_runner.run_with_retry(lambda f=func, b=backend: f(b, settings))
             latency = int((time.time() - started) * 1000)
             return items, impl, latency, ""
         except Exception as exc:

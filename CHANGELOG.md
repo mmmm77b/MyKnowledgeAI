@@ -7,6 +7,7 @@
 
 ### Improved
 
+- **自动抓取重试接入 tenacity（现成开源库）**：`backend/retry_runner.py` 用 tenacity 给 `hotspot.crawl_source` 的源后端调用做指数退避重试（默认 2 次，`MKAI_BACKEND_RETRIES` 可调，最终失败仍抛给后端链/健康记录）；不再自己写重试逻辑；requirements 加 `tenacity==9.2.1`；新增 `tests/test_retry_runner.py` 3 项；全量 pytest 817→820 passed；诊断：运行中的桌面后端进程 17:38 启动早于 17:48 源过滤/超时修复提交，需重启桌面应用加载新代码。
 - **扩展多源采集：新增 8 个免费 RSS 源**：`data/sources.json` 新增 `infoq`（InfoQ 中文，关键词过滤）、`hellogithub`（HelloGitHub）、`openai-news`（OpenAI News）、`deepmind-blog`（Google DeepMind Blog）、`aws-ml-blog`（AWS ML Blog）、`google-ai-blog`（Google AI Blog）、`techcrunch-ai`（TechCrunch AI）、`mit-tr`（MIT Technology Review）；`backend_rss` 新增可选 `limit`（条数上限）与 `max_age_days`（按发布时间过滤旧文）防历史 RSS 灌库；修复 `sources_config.IMPLS` 漏登记 `github_trending` 导致校验报错；RSS 亦支持单源 `timeout_seconds`；实测 8 源均成功（TechCrunch 需 25s timeout），全量 pytest 815→817 passed。
 - **反爬抓取升级（复用现成开源库）**：`backend/feeds.py` 的线程本地 Session 改用 `curl_cffi`（`impersonate="chrome"` 模拟浏览器 TLS/JA3/HTTP2 指纹，免费开源 MIT；未安装时自动回退 requests）；新增可选 `MKAI_FLARESOLVERR_URL` 自托管 FlareSolverr 兜底（403/429/503 或 Cloudflare 挑战页面时调用 `/v1 request.get` 解挑战，仍逐步校验 SSRF）；`adapters._timeout` 支持单源 `timeout_seconds` 覆盖全局超时，arXiv 源 `max_results` 30→10、`timeout_seconds` 25；requirements 加 `curl_cffi==0.17.1`；新增 `tests/test_feeds_antibot.py` 5 项 + 超时优先级测试；实测 qbitai 0.4s 10 条、arXiv 调参后 10 条成功，雷锋网仍 502（源站问题，需备用源或等恢复）；全量 pytest 810→815 passed。
 - **AI 编程规则与复用索引**：新增根目录 `AGENTS.md`（复用优先、Token 控制、任务等级、Git 安全、停止机制、交付报告）与 `docs/REUSE_REGISTRY.md`（后端/前端可复用组件索引）；README、交接文档补充入口与文档映射，不新建英文文档副本

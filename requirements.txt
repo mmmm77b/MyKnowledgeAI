@@ -4,6 +4,7 @@ uvicorn[standard]==0.54.0
 python-multipart==0.0.34
 requests==2.34.2
 curl_cffi==0.17.1
+tenacity==9.2.1
 pytest==9.2.0
 sqlite-vec==0.1.9
 pypdf==7.4.0
