@@ -19,6 +19,11 @@ def add(user_id, text):
         mailer.notify(text)
     except Exception:
         pass
+    try:
+        from backend import apprise_notify
+        apprise_notify.notify_async(text)
+    except Exception:
+        pass
     return nid
 
 
