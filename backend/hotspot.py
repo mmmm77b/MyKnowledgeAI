@@ -227,6 +227,7 @@ def save_items(source, items):
     """入库，靠 (source_id, external_id) 唯一约束天然去重。"""
     conn = get_connection()
     added = 0
+    new_ids = []
     try:
         for item in items:
             if not item.url or not item.title:
@@ -253,9 +254,11 @@ def save_items(source, items):
             )
             if cursor.rowcount > 0:
                 added += 1
+                new_ids.append(cursor.lastrowid)
         conn.commit()
     finally:
         conn.close()
+    source["_last_added_ids"] = new_ids
     return added
 
 
@@ -278,6 +281,29 @@ def crawl_max_workers():
     if value < 1:
         return CRAWL_MAX_WORKERS
     return min(value, MAX_CRAWL_WORKERS)
+
+
+def auto_ingest_limit(source=None):
+    """每轮每源自动收录最多几条（source.auto_ingest_limit > MKAI_AUTO_INGEST_LIMIT > 3）。"""
+    raw = os.environ.get("MKAI_AUTO_INGEST_LIMIT", "3")
+    if source and source.get("auto_ingest_limit") is not None:
+        raw = source.get("auto_ingest_limit")
+    try:
+        return max(1, min(int(raw), 20))
+    except (TypeError, ValueError):
+        return 3
+
+
+def _auto_ingest_new(source):
+    ids = list(source.get("_last_added_ids") or [])
+    count = 0
+    for item_id in ids[:auto_ingest_limit(source)]:
+        try:
+            start_ingest(item_id, user_id=0)
+            count += 1
+        except Exception:
+            continue
+    return count
 
 
 def _try_acquire_crawl_lock(owner, ttl_seconds=CRAWL_LOCK_TTL_SECONDS):
@@ -346,6 +372,9 @@ def crawl_all(only=None):
             items, backend, latency, error = crawl_source(source, settings)
             ok = backend is not None
             added_here = save_items(source, items) if ok else 0
+            auto_ingested = 0
+            if ok and added_here and source.get("auto_ingest"):
+                auto_ingested = _auto_ingest_new(source)
             record_health(
                 source["id"],
                 source.get("name", source["id"]),
@@ -361,6 +390,7 @@ def crawl_all(only=None):
                 "backend": backend,
                 "count": len(items),
                 "added": added_here,
+                "auto_ingested": auto_ingested,
                 "latency_ms": latency,
                 "error": error,
             }
@@ -448,6 +478,8 @@ def _record_crawl_run(status, started_dt, docs_before):
         ingested = max(0, docs_after - int(docs_before or 0))
     except Exception:
         ingested = 0
+    auto_count = sum(int(s.get("auto_ingested") or 0) for s in sources)
+    ingested = max(ingested, auto_count)
     try:
         duration_ms = int((datetime.now(timezone.utc) - started_dt).total_seconds() * 1000)
     except Exception:

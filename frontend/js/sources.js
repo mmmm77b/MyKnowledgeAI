@@ -69,6 +69,7 @@ function buildCard(source, options) {
         '  <span class="sid"></span>',
         '  <label><input class="enabled" type="checkbox"> 启用</label>',
         '  <label>权重 <input class="weight" type="number" step="0.1" min="0.1" max="10"></label>',
+        '  <label title="抓取到新条目后自动发起收录（每轮最多 3 条）"><input class="auto-ingest" type="checkbox"> 自动收录</label>',
         '  <span class="health"></span>',
         '</div>',
         '<label class="lbl">关键词（逗号分隔，留空 = 不过滤）</label>',
@@ -88,6 +89,7 @@ function buildCard(source, options) {
     const sidEl = card.querySelector(".sid");
     const enabledEl = card.querySelector(".enabled");
     const weightEl = card.querySelector(".weight");
+    const autoIngestEl = card.querySelector(".auto-ingest");
     const keywordsEl = card.querySelector(".keywords");
     const backendsEl = card.querySelector(".backends");
     const msgEl = card.querySelector(".msg");
@@ -130,7 +132,7 @@ function buildCard(source, options) {
         delBtn.textContent = "取消";
         delBtn.addEventListener("click", function () { card.remove(); });
         saveBtn.addEventListener("click", function () {
-            createSource(idInput, nameEl, enabledEl, weightEl, keywordsEl, backendsEl, msgEl, saveBtn);
+            createSource(idInput, nameEl, enabledEl, weightEl, keywordsEl, backendsEl, autoIngestEl, msgEl, saveBtn);
         });
         return card;
     }
@@ -140,11 +142,12 @@ function buildCard(source, options) {
     sidEl.textContent = source.id;
     enabledEl.checked = source.enabled !== false;
     weightEl.value = String(source.weight == null ? 1 : source.weight);
+    autoIngestEl.checked = Boolean(source.auto_ingest);
     keywordsEl.value = collectKeywords(source.backends).join(", ");
     backendsEl.value = JSON.stringify(source.backends || [], null, 2);
 
     saveBtn.addEventListener("click", function () {
-        updateSource(source, nameEl, enabledEl, weightEl, keywordsEl, backendsEl, msgEl, saveBtn);
+        updateSource(source, nameEl, enabledEl, weightEl, keywordsEl, backendsEl, autoIngestEl, msgEl, saveBtn);
     });
     delBtn.addEventListener("click", function () {
         removeSource(source, delBtn, msgEl);
@@ -164,7 +167,7 @@ function renderList(sources) {
 
 // ---------------------------------------------------------------- 组装 payload
 
-function buildPayload(baseId, name, enabled, weight, keywordsEl, backendsEl) {
+function buildPayload(baseId, name, enabled, weight, keywordsEl, backendsEl, autoIngestEl) {
     let backends;
     try {
         backends = JSON.parse(backendsEl.value);
@@ -194,6 +197,7 @@ function buildPayload(baseId, name, enabled, weight, keywordsEl, backendsEl) {
         name: name.value.trim(),
         enabled: enabled.checked,
         weight: value,
+        auto_ingest: Boolean(autoIngestEl && autoIngestEl.checked),
         backends: backends
     };
 }
@@ -201,7 +205,7 @@ function buildPayload(baseId, name, enabled, weight, keywordsEl, backendsEl) {
 
 // ---------------------------------------------------------------- 增 / 改 / 删
 
-async function createSource(idInput, name, enabled, weight, keywordsEl, backendsEl, msgEl, button) {
+async function createSource(idInput, name, enabled, weight, keywordsEl, backendsEl, autoIngestEl, msgEl, button) {
     const sourceId = idInput.value.trim();
     if (!/^[a-zA-Z0-9_-]{2,40}$/.test(sourceId)) {
         setMsg(msgEl, "id 只能 2-40 位字母/数字/下划线/短横线", "err");
@@ -214,7 +218,7 @@ async function createSource(idInput, name, enabled, weight, keywordsEl, backends
 
     let payload;
     try {
-        payload = buildPayload(sourceId, name, enabled, weight, keywordsEl, backendsEl);
+        payload = buildPayload(sourceId, name, enabled, weight, keywordsEl, backendsEl, autoIngestEl);
     } catch (error) {
         setMsg(msgEl, error.message, "err");
         return;
@@ -239,7 +243,7 @@ async function createSource(idInput, name, enabled, weight, keywordsEl, backends
 }
 
 
-async function updateSource(source, name, enabled, weight, keywordsEl, backendsEl, msgEl, button) {
+async function updateSource(source, name, enabled, weight, keywordsEl, backendsEl, autoIngestEl, msgEl, button) {
     if (!name.value.trim()) {
         setMsg(msgEl, "名称不能为空", "err");
         return;
@@ -247,7 +251,7 @@ async function updateSource(source, name, enabled, weight, keywordsEl, backendsE
 
     let payload;
     try {
-        payload = buildPayload(source.id, name, enabled, weight, keywordsEl, backendsEl);
+        payload = buildPayload(source.id, name, enabled, weight, keywordsEl, backendsEl, autoIngestEl);
     } catch (error) {
         setMsg(msgEl, error.message, "err");
         return;
