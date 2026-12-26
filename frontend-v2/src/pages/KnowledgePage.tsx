@@ -403,6 +403,7 @@ export function KnowledgePage() {
                 void qc.invalidateQueries({ queryKey: ['documents'] })
                 void qc.invalidateQueries({ queryKey: ['health'] })
               }}
+              onOpenDoc={(id) => updateParams({ doc: String(id) })}
             />
           ) : null}
         </section>
@@ -493,6 +494,7 @@ function DocumentDetailPanel({
   chunksError,
   onReload,
   onDeleted,
+  onOpenDoc,
 }: {
   detail: DocumentDetail
   chunks?: import('../api/types').ChunksResponse
@@ -500,6 +502,7 @@ function DocumentDetailPanel({
   chunksError: string | null
   onReload: () => void
   onDeleted: () => void
+  onOpenDoc: (id: number) => void
 }) {
   const [actionMsg, setActionMsg] = useState('')
   const meta = statusMeta(detail.status)
@@ -589,6 +592,7 @@ function DocumentDetailPanel({
 
         <Tabs.Content value="note" className="min-h-0 flex-1 overflow-y-auto px-5 py-4 focus:outline-none">
           <NoteView note={note} detail={detail} onReload={onReload} />
+          <RelatedDocs documentId={detail.id} onOpen={onOpenDoc} />
         </Tabs.Content>
         <Tabs.Content value="content" className="min-h-0 flex-1 overflow-y-auto px-5 py-4 focus:outline-none">
           {detail.content ? (
@@ -720,5 +724,25 @@ function WatchControl({ detail }: { detail: DocumentDetail }) {
       <span>更新监视：</span>
       {watch ? <><Badge variant="success">已开启 · 每 {watch.interval_minutes} 分钟</Badge><button className="text-accent" onClick={() => void stop()}>停止</button></> : <><span>未开启</span><button className="text-accent" onClick={() => void start()}>开启 30 分钟监视</button></>}
     </div>
+  )
+}
+
+function RelatedDocs({ documentId, onOpen }: { documentId: number; onOpen: (id: number) => void }) {
+  const q = useQuery({
+    queryKey: ['related', documentId],
+    queryFn: () => apiGet<{ related: Array<{ document_id: number; title?: string; score?: number }> }>(`/documents/${documentId}/related?top_k=5`),
+  })
+  return (
+    <section className="mt-5 border-t border-line pt-4">
+      <div className="mb-2 text-xs font-semibold text-muted">相关文档</div>
+      {q.isLoading && <div className="text-[11px] text-muted">查找中…</div>}
+      {!q.isLoading && !q.data?.related?.length && <div className="text-[11px] text-muted">暂无相关文档。</div>}
+      {q.data?.related?.map((item) => (
+        <button key={item.document_id} onClick={() => onOpen(item.document_id)} className="mb-1 flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[11.5px] text-muted hover:bg-muted-bg hover:text-ink">
+          <span className="truncate">{item.title || `文档 #${item.document_id}`}</span>
+          <span className="ml-2 shrink-0 text-[10px] text-accent">查看</span>
+        </button>
+      ))}
+    </section>
   )
 }

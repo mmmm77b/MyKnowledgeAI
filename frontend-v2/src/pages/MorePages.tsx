@@ -131,6 +131,21 @@ export function AdminPage() {
   async function patch(u: UserItem, patchBody: Record<string, unknown>) {
     await apiSend(`/auth/users/${u.id}`, 'PATCH', patchBody); await reload()
   }
+  async function resetPassword(u: UserItem) {
+    const pwd = prompt(`给 ${u.username} 设置新密码：`)
+    if (!pwd) return
+    try { await apiSend(`/auth/users/${u.id}/reset-password`, 'POST', { new_password: pwd }); setMsg(`已重置 ${u.username} 的密码`) }
+    catch (e) { setMsg('重置失败：' + (e as Error).message) }
+  }
+  async function forceLogout(u: UserItem) {
+    try { await apiSend(`/auth/users/${u.id}/force-logout`, 'POST'); setMsg(`已强制 ${u.username} 下线`) }
+    catch (e) { setMsg('操作失败：' + (e as Error).message) }
+  }
+  async function removeUser(u: UserItem) {
+    if (!confirm(`删除用户 ${u.username}？`)) return
+    try { await apiSend(`/auth/users/${u.id}`, 'DELETE'); setMsg('用户已删除'); await reload() }
+    catch (e) { setMsg('删除失败：' + (e as Error).message) }
+  }
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="h-16 shrink-0 border-b border-line bg-surface px-6 pt-3">
@@ -160,11 +175,13 @@ export function AdminPage() {
                 {u.disabled ? <Badge variant="danger">已禁用</Badge> : null}
                 <div className="ml-auto flex gap-1">
                   <Button variant="outline" size="sm" onClick={() => void patch(u, { disabled: !u.disabled })}>{u.disabled ? '启用' : '禁用'}</Button>
+                  <Button variant="ghost" size="sm" onClick={() => void resetPassword(u)}>重置密码</Button>
+                  <Button variant="ghost" size="sm" onClick={() => void forceLogout(u)}>强制下线</Button>
+                  {u.username !== 'local' && <Button variant="ghost" size="sm" onClick={() => void removeUser(u)}>删除</Button>}
                 </div>
               </div>
             ))}
           </section>
-          <div className="text-[11px] text-muted">密码重置 / 强制下线 / 删除等高级管理仍在旧版用户管理页。</div>
         </div>
       </div>
     </div>
