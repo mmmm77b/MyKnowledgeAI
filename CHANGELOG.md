@@ -7,6 +7,7 @@
 
 ### Improved
 
+- **新前端设置页补深水区**：LLM 配置（GET/PUT `/llm/config` + `/llm/test`）、数据库备份（`/db/backups`、立即备份 `/db/backup`、恢复 `/db/restore`、`/db/vacuum`）、修改密码（auth_enabled 时显示，POST `/auth/password`）；build `frontend/v2` 更新 JS 671KB。
 - **新前端：相关文档 + 用户管理深操作**：`KnowledgePage` 文档详情笔记 tab 下新增「相关文档」（GET `/documents/{id}/related?top_k=5`，点击切换文档）；`AdminPage` 每位用户新增重置密码（POST reset-password）、强制下线（POST force-logout）、删除（DELETE，local 用户不显示删除）；build 更新 JS 667KB。
 - **新前端知识库：笔记编辑 + 更新监视**：`NoteView` 支持编辑/添加笔记（tldr/问题/知识点/讲解/标签，PATCH `/documents/{id}/note` 后刷新）；文档详情新增 `WatchControl`（GET `/documents/{id}/watch`、POST 开启 30 分钟监视、DELETE 停止）；build `frontend/v2` 更新（JS 665KB）。
 - **新前端新增「学习」页**：`LearningPage` 接 `/learn`（讲解+关键要点+自测题，答题记录 `/learn/attempts`）、`/learn/attempts` 掌握度、`/learn/review` 复习建议（可重新学习）、`/learn/plan` + `/learn/plans` 学习计划与历史；nav 增加「学习」；build `frontend/v2` 更新（JS 662KB / CSS 33KB）。
