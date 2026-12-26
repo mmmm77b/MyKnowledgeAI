@@ -30,6 +30,7 @@ import {
   Skeleton,
 } from '../components/ui'
 import { DocumentDetailPanel, DocumentListItem, SpaceButton, TagBar } from './knowledge/components'
+import { SpaceManagerDialog } from './knowledge/SpaceManagerDialog'
 
 export function KnowledgePage() {
   const qc = useQueryClient()
@@ -49,6 +50,7 @@ export function KnowledgePage() {
   const [pageUrl, setPageUrl] = useState('')
   const [videoUrl, setVideoUrl] = useState('')
   const [picked, setPicked] = useState<number[]>([])
+  const [showSpaceManager, setShowSpaceManager] = useState(false)
   const deferredQuery = useDeferredValue(query)
 
   useEffect(() => {
@@ -105,6 +107,7 @@ export function KnowledgePage() {
     () => (spacesQuery.data?.spaces ?? []).filter((s) => !s.archived),
     [spacesQuery.data],
   )
+  const allSpaces = spacesQuery.data?.spaces ?? []
   const documents = docsQuery.data?.documents ?? []
 
   function refreshAll() {
@@ -199,8 +202,15 @@ export function KnowledgePage() {
 
       <div className="grid min-h-0 flex-1 grid-cols-[208px_minmax(310px,0.9fr)_minmax(420px,1.35fr)]">
         <aside className="flex min-h-0 flex-col border-r border-line bg-surface">
-          <div className="px-3 pb-2 pt-4 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted/80">
-            知识空间
+          <div className="flex items-center justify-between px-3 pb-2 pt-3">
+            <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted/80">知识空间</span>
+            <button
+              type="button"
+              onClick={() => setShowSpaceManager(true)}
+              className="rounded-md px-1.5 py-1 text-[11px] text-muted transition-colors hover:bg-muted-bg hover:text-accent"
+            >
+              管理
+            </button>
           </div>
           <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2">
             <SpaceButton
@@ -402,6 +412,14 @@ export function KnowledgePage() {
           ) : null}
         </section>
       </div>
+      <SpaceManagerDialog
+        open={showSpaceManager}
+        onClose={() => setShowSpaceManager(false)}
+        spaces={allSpaces}
+        onSpaceUnavailable={(id) => {
+          if (spaceParam === String(id)) updateParams({ space: null, doc: null })
+        }}
+      />
     </div>
   )
 }

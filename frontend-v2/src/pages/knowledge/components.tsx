@@ -10,7 +10,7 @@ import {
   Trash2,
   Wand2,
 } from 'lucide-react'
-import { apiGet, apiSend } from '../../api/client'
+import { apiGet, apiSend, fetchSpaces } from '../../api/client'
 import type { ChunksResponse, DocumentDetail, DocumentSummary } from '../../api/types'
 import { cn, formatDateTime } from '../../lib/utils'
 import { Badge, Button, EmptyState, MarkdownContent, Skeleton } from '../../components/ui'
@@ -122,8 +122,17 @@ export function DocumentDetailPanel({
   onOpenDoc: (id: number) => void
 }) {
   const [actionMsg, setActionMsg] = useState('')
+  const [spaceMsg, setSpaceMsg] = useState('')
+  const [spaceBusy, setSpaceBusy] = useState(false)
+  const qc = useQueryClient()
   const meta = statusMeta(detail.status)
   const note = detail.note
+  const spacesQuery = useQuery({
+    queryKey: ['spaces'],
+    queryFn: fetchSpaces,
+    staleTime: 30_000,
+  })
+  const allSpaces = spacesQuery.data?.spaces ?? []
   async function reanalyze() {
     setActionMsg('已提交，正在重新生成笔记…')
     try { await apiSend(`/documents/${detail.id}/reanalyze`, 'POST') }
@@ -136,6 +145,23 @@ export function DocumentDetailPanel({
       await apiSend(`/documents/${detail.id}`, 'DELETE')
       onDeleted()
     } catch (e) { setActionMsg('删除失败：' + (e as Error).message) }
+  }
+  async function changeSpace(value: string) {
+    const spaceId = Number(value)
+    setSpaceBusy(true)
+    setSpaceMsg('')
+    try {
+      await apiSend(`/documents/${detail.id}/space`, 'PATCH', { space_id: spaceId })
+      await qc.invalidateQueries({ queryKey: ['document', detail.id] })
+      await qc.invalidateQueries({ queryKey: ['documents'] })
+      await qc.invalidateQueries({ queryKey: ['spaces'] })
+      await qc.invalidateQueries({ queryKey: ['health'] })
+      setSpaceMsg('所属空间已更新')
+    } catch (e) {
+      setSpaceMsg('移动失败：' + (e as Error).message)
+    } finally {
+      setSpaceBusy(false)
+    }
   }
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -150,7 +176,24 @@ export function DocumentDetailPanel({
               <span>{detail.chunk_count ?? 0} 个片段</span>
               <span>·</span>
               <span>{formatDateTime(detail.created_at)}</span>
-              {detail.space_id === 0 && <><span>·</span><span>未分组</span></>}
+              <span>·</span>
+              <label className="inline-flex items-center gap-1">
+                <span>空间</span>
+                <select
+                  aria-label="所属知识空间"
+                  value={String(detail.space_id ?? 0)}
+                  onChange={(event) => void changeSpace(event.target.value)}
+                  disabled={spaceBusy}
+                  className="h-6 max-w-36 rounded-md border border-line bg-surface px-1.5 text-[11px] text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/20 disabled:opacity-60"
+                >
+                  <option value="0">未分组</option>
+                  {allSpaces.map((space) => (
+                    <option key={space.id} value={space.id}>
+                      {space.name}{space.archived ? '（已归档）' : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1">
@@ -178,6 +221,7 @@ export function DocumentDetailPanel({
         </div>
         <WatchControl detail={detail} />
         {actionMsg && <div className="mt-2 text-[10.5px] text-muted">{actionMsg}</div>}
+        {spaceMsg && <div role="status" className="mt-2 text-[11px] text-muted">{spaceMsg}</div>}
         {(detail.tags ?? []).length > 0 && (
           <div className="mt-2 flex flex-wrap gap-1.5">
             {(detail.tags ?? []).map((tag) => (

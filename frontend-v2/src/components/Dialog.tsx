@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { Button } from './ui'
+import { cn } from '../lib/utils'
 
 export function Dialog({
   open,
@@ -10,6 +11,7 @@ export function Dialog({
   description,
   children,
   footer,
+  maxWidth = 'max-w-md',
 }: {
   open: boolean
   onClose: () => void
@@ -17,6 +19,7 @@ export function Dialog({
   description?: string
   children?: ReactNode
   footer?: ReactNode
+  maxWidth?: string
 }) {
   const titleId = useId()
   const panelRef = useRef<HTMLDivElement>(null)
@@ -58,7 +61,7 @@ export function Dialog({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="relative z-10 w-full max-w-md rounded-2xl border border-line bg-surface p-5 shadow-[0_12px_32px_rgba(28,36,32,0.16)] focus:outline-none"
+        className={cn('relative z-10 w-full rounded-2xl border border-line bg-surface p-5 shadow-[0_12px_32px_rgba(28,36,32,0.16)] focus:outline-none', maxWidth)}
       >
         <div className="flex items-start justify-between gap-4">
           <div>
