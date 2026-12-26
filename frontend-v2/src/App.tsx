@@ -2,7 +2,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createHashRouter, Navigate, RouterProvider } from 'react-router-dom'
 import { AppShell } from './app/AppShell'
 import { KnowledgePage } from './pages/KnowledgePage'
-import { PlaceholderPage } from './pages/PlaceholderPage'
+import { ChatPage } from './pages/ChatPage'
+import { AgentPage } from './pages/AgentPage'
+import { AutomationsPage } from './pages/AutomationsPage'
+import { SourcesPage } from './pages/SourcesPage'
+import { SettingsPage } from './pages/SettingsPage'
+import { AdminPage, HotspotsPage, NotificationsPage } from './pages/MorePages'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -21,11 +26,14 @@ const router = createHashRouter([
     children: [
       { index: true, element: <Navigate to="/knowledge" replace /> },
       { path: 'knowledge', element: <KnowledgePage /> },
-      { path: 'chat', element: <PlaceholderPage path="/chat" /> },
-      { path: 'agent', element: <PlaceholderPage path="/agent" /> },
-      { path: 'automations', element: <PlaceholderPage path="/automations" /> },
-      { path: 'sources', element: <PlaceholderPage path="/sources" /> },
-      { path: 'settings', element: <PlaceholderPage path="/settings" /> },
+      { path: 'chat', element: <ChatPage /> },
+      { path: 'hotspots', element: <HotspotsPage /> },
+      { path: 'agent', element: <AgentPage /> },
+      { path: 'automations', element: <AutomationsPage /> },
+      { path: 'sources', element: <SourcesPage /> },
+      { path: 'notifications', element: <NotificationsPage /> },
+      { path: 'settings', element: <SettingsPage /> },
+      { path: 'admin', element: <AdminPage /> },
       { path: '*', element: <Navigate to="/knowledge" replace /> },
     ],
   },

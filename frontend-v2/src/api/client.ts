@@ -82,3 +82,25 @@ export async function fetchChunks(documentId: number): Promise<ChunksResponse> {
   if (error) throw new Error(errorMessage(error, '分块加载失败'))
   return data as unknown as ChunksResponse
 }
+
+export async function apiGet<T>(path: string): Promise<T> {
+  const resp = await fetch(API_BASE + path)
+  const data = await resp.json().catch(() => ({}))
+  if (!resp.ok) throw new Error(data?.detail || `HTTP ${resp.status}`)
+  return data as T
+}
+
+export async function apiSend<T>(
+  path: string,
+  method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+  body?: unknown,
+): Promise<T> {
+  const resp = await fetch(API_BASE + path, {
+    method,
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  const data = await resp.json().catch(() => ({}))
+  if (!resp.ok) throw new Error(data?.detail || `HTTP ${resp.status}`)
+  return data as T
+}

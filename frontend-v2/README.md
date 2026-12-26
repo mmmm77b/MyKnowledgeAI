@@ -23,4 +23,10 @@ npm run build        # 输出到 ../frontend/v2/
 - `src/app/nav.ts` + `AppShell.tsx`：配置驱动的导航与统一外壳
 - `src/components/ui.tsx`：Button / Badge / Input / Skeleton / EmptyState / MarkdownContent
 - `src/pages/KnowledgePage.tsx`：知识库三栏工作台（空间 / 文档列表 / 详情 笔记·原文·分块）
-- `src/pages/PlaceholderPage.tsx`：尚未迁移页面的占位与旧版入口
+- `src/pages/ChatPage.tsx`：会话列表 + SSE 问答
+- `src/pages/AgentPage.tsx`：Agent 表单 + 执行步骤
+- `src/pages/AutomationsPage.tsx`：自动化任务与运行历史
+- `src/pages/SourcesPage.tsx`：采集源 / 调度 / URL·GitHub 数据源
+- `src/pages/SettingsPage.tsx`：检索设置 + 模型 / 系统信息
+- `src/pages/MorePages.tsx`：热点 / 通知 / 用户管理
+- `src/pages/PlaceholderPage.tsx`：旧占位（当前无路由）
