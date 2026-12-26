@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
 import * as Tabs from '@radix-ui/react-tabs'
 import {
@@ -16,8 +16,13 @@ import {
   RefreshCw,
   Search,
   Sparkles,
+  Trash2,
+  Upload,
+  Wand2,
 } from 'lucide-react'
 import {
+  API_BASE,
+  apiSend,
   fetchChunks,
   fetchDocument,
   fetchDocuments,
@@ -46,6 +51,7 @@ function statusMeta(status?: string) {
 }
 
 export function KnowledgePage() {
+  const qc = useQueryClient()
   const [searchParams, setSearchParams] = useSearchParams()
   const spaceParam = searchParams.get('space') ?? 'all'
   const status = searchParams.get('status') ?? ''
@@ -54,6 +60,11 @@ export function KnowledgePage() {
   const selectedDocId = docParam && Number.isFinite(Number(docParam)) ? Number(docParam) : null
 
   const [query, setQuery] = useState(qFromUrl)
+  const [showAdd, setShowAdd] = useState(false)
+  const [addMsg, setAddMsg] = useState('')
+  const [addBusy, setAddBusy] = useState(false)
+  const [pageUrl, setPageUrl] = useState('')
+  const [videoUrl, setVideoUrl] = useState('')
   const deferredQuery = useDeferredValue(query)
 
   useEffect(() => {
@@ -119,6 +130,58 @@ export function KnowledgePage() {
       void detailQuery.refetch()
       void chunksQuery.refetch()
     }
+  }
+
+  async function afterAdd() {
+    await qc.invalidateQueries({ queryKey: ['documents'] })
+    await qc.invalidateQueries({ queryKey: ['health'] })
+    await qc.invalidateQueries({ queryKey: ['spaces'] })
+  }
+
+  async function uploadFiles(files: FileList | null) {
+    if (!files?.length) return
+    setAddBusy(true)
+    const list = Array.from(files)
+    let ok = 0
+    const failed: string[] = []
+    for (const file of list) {
+      setAddMsg(`上传中（${ok + failed.length + 1}/${list.length}）：${file.name}…`)
+      try {
+        const form = new FormData()
+        form.append('file', file)
+        const resp = await fetch(API_BASE + '/documents/upload', { method: 'POST', body: form })
+        const data = await resp.json().catch(() => ({}))
+        if (!resp.ok) throw new Error(data.detail || `HTTP ${resp.status}`)
+        ok++
+      } catch (e) { failed.push(`${file.name}：${(e as Error).message}`) }
+    }
+    setAddMsg(`上传完成：成功 ${ok}，失败 ${failed.length}${failed.length ? '；' + failed.join('；') : ''}`)
+    setAddBusy(false)
+    await afterAdd()
+  }
+
+  async function addPage() {
+    const url = pageUrl.trim()
+    if (!url) { setAddMsg('请输入网页 URL'); return }
+    setAddBusy(true); setAddMsg('抓取网页正文中…')
+    try {
+      const data = await apiSend<{ duplicate?: boolean; title?: string; document_id?: number }>('/documents/from-url', 'POST', { url })
+      setAddMsg(data.duplicate ? `重复内容，已跳过（${data.title || ''}）` : `已收录：${data.title || url}`)
+      setPageUrl('')
+      await afterAdd()
+    } catch (e) { setAddMsg('收录失败：' + (e as Error).message) } finally { setAddBusy(false) }
+  }
+
+  async function addVideo() {
+    const url = videoUrl.trim()
+    if (!url) { setAddMsg('请输入视频 URL'); return }
+    setAddBusy(true); setAddMsg('抓取视频字幕中（可能几十秒）…')
+    try {
+      const data = await apiSend<{ title?: string; document_id?: number }>('/videos/ingest', 'POST', { url })
+      setAddMsg(`已添加视频：${data.title || url}`)
+      setVideoUrl('')
+      await afterAdd()
+    } catch (e) { setAddMsg('添加失败：' + (e as Error).message) } finally { setAddBusy(false) }
   }
 
   const h = healthQuery.data
@@ -240,6 +303,35 @@ export function KnowledgePage() {
             </select>
           </div>
 
+          <div className="border-b border-line px-3.5 py-2.5">
+            <button
+              type="button"
+              onClick={() => setShowAdd((v) => !v)}
+              className="flex w-full items-center justify-between text-[11px] text-muted hover:text-ink"
+            >
+              <span>＋ 添加内容（上传 / 网页 / 视频）</span>
+              <span className="text-accent">{showAdd ? '收起' : '展开'}</span>
+            </button>
+            {showAdd && (
+              <div className="mt-2.5 space-y-2 rounded-xl border border-line bg-canvas/50 p-2.5">
+                <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-dashed border-line bg-surface px-2 py-1.5 text-[11.5px] text-accent hover:bg-accent-soft">
+                  <Upload className="h-3.5 w-3.5" />上传文档（可多选）
+                  <input type="file" multiple accept=".txt,.md,.pdf,.docx,.srt,.vtt,.html,.htm" className="hidden" disabled={addBusy}
+                    onChange={(e) => { void uploadFiles(e.target.files); e.target.value = '' }} />
+                </label>
+                <div className="flex gap-1.5">
+                  <input value={pageUrl} onChange={(e) => setPageUrl(e.target.value)} placeholder="网页 URL" className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-2 py-1.5 text-[11px]" />
+                  <Button variant="outline" size="sm" disabled={addBusy} onClick={() => void addPage()}>收录网页</Button>
+                </div>
+                <div className="flex gap-1.5">
+                  <input value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} placeholder="视频 URL（yt-dlp）" className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-2 py-1.5 text-[11px]" />
+                  <Button variant="outline" size="sm" disabled={addBusy} onClick={() => void addVideo()}>添加视频</Button>
+                </div>
+                {addMsg && <div className="text-[10.5px] leading-4 text-muted">{addMsg}</div>}
+              </div>
+            )}
+          </div>
+
           <div className="min-h-0 flex-1 overflow-y-auto p-2">
             {docsQuery.isLoading && (
               <div className="space-y-2 p-1">
@@ -304,6 +396,11 @@ export function KnowledgePage() {
               onReload={() => {
                 void detailQuery.refetch()
                 void chunksQuery.refetch()
+              }}
+              onDeleted={() => {
+                updateParams({ doc: null })
+                void qc.invalidateQueries({ queryKey: ['documents'] })
+                void qc.invalidateQueries({ queryKey: ['health'] })
               }}
             />
           ) : null}
@@ -394,15 +491,31 @@ function DocumentDetailPanel({
   chunksLoading,
   chunksError,
   onReload,
+  onDeleted,
 }: {
   detail: DocumentDetail
   chunks?: import('../api/types').ChunksResponse
   chunksLoading: boolean
   chunksError: string | null
   onReload: () => void
+  onDeleted: () => void
 }) {
+  const [actionMsg, setActionMsg] = useState('')
   const meta = statusMeta(detail.status)
   const note = detail.note
+  async function reanalyze() {
+    setActionMsg('已提交，正在重新生成笔记…')
+    try { await apiSend(`/documents/${detail.id}/reanalyze`, 'POST') }
+    catch (e) { setActionMsg('提交失败：' + (e as Error).message) }
+  }
+  async function removeDoc() {
+    if (!confirm(`删除「${detail.title || detail.filename || '这篇文档'}」？`)) return
+    setActionMsg('删除中…')
+    try {
+      await apiSend(`/documents/${detail.id}`, 'DELETE')
+      onDeleted()
+    } catch (e) { setActionMsg('删除失败：' + (e as Error).message) }
+  }
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="border-b border-line px-5 pb-3.5 pt-4">
@@ -420,6 +533,9 @@ function DocumentDetailPanel({
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1">
+            <Button variant="ghost" size="icon" title="重新生成笔记" onClick={() => void reanalyze()}>
+              <Wand2 className="h-3.5 w-3.5" />
+            </Button>
             {detail.source_url && (
               <a
                 href={detail.source_url}
@@ -434,8 +550,12 @@ function DocumentDetailPanel({
             <Button variant="ghost" size="icon" title="重新加载详情" onClick={onReload}>
               <RefreshCw className="h-3.5 w-3.5" />
             </Button>
+            <Button variant="ghost" size="icon" title="删除这篇" onClick={() => void removeDoc()}>
+              <Trash2 className="h-3.5 w-3.5" />
+            </Button>
           </div>
         </div>
+        {actionMsg && <div className="mt-2 text-[10.5px] text-muted">{actionMsg}</div>}
         {(detail.tags ?? []).length > 0 && (
           <div className="mt-2 flex flex-wrap gap-1.5">
             {(detail.tags ?? []).map((tag) => (
