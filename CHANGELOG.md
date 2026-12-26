@@ -7,6 +7,7 @@
 
 ### Improved
 
+- **新前端知识库：标签筛选 + 标签管理**：`KnowledgePage` URL 新增 `tag` 状态并传入 `/documents?tag=`；筛选区下新增 `TagBar`（标签 chips 点击筛选/取消，管理折叠区可重命名 `/tags/rename`、删除 `/tags/delete`，完成后刷新 tags/documents）；build 更新 JS 673KB。
 - **新前端设置页补深水区**：LLM 配置（GET/PUT `/llm/config` + `/llm/test`）、数据库备份（`/db/backups`、立即备份 `/db/backup`、恢复 `/db/restore`、`/db/vacuum`）、修改密码（auth_enabled 时显示，POST `/auth/password`）；build `frontend/v2` 更新 JS 671KB。
 - **新前端：相关文档 + 用户管理深操作**：`KnowledgePage` 文档详情笔记 tab 下新增「相关文档」（GET `/documents/{id}/related?top_k=5`，点击切换文档）；`AdminPage` 每位用户新增重置密码（POST reset-password）、强制下线（POST force-logout）、删除（DELETE，local 用户不显示删除）；build 更新 JS 667KB。
 - **新前端知识库：笔记编辑 + 更新监视**：`NoteView` 支持编辑/添加笔记（tldr/问题/知识点/讲解/标签，PATCH `/documents/{id}/note` 后刷新）；文档详情新增 `WatchControl`（GET `/documents/{id}/watch`、POST 开启 30 分钟监视、DELETE 停止）；build `frontend/v2` 更新（JS 665KB）。

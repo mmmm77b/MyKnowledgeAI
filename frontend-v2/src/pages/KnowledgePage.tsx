@@ -56,6 +56,7 @@ export function KnowledgePage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const spaceParam = searchParams.get('space') ?? 'all'
   const status = searchParams.get('status') ?? ''
+  const tagParam = searchParams.get('tag') ?? ''
   const qFromUrl = searchParams.get('q') ?? ''
   const docParam = searchParams.get('doc')
   const selectedDocId = docParam && Number.isFinite(Number(docParam)) ? Number(docParam) : null
@@ -97,6 +98,7 @@ export function KnowledgePage() {
   const filter = {
     space_id: parsedSpaceId !== undefined && Number.isFinite(parsedSpaceId) ? parsedSpaceId : undefined,
     status: status || undefined,
+    tag: tagParam || undefined,
     q: deferredQuery.trim() || undefined,
   }
 
@@ -302,6 +304,7 @@ export function KnowledgePage() {
               <option value="pending">待分类</option>
               <option value="skipped">已跳过</option>
             </select>
+            <TagBar activeTag={tagParam} onSelect={(tag) => updateParams({ tag: tag || null, doc: null })} />
           </div>
 
           <div className="border-b border-line px-3.5 py-2.5">
@@ -744,5 +747,58 @@ function RelatedDocs({ documentId, onOpen }: { documentId: number; onOpen: (id: 
         </button>
       ))}
     </section>
+  )
+}
+
+
+function TagBar({ activeTag, onSelect }: { activeTag: string; onSelect: (tag: string) => void }) {
+  const qc = useQueryClient()
+  const q = useQuery({
+    queryKey: ['tags'],
+    queryFn: () => apiGet<{ total: number; tags: Array<{ tag: string; count: number }> }>('/tags?limit=100'),
+  })
+  const [oldTag, setOldTag] = useState('')
+  const [newTag, setNewTag] = useState('')
+  const [delTag, setDelTag] = useState('')
+  const [msg, setMsg] = useState('')
+  async function reload() {
+    await qc.invalidateQueries({ queryKey: ['tags'] })
+    await qc.invalidateQueries({ queryKey: ['documents'] })
+  }
+  async function rename() {
+    if (!oldTag.trim() || !newTag.trim()) { setMsg('请填旧标签和新标签'); return }
+    try {
+      const res = await apiSend<{ old?: string; new?: string; affected?: number }>('/tags/rename', 'POST', { old: oldTag.trim(), new: newTag.trim() })
+      setMsg(`已重命名：${res.old} → ${res.new}（影响 ${res.affected ?? 0} 篇）`)
+      setOldTag(''); setNewTag(''); await reload()
+    } catch (e) { setMsg('失败：' + (e as Error).message) }
+  }
+  async function removeTag() {
+    if (!delTag.trim() || !confirm(`从所有文档移除标签「${delTag.trim()}」？`)) return
+    try {
+      const res = await apiSend<{ tag?: string; affected?: number }>('/tags/delete', 'POST', { tag: delTag.trim() })
+      setMsg(`已删除标签：${res.tag}（影响 ${res.affected ?? 0} 篇）`)
+      setDelTag(''); await reload()
+    } catch (e) { setMsg('失败：' + (e as Error).message) }
+  }
+  return (
+    <div className="mt-2">
+      <div className="flex flex-wrap gap-1">
+        {(q.data?.tags ?? []).slice(0, 18).map((item) => (
+          <button key={item.tag} type="button" onClick={() => onSelect(activeTag === item.tag ? '' : item.tag)}
+            className={activeTag === item.tag ? 'rounded-full bg-accent-soft px-2 py-0.5 text-[10.5px] font-medium text-accent' : 'rounded-full bg-muted-bg px-2 py-0.5 text-[10.5px] text-muted hover:text-ink'}>
+            {item.tag} {item.count}
+          </button>
+        ))}
+      </div>
+      <details className="mt-1.5 text-[10.5px] text-muted">
+        <summary className="cursor-pointer select-none">管理标签（{q.data?.total ?? 0}）</summary>
+        <div className="mt-2 space-y-1.5 rounded-lg bg-canvas/60 p-2">
+          <div className="flex gap-1"><input value={oldTag} onChange={(e) => setOldTag(e.target.value)} placeholder="旧标签" className="min-w-0 flex-1 rounded border border-line px-1.5 py-1" /><input value={newTag} onChange={(e) => setNewTag(e.target.value)} placeholder="新标签" className="min-w-0 flex-1 rounded border border-line px-1.5 py-1" /><button className="shrink-0 text-accent" onClick={() => void rename()}>重命名</button></div>
+          <div className="flex gap-1"><input value={delTag} onChange={(e) => setDelTag(e.target.value)} placeholder="要删除的标签" className="min-w-0 flex-1 rounded border border-line px-1.5 py-1" /><button className="shrink-0 text-danger" onClick={() => void removeTag()}>删除</button></div>
+          {msg && <div className="leading-4">{msg}</div>}
+        </div>
+      </details>
+    </div>
   )
 }
