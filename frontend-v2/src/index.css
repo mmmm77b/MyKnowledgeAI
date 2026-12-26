@@ -1,0 +1,82 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Segoe UI", "Microsoft YaHei", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+
+  --color-canvas: #f5f6fb;
+  --color-surface: #ffffff;
+  --color-ink: #172033;
+  --color-muted: #68758a;
+  --color-line: #e3e8f0;
+  --color-muted-bg: #f1f4f9;
+  --color-accent: #4f46e5;
+  --color-accent-strong: #4338ca;
+  --color-accent-soft: #eef2ff;
+  --color-success: #15803d;
+  --color-success-soft: #ecfdf3;
+  --color-warning: #b45309;
+  --color-warning-soft: #fff7ed;
+  --color-danger: #b91c1c;
+  --color-danger-soft: #fef2f2;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+::selection {
+  background: #c7d2fe;
+}
+
+/* Thin scrollbars for the workbench panels. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #cfd6e3 transparent;
+}
+
+.markdown {
+  color: #334155;
+  font-size: 13.5px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.markdown > :first-child { margin-top: 0; }
+.markdown > :last-child { margin-bottom: 0; }
+.markdown h1 { font-size: 21px; font-weight: 700; margin: 0 0 12px; color: #172033; }
+.markdown h2 { font-size: 17px; font-weight: 650; margin: 18px 0 8px; color: #172033; }
+.markdown h3 { font-size: 15px; font-weight: 650; margin: 14px 0 6px; color: #172033; }
+.markdown p { margin: 0 0 10px; }
+.markdown a { color: #4f46e5; text-decoration: none; }
+.markdown a:hover { text-decoration: underline; }
+.markdown ul, .markdown ol { margin: 0 0 10px 22px; padding: 0; }
+.markdown li { margin: 3px 0; }
+.markdown blockquote { margin: 0 0 10px; padding: 4px 12px; border-left: 3px solid #cbd5e1; color: #64748b; }
+.markdown code { background: #eef2f7; border-radius: 4px; padding: 1px 5px; font-family: var(--font-mono); font-size: 12px; }
+.markdown pre { background: #0f172a; color: #e2e8f0; border-radius: 8px; padding: 12px 14px; overflow-x: auto; white-space: pre-wrap; }
+.markdown pre code { background: transparent; color: inherit; padding: 0; }
+.markdown table { border-collapse: collapse; width: 100%; margin: 0 0 10px; font-size: 12px; }
+.markdown th, .markdown td { border: 1px solid #e2e8f0; padding: 4px 8px; }
+.markdown hr { border: 0; border-top: 1px solid #e2e8f0; margin: 16px 0; }

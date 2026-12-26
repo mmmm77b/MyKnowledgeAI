@@ -1,0 +1,548 @@
+import { useDeferredValue, useEffect, useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { useSearchParams } from 'react-router-dom'
+import * as Tabs from '@radix-ui/react-tabs'
+import {
+  AlertCircle,
+  BookOpen,
+  ChevronRight,
+  Database,
+  ExternalLink,
+  FileText,
+  Hash,
+  Inbox,
+  Layers,
+  LibraryBig,
+  RefreshCw,
+  Search,
+  Sparkles,
+} from 'lucide-react'
+import {
+  fetchChunks,
+  fetchDocument,
+  fetchDocuments,
+  fetchHealth,
+  fetchSpaces,
+} from '../api/client'
+import type { DocumentDetail, DocumentSummary } from '../api/types'
+import { cn, formatDateTime } from '../lib/utils'
+import {
+  Badge,
+  Button,
+  EmptyState,
+  Input,
+  MarkdownContent,
+  Skeleton,
+} from '../components/ui'
+
+const STATUS_META: Record<string, { label: string; variant: 'success' | 'warning' | 'neutral' }> = {
+  active: { label: '已收录', variant: 'success' },
+  pending: { label: '待分类', variant: 'warning' },
+  skipped: { label: '已跳过', variant: 'neutral' },
+}
+
+function statusMeta(status?: string) {
+  return STATUS_META[status || 'pending'] ?? { label: status || '未知', variant: 'neutral' as const }
+}
+
+export function KnowledgePage() {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const spaceParam = searchParams.get('space') ?? 'all'
+  const status = searchParams.get('status') ?? ''
+  const qFromUrl = searchParams.get('q') ?? ''
+  const docParam = searchParams.get('doc')
+  const selectedDocId = docParam && Number.isFinite(Number(docParam)) ? Number(docParam) : null
+
+  const [query, setQuery] = useState(qFromUrl)
+  const deferredQuery = useDeferredValue(query)
+
+  useEffect(() => {
+    setQuery((prev) => (prev === qFromUrl ? prev : qFromUrl))
+  }, [qFromUrl])
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const current = searchParams.get('q') ?? ''
+      if (current === deferredQuery) return
+      const next = new URLSearchParams(searchParams)
+      if (deferredQuery) next.set('q', deferredQuery)
+      else next.delete('q')
+      setSearchParams(next, { replace: true })
+    }, 250)
+    return () => window.clearTimeout(timer)
+  }, [deferredQuery, searchParams, setSearchParams])
+
+  function updateParams(patch: Record<string, string | null>) {
+    const next = new URLSearchParams(searchParams)
+    Object.entries(patch).forEach(([key, value]) => {
+      if (value) next.set(key, value)
+      else next.delete(key)
+    })
+    setSearchParams(next, { replace: true })
+  }
+
+  const parsedSpaceId = spaceParam === 'all' || spaceParam === '' ? undefined : Number(spaceParam)
+  const filter = {
+    space_id: parsedSpaceId !== undefined && Number.isFinite(parsedSpaceId) ? parsedSpaceId : undefined,
+    status: status || undefined,
+    q: deferredQuery.trim() || undefined,
+  }
+
+  const spacesQuery = useQuery({ queryKey: ['spaces'], queryFn: fetchSpaces, staleTime: 30_000 })
+  const healthQuery = useQuery({ queryKey: ['health'], queryFn: fetchHealth, staleTime: 30_000 })
+  const docsQuery = useQuery({
+    queryKey: ['documents', filter],
+    queryFn: () => fetchDocuments({ ...filter, limit: 80, offset: 0 }),
+  })
+  const detailQuery = useQuery({
+    queryKey: ['document', selectedDocId],
+    queryFn: () => fetchDocument(selectedDocId as number),
+    enabled: selectedDocId !== null,
+  })
+  const chunksQuery = useQuery({
+    queryKey: ['chunks', selectedDocId],
+    queryFn: () => fetchChunks(selectedDocId as number),
+    enabled: selectedDocId !== null,
+  })
+
+  const spaces = useMemo(
+    () => (spacesQuery.data?.spaces ?? []).filter((s) => !s.archived),
+    [spacesQuery.data],
+  )
+  const documents = docsQuery.data?.documents ?? []
+
+  function refreshAll() {
+    void spacesQuery.refetch()
+    void healthQuery.refetch()
+    void docsQuery.refetch()
+    if (selectedDocId !== null) {
+      void detailQuery.refetch()
+      void chunksQuery.refetch()
+    }
+  }
+
+  const h = healthQuery.data
+  const isFetching = docsQuery.isFetching || healthQuery.isFetching
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <header className="flex h-16 shrink-0 items-center justify-between border-b border-line bg-surface px-6">
+        <div className="min-w-0">
+          <div className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted">工作台 / 知识库</div>
+          <h1 className="text-[17px] font-semibold tracking-tight">知识库</h1>
+        </div>
+        <div className="flex items-center gap-2 text-[11px] text-muted">
+          {h ? (
+            <>
+              <span className="hidden rounded-full bg-muted-bg px-2.5 py-1 md:inline-flex">文档 {h.documents}</span>
+              <span className="hidden rounded-full bg-muted-bg px-2.5 py-1 lg:inline-flex">片段 {h.chunks}</span>
+              {h.missing_vectors > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-warning-soft px-2.5 py-1 text-warning">
+                  <AlertCircle className="h-3 w-3" />缺向量 {h.missing_vectors}
+                </span>
+              )}
+            </>
+          ) : (
+            <Skeleton className="h-6 w-28" />
+          )}
+          <Button variant="ghost" size="icon" title="刷新" onClick={refreshAll}>
+            <RefreshCw className={cn('h-4 w-4', isFetching && 'animate-spin')} />
+          </Button>
+        </div>
+      </header>
+
+      <div className="grid min-h-0 flex-1 grid-cols-[208px_minmax(310px,0.9fr)_minmax(420px,1.35fr)]">
+        <aside className="flex min-h-0 flex-col border-r border-line bg-surface">
+          <div className="px-3 pb-2 pt-4 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted/80">
+            知识空间
+          </div>
+          <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2">
+            <SpaceButton
+              active={spaceParam === 'all'}
+              icon={LibraryBig}
+              label="全部知识"
+              count={h?.documents ?? docsQuery.data?.total}
+              onClick={() => updateParams({ space: null, doc: null })}
+            />
+            <SpaceButton
+              active={spaceParam === '0'}
+              icon={Layers}
+              label="未分组"
+              count={spacesQuery.data?.ungrouped}
+              onClick={() => updateParams({ space: '0', doc: null })}
+            />
+            {spacesQuery.isLoading && (
+              <div className="space-y-2 px-2 py-2">
+                <Skeleton className="h-7 w-full" />
+                <Skeleton className="h-7 w-4/5" />
+              </div>
+            )}
+            {spaces.map((s) => (
+              <SpaceButton
+                key={s.id}
+                active={spaceParam === String(s.id)}
+                label={s.name}
+                count={s.document_count}
+                onClick={() => updateParams({ space: String(s.id), doc: null })}
+              />
+            ))}
+            {spacesQuery.isError && (
+              <div className="px-2 py-2 text-[11px] text-danger">空间加载失败</div>
+            )}
+          </div>
+
+          <div className="border-t border-line p-3">
+            <a
+              href="../library.html#kb-advanced-panel"
+              className="group block rounded-xl border border-line bg-muted-bg/50 p-3 transition-colors hover:border-accent/30 hover:bg-accent-soft/40"
+            >
+              <div className="flex items-center gap-2 text-xs font-medium">
+                <Database className="h-3.5 w-3.5 text-accent" />
+                数据源 → 知识库
+              </div>
+              <div className="mt-1 text-[11px] leading-4 text-muted">
+                定时同步 · 自动解析 · 可检索
+              </div>
+              <div className="mt-2 inline-flex items-center gap-1 text-[11px] text-accent">
+                管理数据源 <ChevronRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" />
+              </div>
+            </a>
+          </div>
+        </aside>
+
+        <section className="flex min-h-0 flex-col border-r border-line bg-surface">
+          <div className="space-y-2.5 border-b border-line px-3.5 pb-3.5 pt-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-baseline gap-1.5">
+                <h2 className="text-sm font-semibold">文档</h2>
+                <span className="text-[11px] text-muted">{docsQuery.data?.total ?? '—'} 篇</span>
+              </div>
+              <span className="text-[11px] text-muted">点击查看详情</span>
+            </div>
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+              <Input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="搜索标题 / 摘要 / 正文…"
+                className="pl-8"
+              />
+            </div>
+            <select
+              value={status}
+              onChange={(e) => updateParams({ status: e.target.value || null, doc: null })}
+              className="h-8 w-full rounded-lg border border-line bg-surface px-2.5 text-xs text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/20"
+            >
+              <option value="">全部状态</option>
+              <option value="active">已收录</option>
+              <option value="pending">待分类</option>
+              <option value="skipped">已跳过</option>
+            </select>
+          </div>
+
+          <div className="min-h-0 flex-1 overflow-y-auto p-2">
+            {docsQuery.isLoading && (
+              <div className="space-y-2 p-1">
+                {Array.from({ length: 6 }).map((_, i) => (
+                  <div key={i} className="rounded-xl border border-line p-3">
+                    <Skeleton className="h-3.5 w-4/5" />
+                    <Skeleton className="mt-2 h-3 w-full" />
+                    <Skeleton className="mt-2 h-2.5 w-2/3" />
+                  </div>
+                ))}
+              </div>
+            )}
+            {docsQuery.isError && (
+              <div className="m-2 rounded-xl border border-danger/20 bg-danger-soft p-3 text-xs text-danger">
+                加载文档失败：{String(docsQuery.error)}
+                <button className="ml-2 underline" onClick={() => void docsQuery.refetch()}>重试</button>
+              </div>
+            )}
+            {!docsQuery.isLoading && !docsQuery.isError && documents.length === 0 && (
+              <EmptyState
+                icon={Inbox}
+                title="没有符合条件的文档"
+                description="换个搜索词、状态或知识空间；也可以去添加内容 / 接入数据源。"
+              />
+            )}
+            {documents.map((doc) => (
+              <DocumentListItem
+                key={doc.id}
+                doc={doc}
+                selected={selectedDocId === doc.id}
+                onClick={() => updateParams({ doc: String(doc.id) })}
+              />
+            ))}
+          </div>
+        </section>
+
+        <section className="min-h-0 bg-surface">
+          {selectedDocId === null ? (
+            <EmptyState
+              icon={BookOpen}
+              title="选择一篇文档，开始阅读"
+              description="右侧会显示 AI 笔记、原文与分块；后续也会在这里接入单篇问答和更新监视。"
+            />
+          ) : detailQuery.isLoading ? (
+            <div className="space-y-4 p-6">
+              <Skeleton className="h-7 w-3/4" />
+              <Skeleton className="h-4 w-1/2" />
+              <Skeleton className="h-32 w-full" />
+            </div>
+          ) : detailQuery.isError ? (
+            <EmptyState
+              icon={AlertCircle}
+              title="文档详情加载失败"
+              description={String(detailQuery.error)}
+            />
+          ) : detailQuery.data ? (
+            <DocumentDetailPanel
+              detail={detailQuery.data}
+              chunks={chunksQuery.data}
+              chunksLoading={chunksQuery.isLoading}
+              chunksError={chunksQuery.isError ? String(chunksQuery.error) : null}
+              onReload={() => {
+                void detailQuery.refetch()
+                void chunksQuery.refetch()
+              }}
+            />
+          ) : null}
+        </section>
+      </div>
+    </div>
+  )
+}
+
+function SpaceButton({
+  active,
+  label,
+  count,
+  icon: Icon,
+  onClick,
+}: {
+  active: boolean
+  label: string
+  count?: number
+  icon?: React.ComponentType<{ className?: string }>
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        'flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] transition-colors',
+        active ? 'bg-accent-soft font-medium text-accent' : 'text-muted hover:bg-muted-bg hover:text-ink',
+      )}
+    >
+      {Icon && <Icon className="h-3.5 w-3.5 shrink-0" />}
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {count !== undefined && <span className="text-[11px] tabular-nums opacity-70">{count}</span>}
+    </button>
+  )
+}
+
+function DocumentListItem({
+  doc,
+  selected,
+  onClick,
+}: {
+  doc: DocumentSummary
+  selected: boolean
+  onClick: () => void
+}) {
+  const meta = statusMeta(doc.status)
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        'mb-1.5 block w-full rounded-xl border p-3 text-left transition-all',
+        selected
+          ? 'border-accent/35 bg-accent-soft/70 shadow-[inset_2px_0_0_0_var(--color-accent)]'
+          : 'border-transparent hover:border-line hover:bg-muted-bg/70',
+      )}
+    >
+      <div className="flex items-start gap-2.5">
+        <FileText className={cn('mt-0.5 h-3.5 w-3.5 shrink-0', selected ? 'text-accent' : 'text-muted/70')} />
+        <div className="min-w-0 flex-1">
+          <div className="line-clamp-2 text-[13px] font-medium leading-5 text-ink">
+            {doc.title || '（无标题）'}
+          </div>
+          {doc.tldr && (
+            <div className="mt-1 line-clamp-2 text-[11.5px] leading-[1.55] text-muted">{doc.tldr}</div>
+          )}
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <Badge variant={meta.variant}>{meta.label}</Badge>
+            <span className="inline-flex items-center gap-0.5 text-[10.5px] text-muted/80">
+              <Hash className="h-2.5 w-2.5" />{doc.chunk_count ?? 0}
+            </span>
+            {doc.domain && <span className="text-[10.5px] text-muted/80">{doc.domain}</span>}
+            {(doc.tags ?? []).slice(0, 2).map((tag) => (
+              <span key={tag} className="rounded bg-muted-bg px-1.5 py-0.5 text-[10px] text-muted">{tag}</span>
+            ))}
+          </div>
+        </div>
+      </div>
+    </button>
+  )
+}
+
+function DocumentDetailPanel({
+  detail,
+  chunks,
+  chunksLoading,
+  chunksError,
+  onReload,
+}: {
+  detail: DocumentDetail
+  chunks?: import('../api/types').ChunksResponse
+  chunksLoading: boolean
+  chunksError: string | null
+  onReload: () => void
+}) {
+  const meta = statusMeta(detail.status)
+  const note = detail.note
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="border-b border-line px-5 pb-3.5 pt-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-[18px] font-semibold leading-7 tracking-tight text-ink">
+              {detail.title || detail.filename || '（无标题）'}
+            </h2>
+            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-muted">
+              <Badge variant={meta.variant}>{meta.label}</Badge>
+              <span>{detail.chunk_count ?? 0} 个片段</span>
+              <span>·</span>
+              <span>{formatDateTime(detail.created_at)}</span>
+              {detail.space_id === 0 && <><span>·</span><span>未分组</span></>}
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            {detail.source_url && (
+              <a
+                href={detail.source_url}
+                target="_blank"
+                rel="noreferrer"
+                title="打开原文链接"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted transition-colors hover:bg-muted-bg hover:text-ink"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            )}
+            <Button variant="ghost" size="icon" title="重新加载详情" onClick={onReload}>
+              <RefreshCw className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        </div>
+        {(detail.tags ?? []).length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {(detail.tags ?? []).map((tag) => (
+              <span key={tag} className="rounded-md bg-muted-bg px-1.5 py-0.5 text-[10.5px] text-muted">{tag}</span>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <Tabs.Root defaultValue="note" className="flex min-h-0 flex-1 flex-col">
+        <Tabs.List className="flex shrink-0 gap-5 border-b border-line px-5">
+          {[
+            ['note', '笔记'],
+            ['content', '原文'],
+            ['chunks', '分块'],
+          ].map(([value, label]) => (
+            <Tabs.Trigger
+              key={value}
+              value={value}
+              className="border-b-2 border-transparent pb-2.5 pt-2.5 text-xs font-medium text-muted transition-colors data-[state=active]:border-accent data-[state=active]:text-ink"
+            >
+              {label}
+              {value === 'chunks' && (
+                <span className="ml-1.5 text-[10px] text-muted/70">{detail.chunk_count ?? 0}</span>
+              )}
+            </Tabs.Trigger>
+          ))}
+        </Tabs.List>
+
+        <Tabs.Content value="note" className="min-h-0 flex-1 overflow-y-auto px-5 py-4 focus:outline-none">
+          <NoteView note={note} detail={detail} />
+        </Tabs.Content>
+        <Tabs.Content value="content" className="min-h-0 flex-1 overflow-y-auto px-5 py-4 focus:outline-none">
+          {detail.content ? (
+            <MarkdownContent>{detail.content}</MarkdownContent>
+          ) : (
+            <EmptyState icon={FileText} title="这篇没有原文内容" />
+          )}
+        </Tabs.Content>
+        <Tabs.Content value="chunks" className="min-h-0 flex-1 overflow-y-auto px-5 py-4 focus:outline-none">
+          {chunksLoading && <div className="space-y-2"><Skeleton className="h-20 w-full" /><Skeleton className="h-20 w-full" /></div>}
+          {chunksError && <div className="text-xs text-danger">分块加载失败：{chunksError}</div>}
+          {!chunksLoading && !chunksError && chunks && chunks.chunks.length === 0 && (
+            <EmptyState icon={Hash} title="这篇还没有分块" description="如果是解析失败或空文档，可以在操作里重试。" />
+          )}
+          {chunks && chunks.chunks.map((chunk) => (
+            <div key={chunk.chunk_index} className="mb-2 rounded-xl border border-line bg-canvas/50 p-3.5">
+              <div className="mb-1.5 flex items-center gap-2 text-[11px] text-muted">
+                <span className="font-medium text-ink/80">分块 #{chunk.chunk_index + 1}</span>
+                <span>{chunk.content.length} 字</span>
+                {chunk.vector_status && chunk.vector_status !== 'ok' && (
+                  <Badge variant="warning">{chunk.vector_status}</Badge>
+                )}
+              </div>
+              <div className="whitespace-pre-wrap break-words text-[12.5px] leading-6 text-ink/85">
+                {chunk.content}
+              </div>
+            </div>
+          ))}
+        </Tabs.Content>
+      </Tabs.Root>
+    </div>
+  )
+}
+
+function NoteView({ note, detail }: { note?: DocumentDetail['note']; detail: DocumentDetail }) {
+  if (!note) {
+    return (
+      <EmptyState
+        icon={Sparkles}
+        title="这篇还没有 AI 笔记"
+        description={detail.summary || '可以在「添加内容」后等待后台分析；或者去旧版知识库点「重新生成笔记」。'}
+      />
+    )
+  }
+  return (
+    <div className="space-y-4">
+      {note.tldr && (
+        <div className="rounded-xl border border-accent/15 bg-accent-soft/60 px-4 py-3 text-[13px] leading-6 text-ink">
+          <span className="mr-1.5 text-accent">✦</span>{note.tldr}
+        </div>
+      )}
+      {note.problem && (
+        <section>
+          <h3 className="mb-1.5 text-xs font-semibold text-muted">解决的问题</h3>
+          <p className="text-[13px] leading-6 text-ink/85">{note.problem}</p>
+        </section>
+      )}
+      {note.points && note.points.length > 0 && (
+        <section>
+          <h3 className="mb-2 text-xs font-semibold text-muted">核心知识点</h3>
+          <ul className="space-y-1.5">
+            {note.points.map((point, index) => (
+              <li key={index} className="flex gap-2 text-[13px] leading-6 text-ink/85">
+                <span className="mt-[9px] h-1 w-1 shrink-0 rounded-full bg-accent/70" />
+                <span>{point}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {note.lecture && (
+        <section>
+          <h3 className="mb-2 text-xs font-semibold text-muted">讲解</h3>
+          <MarkdownContent>{note.lecture}</MarkdownContent>
+        </section>
+      )}
+    </div>
+  )
+}

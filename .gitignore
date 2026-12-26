@@ -45,6 +45,8 @@ data/backups/
 
 # Electron 桌面端
 desktop/node_modules/
+frontend-v2/node_modules/
+.screenshots/
 desktop/dist/
 desktop/dist-ux-preview/
 desktop/backend-dist/
