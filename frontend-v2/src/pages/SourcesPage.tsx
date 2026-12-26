@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Database, Play, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { Database, History, LoaderCircle, Play, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { apiGet, apiSend, fetchSpaces } from '../api/client'
 import { Badge, Button, EmptyState, Skeleton } from '../components/ui'
+import { ConfirmDialog } from '../components/Dialog'
+import { formatDateTime } from '../lib/utils'
 
 interface SourceBackend { impl?: string; url?: string; [key: string]: unknown }
 interface SourceItem {
@@ -15,7 +17,25 @@ interface WatchItem {
   interval_minutes?: number; last_synced_at?: string; next_sync_at?: string; fail_count?: number
   last_error?: string; space_id?: number; last_run?: { status?: string; message?: string } | null
 }
+interface WatchRun {
+  id: number
+  status: string
+  document_id?: number | null
+  message?: string
+  created_at?: string
+}
 interface SchedulerState { enabled?: number | boolean; interval_minutes?: number; last_run_at?: string; next_run_at?: string; running?: boolean; last_error?: string }
+
+function watchRunStatus(status?: string): { label: string; variant: 'success' | 'warning' | 'danger' | 'neutral' | 'accent' } {
+  switch (status) {
+    case 'success': return { label: '成功', variant: 'success' }
+    case 'unchanged': return { label: '无变化', variant: 'neutral' }
+    case 'failed': return { label: '失败', variant: 'danger' }
+    case 'stopped': return { label: '已自动停止', variant: 'danger' }
+    case 'disabled': return { label: '已停用', variant: 'neutral' }
+    default: return { label: status || '未知', variant: 'neutral' }
+  }
+}
 
 export function SourcesPage() {
   const qc = useQueryClient()
@@ -25,6 +45,11 @@ export function SourcesPage() {
   const [intervalMin, setIntervalMin] = useState(30)
   const [spaceId, setSpaceId] = useState('0')
   const [busy, setBusy] = useState(false)
+  const [savingSourceId, setSavingSourceId] = useState<string | null>(null)
+  const [runningWatchId, setRunningWatchId] = useState<number | null>(null)
+  const [expandedWatchId, setExpandedWatchId] = useState<number | null>(null)
+  const [stopTarget, setStopTarget] = useState<WatchItem | null>(null)
+  const [stopping, setStopping] = useState(false)
 
   const configQuery = useQuery({
     queryKey: ['sources-config'],
@@ -40,21 +65,49 @@ export function SourcesPage() {
     ;(healthQuery.data?.sources ?? []).forEach((h) => { map[h.id] = h })
     return map
   }, [healthQuery.data])
+  const allSpaces = spacesQuery.data?.spaces ?? []
   const spaceName = (id?: number | null) => {
     if (!id) return '未分组'
-    return (spacesQuery.data?.spaces ?? []).find((s) => s.id === id)?.name ?? `空间 #${id}`
+    return allSpaces.find((s) => s.id === id)?.name ?? `空间 #${id}`
   }
 
   async function refreshAll() {
     await Promise.all([
       qc.invalidateQueries({ queryKey: ['sources-config'] }), qc.invalidateQueries({ queryKey: ['sources-health'] }),
       qc.invalidateQueries({ queryKey: ['watches'] }), qc.invalidateQueries({ queryKey: ['scheduler'] }),
+      qc.invalidateQueries({ queryKey: ['watch-runs'] }),
     ])
   }
 
   async function toggleSource(source: SourceItem, enabled: boolean) {
-    await apiSend(`/sources/${source.id}`, 'PUT', { ...source, enabled })
-    await refreshAll()
+    setSavingSourceId(source.id)
+    setMsg('')
+    try {
+      await apiSend(`/sources/${source.id}`, 'PUT', { ...source, enabled })
+      await refreshAll()
+      setMsg(`已${enabled ? '启用' : '停用'}采集源「${source.name}」`)
+    } catch (e) {
+      setMsg('保存失败：' + (e as Error).message)
+    } finally {
+      setSavingSourceId(null)
+    }
+  }
+
+  async function changeSourceSpace(source: SourceItem, value: string) {
+    setSavingSourceId(source.id)
+    setMsg('')
+    try {
+      const kbSpaceId = value === '' ? null : Number(value)
+      await apiSend(`/sources/${source.id}`, 'PUT', { ...source, kb_space_id: kbSpaceId })
+      await refreshAll()
+      setMsg(kbSpaceId === null
+        ? `已关闭「${source.name}」的直连知识库`
+        : `「${source.name}」直连知识库：${spaceName(kbSpaceId)}`)
+    } catch (e) {
+      setMsg('保存失败：' + (e as Error).message)
+    } finally {
+      setSavingSourceId(null)
+    }
   }
 
   async function addWatch() {
@@ -74,13 +127,26 @@ export function SourcesPage() {
   }
 
   async function runWatch(w: WatchItem) {
+    if (runningWatchId !== null) return
+    setRunningWatchId(w.id)
     setMsg(`正在同步 ${w.title || w.source_ref}…`)
     try { await apiSend(`/watches/${w.id}/run`, 'POST'); await refreshAll(); setMsg('同步完成') }
     catch (e) { setMsg('同步失败：' + (e as Error).message) }
+    finally { setRunningWatchId(null) }
   }
-  async function removeWatch(w: WatchItem) {
-    await apiSend(`/watches/${w.id}`, 'DELETE')
-    await refreshAll()
+  async function stopWatch(w: WatchItem | null) {
+    if (!w) return
+    setStopping(true)
+    try {
+      await apiSend(`/watches/${w.id}`, 'DELETE')
+      setStopTarget(null)
+      await refreshAll()
+      setMsg('已停止监视，已收录文档保留在知识库中')
+    } catch (e) {
+      setMsg('停止监视失败：' + (e as Error).message)
+    } finally {
+      setStopping(false)
+    }
   }
   async function runCrawl() {
     setMsg('已触发立即抓取')
@@ -145,13 +211,29 @@ export function SourcesPage() {
                 <div key={w.id} className="rounded-xl border border-line bg-surface px-3.5 py-3">
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge variant="accent">{w.source_type === 'url' ? '网页' : 'GitHub'}</Badge>
+                    {!w.enabled && <Badge variant="neutral">已停用</Badge>}
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-[12.5px] font-medium text-ink">{w.title || w.source_ref}</div>
                       <div className="mt-0.5 text-[10.5px] text-muted">空间：{spaceName(w.space_id)} · 每 {w.interval_minutes} 分钟 · 上次 {w.last_synced_at?.slice(0, 16).replace('T', ' ') || '—'} · 失败 {w.fail_count ?? 0}/5</div>
+                      {w.last_run?.status && (
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-muted">
+                          <Badge variant={watchRunStatus(w.last_run.status).variant}>最近：{watchRunStatus(w.last_run.status).label}</Badge>
+                          {w.last_run.message && <span className="line-clamp-1">{w.last_run.message}</span>}
+                        </div>
+                      )}
                     </div>
-                    <Button variant="outline" size="sm" onClick={() => void runWatch(w)}><Play className="h-3 w-3" />同步</Button>
-                    <Button variant="ghost" size="icon" onClick={() => void removeWatch(w)} title="移除"><Trash2 className="h-3.5 w-3.5" /></Button>
+                    <Button variant="outline" size="sm" onClick={() => void runWatch(w)} disabled={runningWatchId !== null || !w.enabled}>
+                      {runningWatchId === w.id ? <LoaderCircle className="h-3 w-3 animate-spin" /> : <Play className="h-3 w-3" />}
+                      {runningWatchId === w.id ? '同步中…' : '同步'}
+                    </Button>
+                    <Button variant="ghost" size="sm" onClick={() => setExpandedWatchId((prev) => prev === w.id ? null : w.id)}>
+                      <History className="h-3 w-3" />{expandedWatchId === w.id ? '收起历史' : '同步历史'}
+                    </Button>
+                    {w.enabled && (
+                      <Button variant="ghost" size="icon" onClick={() => setStopTarget(w)} title="停止监视" aria-label={`停止监视 ${w.title || w.source_ref}`}><Trash2 className="h-3.5 w-3.5" /></Button>
+                    )}
                   </div>
+                  {expandedWatchId === w.id && <WatchRuns watchId={w.id} />}
                 </div>
               ))}
               {!watchesQuery.isLoading && watchesQuery.data?.watches.length === 0 && <div className="rounded-xl border border-dashed border-line p-5 text-center text-xs text-muted">还没有接入 URL / GitHub 数据源。</div>}
@@ -171,9 +253,24 @@ export function SourcesPage() {
                       <div className="text-[12.5px] font-medium text-ink">{s.name} <span className="ml-1 text-[10.5px] font-normal text-muted">{s.id}</span></div>
                       <div className="mt-0.5 flex flex-wrap gap-2 text-[10.5px] text-muted">
                         <span>权重 {s.weight}</span><span>{s.backends?.length ?? 0} 个后端</span>
-                        <span>直连知识库：{s.kb_space_id === null || s.kb_space_id === undefined ? '未接入' : spaceName(s.kb_space_id)}</span>
                         {health?.ok === false && <span className="text-danger">{health.last_error?.slice(0, 80)}</span>}
                       </div>
+                      <label className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] text-muted">
+                        <span>直连知识库</span>
+                        <select
+                          aria-label={`${s.name} 直连知识库`}
+                          value={s.kb_space_id === null || s.kb_space_id === undefined ? '' : String(s.kb_space_id)}
+                          onChange={(event) => void changeSourceSpace(s, event.target.value)}
+                          disabled={savingSourceId === s.id}
+                          className="h-7 rounded-md border border-line bg-surface px-1.5 text-[11px] text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/20 disabled:opacity-60"
+                        >
+                          <option value="">不直连（只进热点候选池）</option>
+                          <option value="0">未分组</option>
+                          {allSpaces.map((space) => (
+                            <option key={space.id} value={space.id}>{space.name}{space.archived ? '（已归档）' : ''}</option>
+                          ))}
+                        </select>
+                      </label>
                     </div>
                     {health?.ok === true ? <Badge variant="success">上次成功</Badge> : health?.ok === false ? <Badge variant="danger">上次失败</Badge> : <Badge>未运行</Badge>}
                   </div>
@@ -183,6 +280,48 @@ export function SourcesPage() {
             {!configQuery.isLoading && configQuery.data?.sources.length === 0 && <EmptyState icon={Database} title="还没有采集源" />}
           </section>
         </div>
+      </div>
+      <ConfirmDialog
+        open={stopTarget !== null}
+        title={stopTarget ? `停止监视「${stopTarget.title || stopTarget.source_ref}」？` : '停止监视？'}
+        description="停止后不再定时同步；已经收录的文档会保留在知识库中。之后可重新接入一个新数据源。"
+        confirmLabel="停止监视"
+        danger
+        busy={stopping}
+        onCancel={() => setStopTarget(null)}
+        onConfirm={() => void stopWatch(stopTarget)}
+      />
+    </div>
+  )
+}
+
+function WatchRuns({ watchId }: { watchId: number }) {
+  const query = useQuery({
+    queryKey: ['watch-runs', watchId],
+    queryFn: () => apiGet<{ runs: WatchRun[] }>(`/watches/${watchId}/runs?limit=20`),
+  })
+  return (
+    <div className="mt-3 border-t border-line pt-3">
+      <div className="mb-2 text-xs font-semibold text-muted">同步历史</div>
+      {query.isLoading && <div className="space-y-1.5"><Skeleton className="h-8 w-full" /><Skeleton className="h-8 w-full" /></div>}
+      {query.isError && <div role="alert" className="text-xs text-danger">同步历史加载失败：{String(query.error)}</div>}
+      {!query.isLoading && !query.isError && (query.data?.runs.length ?? 0) === 0 && (
+        <div className="rounded-lg border border-dashed border-line px-3 py-4 text-center text-xs text-muted">还没有同步记录。</div>
+      )}
+      <div className="space-y-1.5">
+        {query.data?.runs.map((run) => {
+          const meta = watchRunStatus(run.status)
+          return (
+            <div key={run.id} className="flex flex-wrap items-start gap-2 rounded-lg bg-canvas/60 px-3 py-2 text-xs">
+              <Badge variant={meta.variant}>{meta.label}</Badge>
+              <span className="min-w-0 flex-1 leading-5 text-muted">
+                {run.message || (run.document_id ? `文档 #${run.document_id}` : '没有说明')}
+                {run.document_id && run.message ? ` · 文档 #${run.document_id}` : ''}
+              </span>
+              <span className="shrink-0 text-[11px] text-muted">{formatDateTime(run.created_at)}</span>
+            </div>
+          )
+        })}
       </div>
     </div>
   )
