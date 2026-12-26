@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { MessageSquarePlus, Send, Square, Trash2 } from 'lucide-react'
+import { useSearchParams } from 'react-router-dom'
 import { API_BASE, apiGet, apiSend } from '../api/client'
 import { cn } from '../lib/utils'
 import { Button, EmptyState, MarkdownContent, Skeleton } from '../components/ui'
@@ -12,6 +13,8 @@ interface LiveMessage { question: string; answer: string; sources: SourceItem[];
 
 export function ChatPage() {
   const qc = useQueryClient()
+  const [searchParams] = useSearchParams()
+  const docIds = (searchParams.get('docs') || '').split(',').map(Number).filter((n) => Number.isFinite(n) && n > 0)
   const [sessionId, setSessionId] = useState<number | null>(null)
   const [input, setInput] = useState('')
   const [live, setLive] = useState<LiveMessage | null>(null)
@@ -57,6 +60,7 @@ export function ChatPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           question, top_k: 3, think: false, session_id: sid, published_within_hours: 0,
+          ...(docIds.length ? { document_ids: docIds } : {}),
         }),
         signal: controller.signal,
       })
@@ -131,6 +135,9 @@ export function ChatPage() {
         <div>
           <div className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted">工作台 / 问答</div>
           <h1 className="text-[17px] font-semibold tracking-tight">向知识库提问</h1>
+          {docIds.length > 0 && (
+            <div className="mt-0.5 text-[11px] text-accent">范围：仅已选 {docIds.length} 篇文档</div>
+          )}
         </div>
         <Button variant="outline" size="sm" onClick={newChat}><MessageSquarePlus className="h-3.5 w-3.5" />新对话</Button>
       </header>

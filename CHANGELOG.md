@@ -7,6 +7,7 @@
 
 ### Improved
 
+- **新前端：勾选文档限定问答**：KnowledgePage 文档卡新增 checkbox（独立于打开详情）、底部已选条（已选 N 篇 / 向这些文档提问 → `/chat?docs=id1,id2` / 清空）；ChatPage 读取 docs 并在 `/chat/stream` 请求带 `document_ids`，header 显示「范围：仅已选 N 篇文档」；build 更新 JS 675KB。
 - **新前端知识库：标签筛选 + 标签管理**：`KnowledgePage` URL 新增 `tag` 状态并传入 `/documents?tag=`；筛选区下新增 `TagBar`（标签 chips 点击筛选/取消，管理折叠区可重命名 `/tags/rename`、删除 `/tags/delete`，完成后刷新 tags/documents）；build 更新 JS 673KB。
 - **新前端设置页补深水区**：LLM 配置（GET/PUT `/llm/config` + `/llm/test`）、数据库备份（`/db/backups`、立即备份 `/db/backup`、恢复 `/db/restore`、`/db/vacuum`）、修改密码（auth_enabled 时显示，POST `/auth/password`）；build `frontend/v2` 更新 JS 671KB。
 - **新前端：相关文档 + 用户管理深操作**：`KnowledgePage` 文档详情笔记 tab 下新增「相关文档」（GET `/documents/{id}/related?top_k=5`，点击切换文档）；`AdminPage` 每位用户新增重置密码（POST reset-password）、强制下线（POST force-logout）、删除（DELETE，local 用户不显示删除）；build 更新 JS 667KB。

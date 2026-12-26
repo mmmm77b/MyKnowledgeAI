@@ -1,6 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import * as Tabs from '@radix-ui/react-tabs'
 import {
   AlertCircle,
@@ -53,6 +53,7 @@ function statusMeta(status?: string) {
 
 export function KnowledgePage() {
   const qc = useQueryClient()
+  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const spaceParam = searchParams.get('space') ?? 'all'
   const status = searchParams.get('status') ?? ''
@@ -67,6 +68,7 @@ export function KnowledgePage() {
   const [addBusy, setAddBusy] = useState(false)
   const [pageUrl, setPageUrl] = useState('')
   const [videoUrl, setVideoUrl] = useState('')
+  const [picked, setPicked] = useState<number[]>([])
   const deferredQuery = useDeferredValue(query)
 
   useEffect(() => {
@@ -367,9 +369,20 @@ export function KnowledgePage() {
                 doc={doc}
                 selected={selectedDocId === doc.id}
                 onClick={() => updateParams({ doc: String(doc.id) })}
+                picked={picked.includes(doc.id)}
+                onToggle={() => setPicked((prev) => prev.includes(doc.id) ? prev.filter((x) => x !== doc.id) : [...prev, doc.id])}
               />
             ))}
           </div>
+          {picked.length > 0 && (
+            <div className="flex shrink-0 items-center gap-2 border-t border-line bg-surface px-3 py-2.5 text-[11.5px]">
+              <span className="text-muted">已选 {picked.length} 篇</span>
+              <Button size="sm" className="ml-auto" onClick={() => navigate(`/chat?docs=${picked.join(',')}`)}>
+                向这些文档提问
+              </Button>
+              <button className="text-[11px] text-muted hover:text-ink" onClick={() => setPicked([])}>清空</button>
+            </div>
+          )}
         </section>
 
         <section className="min-h-0 bg-surface">
@@ -448,25 +461,31 @@ function DocumentListItem({
   doc,
   selected,
   onClick,
+  picked,
+  onToggle,
 }: {
   doc: DocumentSummary
   selected: boolean
   onClick: () => void
+  picked: boolean
+  onToggle: () => void
 }) {
   const meta = statusMeta(doc.status)
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        'mb-1.5 block w-full rounded-xl border p-3 text-left transition-all',
-        selected
-          ? 'border-accent/35 bg-accent-soft/70 shadow-[inset_2px_0_0_0_var(--color-accent)]'
-          : 'border-transparent hover:border-line hover:bg-muted-bg/70',
-      )}
-    >
-      <div className="flex items-start gap-2.5">
-        <FileText className={cn('mt-0.5 h-3.5 w-3.5 shrink-0', selected ? 'text-accent' : 'text-muted/70')} />
+    <div className="relative mb-1.5">
+      <input type="checkbox" checked={picked} onChange={onToggle} aria-label={`选择文档 ${doc.title || doc.id} 用于提问`} className="absolute left-2.5 top-3.5 z-10 h-3 w-3 accent-[var(--color-accent)]" />
+      <button
+        type="button"
+        onClick={onClick}
+        className={cn(
+          'block w-full rounded-xl border py-3 pl-7 pr-3 text-left transition-all',
+          selected
+            ? 'border-accent/35 bg-accent-soft/70 shadow-[inset_2px_0_0_0_var(--color-accent)]'
+            : 'border-transparent hover:border-line hover:bg-muted-bg/70',
+        )}
+      >
+        <div className="flex items-start gap-2.5">
+          <FileText className={cn('mt-0.5 h-3.5 w-3.5 shrink-0', selected ? 'text-accent' : 'text-muted/70')} />
         <div className="min-w-0 flex-1">
           <div className="line-clamp-2 text-[13px] font-medium leading-5 text-ink">
             {doc.title || '（无标题）'}
@@ -485,8 +504,9 @@ function DocumentListItem({
             ))}
           </div>
         </div>
-      </div>
-    </button>
+        </div>
+      </button>
+    </div>
   )
 }
 
