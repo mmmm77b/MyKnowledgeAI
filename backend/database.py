@@ -778,6 +778,17 @@ def _migration_031_crawl_runs(conn):
         pass
 
 
+def _migration_032_watch_space(conn):
+    """数据源归属知识空间：document_watch.space_id（0=未分组）。"""
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(document_watch)").fetchall()]
+    if "space_id" not in cols:
+        conn.execute("ALTER TABLE document_watch ADD COLUMN space_id INTEGER NOT NULL DEFAULT 0")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_document_watch_space "
+        "ON document_watch(user_id, space_id)"
+    )
+
+
 MIGRATIONS = [
     (1, "baseline: documents/chunks/sources/items/ingest_tasks/sessions/messages/chunk_vec/crawl_lock",
      _migration_001_baseline),
@@ -818,6 +829,8 @@ MIGRATIONS = [
     (30, "document_watch: 文档更新监视 document_watch + document_sync_run",
      _migration_030_document_watch),
     (31, "crawl_runs: 每轮抓取/入库统计", _migration_031_crawl_runs),
+    (32, "watch_space: document_watch.space_id（数据源归属知识空间）",
+     _migration_032_watch_space),
 ]
 
 

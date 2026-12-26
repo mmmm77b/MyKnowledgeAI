@@ -2880,38 +2880,95 @@ document.querySelectorAll(".mini-link").forEach(function (link) {
 });
 
 
-// ---------------------------------------------------------------- GitHub 项目更新订阅
+// ---------------------------------------------------------------- 数据源 → 知识库（网页 URL / GitHub，定时同步）
 const ghRepoInput = document.getElementById("gh-repo-input");
 const ghWatchAdd = document.getElementById("gh-watch-add");
 const ghWatchMsg = document.getElementById("gh-watch-msg");
 const ghWatchList = document.getElementById("gh-watch-list");
+const dsType = document.getElementById("ds-type");
+const dsSpace = document.getElementById("ds-space");
+const dsInterval = document.getElementById("ds-interval");
+let WATCH_SPACES = [];
+
+async function fillWatchSpaces() {
+    if (!dsSpace) return;
+    const prev = dsSpace.value || "0";
+    try {
+        const resp = await fetch(API + "/spaces");
+        if (!resp.ok) return;
+        const data = await resp.json();
+        WATCH_SPACES = data.spaces || [];
+        const active = WATCH_SPACES.filter(function (s) { return !s.archived; });
+        dsSpace.innerHTML = "";
+        const zero = document.createElement("option");
+        zero.value = "0";
+        zero.textContent = "知识空间：未分组";
+        dsSpace.appendChild(zero);
+        active.forEach(function (s) {
+            const opt = document.createElement("option");
+            opt.value = String(s.id);
+            opt.textContent = s.name + " (" + (s.document_count || 0) + ")";
+            dsSpace.appendChild(opt);
+        });
+        const keep = [...dsSpace.options].some(function (o) { return o.value === prev; });
+        dsSpace.value = keep ? prev : "0";
+    } catch (e) { /* 空间加载失败不影响数据源列表 */ }
+}
+
+function watchSpaceName(id) {
+    const sid = Number(id || 0);
+    if (!sid) return "未分组";
+    const found = WATCH_SPACES.find(function (s) { return Number(s.id) === sid; });
+    return found ? found.name : ("空间 #" + sid);
+}
 
 async function loadGhWatches() {
     if (!ghWatchList) return;
+    await fillWatchSpaces();
     try {
-        const resp = await fetch(API + "/watches?source_type=github_repo");
+        const resp = await fetch(API + "/watches");
         if (!resp.ok) return;
         const data = await resp.json();
         const items = data.watches || [];
         ghWatchList.innerHTML = "";
+        if (!items.length) {
+            const empty = document.createElement("div");
+            empty.className = "msg";
+            empty.textContent = "还没有数据源：选类型、填 URL 或 owner/repo，点「接入知识库」；首次同步后自动解析并可检索。";
+            ghWatchList.appendChild(empty);
+            return;
+        }
         items.forEach(function (w) {
             const row = document.createElement("div");
             row.className = "msg";
-            row.textContent = (w.title || w.source_ref) + " · 每 " + w.interval_minutes + " 分钟"
+            const typeLabel = w.source_type === "url" ? "网页"
+                : (w.source_type === "github_repo" ? "GitHub" : (w.source_type || "数据源"));
+            const last = w.last_run ? (" · 最近 " + (w.last_run.status || "")) : "";
+            row.textContent = "[" + typeLabel + "] " + (w.title || w.source_ref)
+                + " · 空间：" + watchSpaceName(w.space_id)
+                + " · 每 " + w.interval_minutes + " 分钟"
                 + (w.enabled ? "" : " · 已停止")
                 + " · 上次 " + (w.last_synced_at || "—") + " · 下次 " + (w.next_sync_at || "—")
-                + " · 失败 " + (w.fail_count || 0) + "/5";
+                + " · 失败 " + (w.fail_count || 0) + "/5" + last;
+            if (w.last_run && w.last_run.message) row.title = w.last_run.message;
             const run = document.createElement("button");
             run.type = "button";
             run.textContent = "立即同步";
             run.addEventListener("click", async function () {
-                await fetch(API + "/watches/" + w.id + "/run", { method: "POST" });
+                run.disabled = true;
+                run.textContent = "同步中…";
+                try {
+                    const r = await fetch(API + "/watches/" + w.id + "/run", { method: "POST" });
+                    const d = await r.json().catch(function () { return {}; });
+                    if (!r.ok) throw new Error(d.detail || ("HTTP " + r.status));
+                    ghWatchMsg.textContent = "同步完成：" + ((d.result && d.result.message) || "ok");
+                } catch (e) { ghWatchMsg.textContent = "同步失败：" + e.message; }
                 loadGhWatches();
             });
             row.appendChild(run);
             const stop = document.createElement("button");
             stop.type = "button";
-            stop.textContent = "取消订阅";
+            stop.textContent = "移除数据源";
             stop.addEventListener("click", async function () {
                 await fetch(API + "/watches/" + w.id, { method: "DELETE" });
                 loadGhWatches();
@@ -2922,23 +2979,43 @@ async function loadGhWatches() {
     } catch (e) { /* 忽略 */ }
 }
 
+if (dsType && ghRepoInput) {
+    dsType.addEventListener("change", function () {
+        ghRepoInput.placeholder = dsType.value === "url"
+            ? "网页 URL，如 https://example.com/article"
+            : "owner/repo 或 https://github.com/owner/repo";
+    });
+}
+
 if (ghWatchAdd) {
     ghWatchAdd.addEventListener("click", async function () {
-        const repo = (ghRepoInput.value || "").trim();
-        if (!repo) { ghWatchMsg.textContent = "请输入 owner/repo"; return; }
+        const kind = dsType ? dsType.value : "url";
+        const value = (ghRepoInput.value || "").trim();
+        if (!value) {
+            ghWatchMsg.textContent = kind === "url" ? "请输入网页 URL" : "请输入 owner/repo";
+            return;
+        }
+        const interval = Number(dsInterval ? dsInterval.value : 30) || 30;
+        const spaceId = Number(dsSpace ? dsSpace.value : 0) || 0;
         ghWatchAdd.disabled = true;
+        ghWatchMsg.textContent = "正在接入…";
         try {
-            const resp = await fetch(API + "/watches/github", {
+            const isUrl = kind === "url";
+            const resp = await fetch(API + (isUrl ? "/watches/url" : "/watches/github"), {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ repo: repo, interval_minutes: 30 }),
+                body: JSON.stringify(isUrl
+                    ? { url: value, interval_minutes: interval, space_id: spaceId }
+                    : { repo: value, interval_minutes: interval, space_id: spaceId }),
             });
             const data = await resp.json().catch(function () { return {}; });
             if (!resp.ok) throw new Error(data.detail || ("HTTP " + resp.status));
-            ghWatchMsg.textContent = "已订阅 " + data.watch.source_ref + "，首次同步会在下一轮开始";
+            ghWatchMsg.textContent = "已接入 " + data.watch.source_ref + " → " + watchSpaceName(spaceId)
+                + "，首轮同步已开始";
             ghRepoInput.value = "";
-            loadGhWatches();
-        } catch (e) { ghWatchMsg.textContent = "订阅失败：" + e.message; }
+            await loadGhWatches();
+            setTimeout(loadGhWatches, 3000);
+        } catch (e) { ghWatchMsg.textContent = "接入失败：" + e.message; }
         ghWatchAdd.disabled = false;
     });
 }

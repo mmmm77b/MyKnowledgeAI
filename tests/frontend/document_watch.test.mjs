@@ -9,12 +9,15 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 const html = fs.readFileSync(path.join(ROOT, "frontend", "library.html"), "utf8");
 const js = fs.readFileSync(path.join(ROOT, "frontend", "js", "library.js"), "utf8");
 
-test("library.html: 含 GitHub 项目更新订阅条并升级 library.js?v=73", () => {
+test("library.html: 含统一数据源自动同步条并升级 library.js?v=74", () => {
     assert.match(html, /id="gh-watch-bar"/);
     assert.match(html, /id="gh-repo-input"/);
     assert.match(html, /id="gh-watch-add"/);
     assert.match(html, /id="gh-watch-list"/);
-    assert.match(html, /<script src="js\/library\.js\?v=73"><\/script>/);
+    assert.match(html, /id="ds-type"/);
+    assert.match(html, /id="ds-space"/);
+    assert.match(html, /id="ds-interval"/);
+    assert.match(html, /<script src="js\/library\.js\?v=74"><\/script>/);
 });
 
 test("library.js: 文档详情有更新监视入口（GET/POST/DELETE watch）", () => {
@@ -23,9 +26,13 @@ test("library.js: 文档详情有更新监视入口（GET/POST/DELETE watch）",
     assert.match(js, /\/watches\/" \+ watch\.id/);
 });
 
-test("library.js: GitHub 项目更新订阅调用 /watches/github 与列表/同步/取消", () => {
-    assert.match(js, /\/watches\?source_type=github_repo/);
+test("library.js: 数据源自动同步调用 /watches/url + /watches/github 与列表/同步/移除", () => {
+    assert.match(js, /fetch\(API \+ "\/watches"\)/);
+    assert.match(js, /\/watches\/url/);
     assert.match(js, /\/watches\/github/);
     assert.match(js, /\/watches\/" \+ w\.id \+ "\/run"/);
+    assert.match(js, /space_id: spaceId/);
+    assert.match(js, /async function fillWatchSpaces/);
+    assert.match(js, /watchSpaceName\(w\.space_id\)/);
     assert.match(js, /loadGhWatches\(\);/);
 });

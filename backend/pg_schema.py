@@ -292,6 +292,7 @@ CREATE TABLE IF NOT EXISTS document_watch (
     content_hash TEXT,
     enabled INTEGER NOT NULL DEFAULT 1,
     interval_minutes INTEGER NOT NULL DEFAULT 30,
+    space_id INTEGER NOT NULL DEFAULT 0,
     next_sync_at TEXT,
     last_synced_at TEXT,
     fail_count INTEGER NOT NULL DEFAULT 0,
@@ -303,6 +304,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_document_watch_src
     ON document_watch(user_id, source_type, source_ref);
 CREATE INDEX IF NOT EXISTS idx_document_watch_due
     ON document_watch(enabled, next_sync_at);
+ALTER TABLE document_watch ADD COLUMN IF NOT EXISTS space_id INTEGER NOT NULL DEFAULT 0;
 
 CREATE TABLE IF NOT EXISTS document_sync_run (
     id SERIAL PRIMARY KEY,
@@ -360,4 +362,5 @@ PG_MIGRATION_ROWS = [
     (29, "document_parse_meta: documents.parse_meta（解析元数据与 warnings）"),
     (30, "document_watch: 文档更新监视 document_watch + document_sync_run"),
     (31, "crawl_runs: 每轮抓取/入库统计"),
+    (32, "watch_space: document_watch.space_id（数据源归属知识空间）"),
 ]

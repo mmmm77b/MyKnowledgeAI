@@ -3894,6 +3894,14 @@ class WatchIntervalIn(BaseModel):
 class GitHubWatchIn(BaseModel):
     repo: str
     interval_minutes: int = 30
+    space_id: int = 0
+
+
+class UrlWatchIn(BaseModel):
+    url: str
+    interval_minutes: int = 30
+    space_id: int = 0
+    title: str = ""
 
 
 @app.get("/watches")
@@ -3906,7 +3914,26 @@ def list_document_watches(request: Request, source_type: str = ""):
 def create_github_watch(payload: GitHubWatchIn, request: Request):
     from backend import document_watch
     try:
-        watch = document_watch.start_github_watch(payload.repo, _uid(request), payload.interval_minutes)
+        watch = document_watch.start_github_watch(
+            payload.repo, _uid(request), payload.interval_minutes, payload.space_id
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    try:
+        document_watch.kick()
+    except Exception:
+        pass
+    return {"watch": watch}
+
+
+@app.post("/watches/url")
+def create_url_watch(payload: UrlWatchIn, request: Request):
+    """网页数据源接入知识库：首次到期抓取自动建文档，后续变更新增版本。"""
+    from backend import document_watch
+    try:
+        watch = document_watch.start_url_watch(
+            payload.url, _uid(request), payload.interval_minutes, payload.space_id, payload.title
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     try:

@@ -25,8 +25,8 @@ test("library.html: 添加内容默认开，召回测试/高级管理默认折�
     assert.match(html, />召回测试<\/button>/);
 });
 
-test("library.js: 召回测试读 top_k、展示分数，并用 v73", () => {
-    assert.match(html, /<script src="js\/library\.js\?v=73"><\/script>/);
+test("library.js: 召回测试读 top_k、展示分数，并用 v74", () => {
+    assert.match(html, /<script src="js\/library\.js\?v=74"><\/script>/);
     assert.match(js, /document\.getElementById\("recall-topk"\)/);
     assert.match(js, /item\.score\.toFixed\(4\)/);
 });

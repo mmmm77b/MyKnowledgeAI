@@ -54,6 +54,34 @@ def _normalize_interval(value):
     return n
 
 
+def _normalize_space_id(conn, user_id, space_id):
+    try:
+        sid = int(space_id or 0)
+    except (TypeError, ValueError):
+        raise ValueError("space_id 必须是整数")
+    if sid < 0:
+        raise ValueError("space_id 不能为负")
+    if sid > 0:
+        row = conn.execute(
+            "SELECT id FROM spaces WHERE id = ? AND user_id = ?", (sid, int(user_id or 0))
+        ).fetchone()
+        if not row:
+            raise ValueError("知识空间不存在")
+    return sid
+
+
+def normalize_url(value):
+    raw = (value or "").strip()
+    if not raw:
+        raise ValueError("数据源 URL 不能为空")
+    if "://" not in raw:
+        raw = "https://" + raw
+    parsed = urlparse(raw)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ValueError("数据源 URL 必须是 http(s) 地址")
+    return raw
+
+
 def normalize_github_repo(value):
     """把 owner/repo 或 GitHub URL 规范成 owner/repo。"""
     raw = (value or "").strip()
@@ -165,7 +193,7 @@ def start_document_watch(document_id, user_id, interval_minutes=DEFAULT_INTERVAL
     conn = get_connection()
     try:
         doc = conn.execute(
-            "SELECT id, user_id, title, filename, content, source_url FROM documents WHERE id = ?",
+            "SELECT id, user_id, title, filename, content, source_url, space_id FROM documents WHERE id = ?",
             (document_id,),
         ).fetchone()
         if not doc or int(doc["user_id"] or 0) != int(user_id or 0):
@@ -180,19 +208,20 @@ def start_document_watch(document_id, user_id, interval_minutes=DEFAULT_INTERVAL
         if row:
             conn.execute(
                 "UPDATE document_watch SET enabled = 1, fail_count = 0, last_error = NULL, "
-                "interval_minutes = ?, next_sync_at = COALESCE(next_sync_at, ?), updated_at = ? "
+                "interval_minutes = ?, space_id = ?, next_sync_at = COALESCE(next_sync_at, ?), updated_at = ? "
                 "WHERE id = ?",
-                (interval, _iso(now), _iso(now), row["id"]),
+                (interval, int(doc["space_id"] or 0), _iso(now), _iso(now), row["id"]),
             )
             watch_id = row["id"]
         else:
             cur = conn.execute(
                 "INSERT INTO document_watch "
                 "(user_id, source_type, source_ref, document_id, title, content_hash, enabled, "
-                "interval_minutes, next_sync_at, created_at, updated_at) "
-                "VALUES (?, 'url', ?, ?, ?, ?, 1, ?, ?, ?, ?)",
+                "interval_minutes, space_id, next_sync_at, created_at, updated_at) "
+                "VALUES (?, 'url', ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)",
                 (int(user_id or 0), url, document_id, doc["title"] or doc["filename"],
-                 _content_hash(doc["content"] or ""), interval, _iso(now), _iso(now), _iso(now)),
+                 _content_hash(doc["content"] or ""), interval, int(doc["space_id"] or 0),
+                 _iso(now), _iso(now), _iso(now)),
             )
             watch_id = cur.lastrowid
         conn.commit()
@@ -201,12 +230,13 @@ def start_document_watch(document_id, user_id, interval_minutes=DEFAULT_INTERVAL
         conn.close()
 
 
-def start_github_watch(repo, user_id, interval_minutes=DEFAULT_INTERVAL_MINUTES):
+def start_github_watch(repo, user_id, interval_minutes=DEFAULT_INTERVAL_MINUTES, space_id=0):
     canonical = normalize_github_repo(repo)
     interval = _normalize_interval(interval_minutes)
     now = _iso(_now_dt())
     conn = get_connection()
     try:
+        sid = _normalize_space_id(conn, user_id, space_id)
         row = conn.execute(
             "SELECT * FROM document_watch WHERE user_id = ? AND source_type = 'github_repo' AND source_ref = ?",
             (int(user_id or 0), canonical),
@@ -214,18 +244,54 @@ def start_github_watch(repo, user_id, interval_minutes=DEFAULT_INTERVAL_MINUTES)
         if row:
             conn.execute(
                 "UPDATE document_watch SET enabled = 1, fail_count = 0, last_error = NULL, "
-                "interval_minutes = ?, next_sync_at = COALESCE(next_sync_at, ?), updated_at = ? "
+                "interval_minutes = ?, space_id = ?, next_sync_at = COALESCE(next_sync_at, ?), updated_at = ? "
                 "WHERE id = ?",
-                (interval, now, now, row["id"]),
+                (interval, sid, now, now, row["id"]),
             )
             watch_id = row["id"]
         else:
             cur = conn.execute(
                 "INSERT INTO document_watch "
                 "(user_id, source_type, source_ref, document_id, title, content_hash, enabled, "
-                "interval_minutes, next_sync_at, created_at, updated_at) "
-                "VALUES (?, 'github_repo', ?, NULL, ?, NULL, 1, ?, ?, ?, ?)",
-                (int(user_id or 0), canonical, canonical, interval, now, now, now),
+                "interval_minutes, space_id, next_sync_at, created_at, updated_at) "
+                "VALUES (?, 'github_repo', ?, NULL, ?, NULL, 1, ?, ?, ?, ?, ?)",
+                (int(user_id or 0), canonical, canonical, interval, sid, now, now, now),
+            )
+            watch_id = cur.lastrowid
+        conn.commit()
+        return _public_watch(conn, _watch_row(conn, watch_id))
+    finally:
+        conn.close()
+
+
+def start_url_watch(url, user_id, interval_minutes=DEFAULT_INTERVAL_MINUTES, space_id=0, title=""):
+    """新增网页数据源：立即到期，首次 sync 抓正文建文档，后续变更新增版本。"""
+    canonical = normalize_url(url)
+    interval = _normalize_interval(interval_minutes)
+    now = _iso(_now_dt())
+    display = (title or "").strip() or (urlparse(canonical).netloc or canonical)
+    conn = get_connection()
+    try:
+        sid = _normalize_space_id(conn, user_id, space_id)
+        row = conn.execute(
+            "SELECT * FROM document_watch WHERE user_id = ? AND source_type = 'url' AND source_ref = ?",
+            (int(user_id or 0), canonical),
+        ).fetchone()
+        if row:
+            conn.execute(
+                "UPDATE document_watch SET enabled = 1, fail_count = 0, last_error = NULL, "
+                "interval_minutes = ?, space_id = ?, title = COALESCE(NULLIF(?, ''), title), "
+                "next_sync_at = COALESCE(next_sync_at, ?), updated_at = ? WHERE id = ?",
+                (interval, sid, display, now, now, row["id"]),
+            )
+            watch_id = row["id"]
+        else:
+            cur = conn.execute(
+                "INSERT INTO document_watch "
+                "(user_id, source_type, source_ref, document_id, title, content_hash, enabled, "
+                "interval_minutes, space_id, next_sync_at, created_at, updated_at) "
+                "VALUES (?, 'url', ?, NULL, ?, NULL, 1, ?, ?, ?, ?, ?)",
+                (int(user_id or 0), canonical, display, interval, sid, now, now, now),
             )
             watch_id = cur.lastrowid
         conn.commit()
@@ -293,7 +359,7 @@ def _create_version_document(watch, title, filename, content, source_url, parse_
         orig = conn.execute(
             "SELECT space_id FROM documents WHERE id = ?", (watch.get("document_id") or 0,)
         ).fetchone()
-        space_id = int(orig["space_id"] or 0) if orig else 0
+        space_id = int(watch.get("space_id") or (orig["space_id"] if orig else 0) or 0)
         cur = conn.execute(
             "INSERT INTO documents "
             "(filename, content, source_url, user_id, title, status, md5, enrich, space_id, parse_meta) "
@@ -339,10 +405,17 @@ def _sync_url(watch, now):
     finally:
         conn.close()
     base_title = (latest_doc["title"] if latest_doc and latest_doc["title"] else watch.get("title") or watch["source_ref"])
-    base_filename = (latest_doc["filename"] if latest_doc else "document.md") or "document.md"
-    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
-    title = f"{base_title}（更新 {stamp}）"
-    filename = f"{base_filename} · 更新 {stamp}"
+    base_filename = (
+        latest_doc["filename"] if latest_doc
+        else ((urlparse(watch["source_ref"]).netloc or "document").replace(":", "_") + ".md")
+    ) or "document.md"
+    if watch.get("document_id"):
+        stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
+        title = f"{base_title}（更新 {stamp}）"
+        filename = f"{base_filename} · 更新 {stamp}"
+    else:
+        title = base_title
+        filename = base_filename
     new_id, created = _create_version_document(
         watch, title, filename, text, watch["source_ref"],
         parse_meta={"watch": True, "source_type": "url", "from_document": watch["document_id"]},

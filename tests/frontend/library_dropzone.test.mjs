@@ -16,7 +16,7 @@ test("library: vendored Dropzone 6.3.5 被引用且带 license", () => {
     assert.match(html, /vendor\/dropzone\.css\?v=\d+/);
     assert.match(html, /vendor\/dropzone\.min\.js\?v=\d+/);
     assert.match(html, /id="upload-dropzone"/);
-    assert.match(html, /<script src="js\/library\.js\?v=73"><\/script>/);
+    assert.match(html, /<script src="js\/library\.js\?v=74"><\/script>/);
 });
 
 test("library.js: Dropzone 只接拖拽，addedfiles → uploadFiles（保留汇总）", () => {
