@@ -1,4 +1,4 @@
-"""Windows 桌面启动器：启动本地服务并打开默认浏览器。
+"""Windows 桌面启动器：启动本地服务并打开默认浏览器（默认 React 新前端）。
 
 双击项目根目录的「桌面启动.bat」即可使用。
 命令行调试时可以加 --no-browser 只起服务。
@@ -16,7 +16,9 @@ ROOT = Path(__file__).resolve().parent.parent
 PYTHON = ROOT / ".venv" / "Scripts" / "python.exe"
 BACKEND_PORT = 8000
 FRONTEND_PORT = 5500
-FRONTEND_URL = f"http://127.0.0.1:{FRONTEND_PORT}/index.html"
+NEW_FRONTEND_URL = f"http://127.0.0.1:{FRONTEND_PORT}/v2/index.html#/knowledge"
+LEGACY_URL = f"http://127.0.0.1:{FRONTEND_PORT}/index.html"
+FRONTEND_URL = NEW_FRONTEND_URL
 
 
 def port_open(port, host="127.0.0.1", timeout=0.3):
@@ -82,9 +84,10 @@ def main():
 
         print()
         print("已就绪：")
-        print(f"  问答   {FRONTEND_URL}")
-        print(f"  知识库 http://127.0.0.1:{FRONTEND_PORT}/library.html")
-        print(f"  热点榜 http://127.0.0.1:{FRONTEND_PORT}/hotspots.html")
+        print(f"  新前端工作台 {FRONTEND_URL}")
+        print(f"  旧版问答     {LEGACY_URL}")
+        print(f"  旧版知识库   http://127.0.0.1:{FRONTEND_PORT}/library.html")
+        print(f"  热点榜       http://127.0.0.1:{FRONTEND_PORT}/hotspots.html")
         print()
         print("关闭此窗口或按 Ctrl+C 会停止本次启动的服务。")
         while True:

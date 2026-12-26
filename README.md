@@ -8,7 +8,7 @@
 
 ---
 
-> **新前端（迁移中）**：`http://127.0.0.1:5500/v2/index.html#/knowledge` —— Vite + React + TS 三栏知识工作台；旧页面暂保留。
+> **新前端（默认入口）**：`http://127.0.0.1:5500/v2/index.html#/knowledge` —— Vite + React + TS 三栏知识工作台；旧页面暂保留。
 
 ## 文档导航
 
@@ -126,7 +126,7 @@ npm run dist                        # 2) 打 NSIS 安装包 → desktop/dist/
 - 双击**桌面上的 `MyKnowledgeAI` 快捷方式**（已创建；换机器可执行 `powershell -ExecutionPolicy Bypass -File scripts\create_shortcut.ps1` 重建）
 - 或直接双击项目根目录的 **`桌面启动.bat`**
 
-启动器会拉起后端（:8000）和前端（:5500）并打开浏览器；已经在跑的服务会复用，不会重复启动。关闭窗口或按 Ctrl+C 会停止本次启动的服务。需要 Ollama 已运行、且已下载下方模型（没检测到 Ollama 时会提示，但页面仍能打开）。
+启动器会拉起后端（:8000）和前端（:5500），并默认打开 **React 新前端工作台**（`http://127.0.0.1:5500/v2/index.html#/knowledge`）；已经在跑的服务会复用，不会重复启动。终端会同时打印旧版问答/知识库入口，旧页面暂保留。关闭窗口或按 Ctrl+C 会停止本次启动的服务。需要 Ollama 已运行、且已下载下方模型（没检测到 Ollama 时会提示，但页面仍能打开）。
 
 ### 1. 环境
 
