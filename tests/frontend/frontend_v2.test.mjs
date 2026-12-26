@@ -35,7 +35,7 @@ test("frontend-v2: 路由/导航由配置驱动，知识库页用 Query + URL �
     const schema = fs.readFileSync(path.join(V2, "src", "api", "schema.d.ts"), "utf8");
     assert.match(app, /QueryClientProvider/);
     assert.match(app, /createHashRouter/);
-    for (const page of ["Knowledge", "Chat", "Hotspots", "Agent", "Automations", "Sources", "Notifications", "Settings", "Admin"]) {
+    for (const page of ["Knowledge", "Chat", "Hotspots", "Learning", "Agent", "Automations", "Sources", "Notifications", "Settings", "Admin"]) {
         assert.match(app, new RegExp(page + "Page"));
     }
     assert.match(nav, /NAV_ITEMS/);

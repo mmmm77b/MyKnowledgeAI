@@ -8,6 +8,7 @@ import { AutomationsPage } from './pages/AutomationsPage'
 import { SourcesPage } from './pages/SourcesPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { AdminPage, HotspotsPage, NotificationsPage } from './pages/MorePages'
+import { LearningPage } from './pages/LearningPage'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -28,6 +29,7 @@ const router = createHashRouter([
       { path: 'knowledge', element: <KnowledgePage /> },
       { path: 'chat', element: <ChatPage /> },
       { path: 'hotspots', element: <HotspotsPage /> },
+      { path: 'learn', element: <LearningPage /> },
       { path: 'agent', element: <AgentPage /> },
       { path: 'automations', element: <AutomationsPage /> },
       { path: 'sources', element: <SourcesPage /> },
