@@ -6,6 +6,7 @@ const globalMsg = document.getElementById("globalMsg");
 
 let IMPLS = [];
 let HEALTH = {};
+let SOURCE_SPACES = [];
 
 
 // ---------------------------------------------------------------- 工具
@@ -56,6 +57,24 @@ function healthChip(sourceId) {
 }
 
 
+function fillSpaceOptions(select, selected) {
+    if (!select) return;
+    select.innerHTML = "";
+    const zero = document.createElement("option");
+    zero.value = "0";
+    zero.textContent = "知识空间：未分组";
+    select.appendChild(zero);
+    (SOURCE_SPACES || []).filter(function (s) { return !s.archived; }).forEach(function (s) {
+        const opt = document.createElement("option");
+        opt.value = String(s.id);
+        opt.textContent = s.name + " (" + (s.document_count || 0) + ")";
+        select.appendChild(opt);
+    });
+    const want = String(selected == null ? 0 : selected);
+    select.value = [...select.options].some(function (o) { return o.value === want; }) ? want : "0";
+}
+
+
 // ---------------------------------------------------------------- 渲染
 
 function buildCard(source, options) {
@@ -69,7 +88,8 @@ function buildCard(source, options) {
         '  <span class="sid"></span>',
         '  <label><input class="enabled" type="checkbox"> 启用</label>',
         '  <label>权重 <input class="weight" type="number" step="0.1" min="0.1" max="10"></label>',
-        '  <label title="抓取到新条目后自动发起收录（每轮最多 3 条）"><input class="auto-ingest" type="checkbox"> 自动收录</label>',
+        '  <label title="抓取到新条目后直接建文档进知识库（不经过热点候选池）"><input class="kb-direct" type="checkbox"> 直连知识库</label>',
+        '  <select class="kb-space" title="直连知识库的目标空间" style="font-size:12px;padding:3px 6px;border:1px solid #d0d7de;border-radius:6px;"></select>',
         '  <span class="health"></span>',
         '</div>',
         '<label class="lbl">关键词（逗号分隔，留空 = 不过滤）</label>',
@@ -89,7 +109,8 @@ function buildCard(source, options) {
     const sidEl = card.querySelector(".sid");
     const enabledEl = card.querySelector(".enabled");
     const weightEl = card.querySelector(".weight");
-    const autoIngestEl = card.querySelector(".auto-ingest");
+    const kbDirectEl = card.querySelector(".kb-direct");
+    const kbSpaceEl = card.querySelector(".kb-space");
     const keywordsEl = card.querySelector(".keywords");
     const backendsEl = card.querySelector(".backends");
     const msgEl = card.querySelector(".msg");
@@ -97,6 +118,7 @@ function buildCard(source, options) {
     const delBtn = card.querySelector(".del");
 
     card.querySelector(".health").replaceWith(healthChip(source.id));
+    kbDirectEl.addEventListener("change", function () { kbSpaceEl.disabled = !kbDirectEl.checked; });
 
     if (isDraft) {
         // 新增：id 可填、类型可选
@@ -129,10 +151,13 @@ function buildCard(source, options) {
         enabledEl.checked = true;
         weightEl.value = "1";
         keywordsEl.value = "";
+        kbDirectEl.checked = false;
+        fillSpaceOptions(kbSpaceEl, 0);
+        kbSpaceEl.disabled = true;
         delBtn.textContent = "取消";
         delBtn.addEventListener("click", function () { card.remove(); });
         saveBtn.addEventListener("click", function () {
-            createSource(idInput, nameEl, enabledEl, weightEl, keywordsEl, backendsEl, autoIngestEl, msgEl, saveBtn);
+            createSource(idInput, nameEl, enabledEl, weightEl, keywordsEl, backendsEl, kbDirectEl, kbSpaceEl, msgEl, saveBtn);
         });
         return card;
     }
@@ -142,12 +167,15 @@ function buildCard(source, options) {
     sidEl.textContent = source.id;
     enabledEl.checked = source.enabled !== false;
     weightEl.value = String(source.weight == null ? 1 : source.weight);
-    autoIngestEl.checked = Boolean(source.auto_ingest);
+    const hasDirect = source.kb_space_id !== null && source.kb_space_id !== undefined;
+    kbDirectEl.checked = hasDirect;
+    fillSpaceOptions(kbSpaceEl, hasDirect ? source.kb_space_id : 0);
+    kbSpaceEl.disabled = !hasDirect;
     keywordsEl.value = collectKeywords(source.backends).join(", ");
     backendsEl.value = JSON.stringify(source.backends || [], null, 2);
 
     saveBtn.addEventListener("click", function () {
-        updateSource(source, nameEl, enabledEl, weightEl, keywordsEl, backendsEl, autoIngestEl, msgEl, saveBtn);
+        updateSource(source, nameEl, enabledEl, weightEl, keywordsEl, backendsEl, kbDirectEl, kbSpaceEl, msgEl, saveBtn);
     });
     delBtn.addEventListener("click", function () {
         removeSource(source, delBtn, msgEl);
@@ -167,7 +195,7 @@ function renderList(sources) {
 
 // ---------------------------------------------------------------- 组装 payload
 
-function buildPayload(baseId, name, enabled, weight, keywordsEl, backendsEl, autoIngestEl) {
+function buildPayload(baseId, name, enabled, weight, keywordsEl, backendsEl, kbDirectEl, kbSpaceEl) {
     let backends;
     try {
         backends = JSON.parse(backendsEl.value);
@@ -197,7 +225,8 @@ function buildPayload(baseId, name, enabled, weight, keywordsEl, backendsEl, aut
         name: name.value.trim(),
         enabled: enabled.checked,
         weight: value,
-        auto_ingest: Boolean(autoIngestEl && autoIngestEl.checked),
+        kb_space_id: (kbDirectEl && kbDirectEl.checked)
+            ? Number((kbSpaceEl && kbSpaceEl.value) || 0) : null,
         backends: backends
     };
 }
@@ -205,7 +234,7 @@ function buildPayload(baseId, name, enabled, weight, keywordsEl, backendsEl, aut
 
 // ---------------------------------------------------------------- 增 / 改 / 删
 
-async function createSource(idInput, name, enabled, weight, keywordsEl, backendsEl, autoIngestEl, msgEl, button) {
+async function createSource(idInput, name, enabled, weight, keywordsEl, backendsEl, kbDirectEl, kbSpaceEl, msgEl, button) {
     const sourceId = idInput.value.trim();
     if (!/^[a-zA-Z0-9_-]{2,40}$/.test(sourceId)) {
         setMsg(msgEl, "id 只能 2-40 位字母/数字/下划线/短横线", "err");
@@ -218,7 +247,7 @@ async function createSource(idInput, name, enabled, weight, keywordsEl, backends
 
     let payload;
     try {
-        payload = buildPayload(sourceId, name, enabled, weight, keywordsEl, backendsEl, autoIngestEl);
+        payload = buildPayload(sourceId, name, enabled, weight, keywordsEl, backendsEl, kbDirectEl, kbSpaceEl);
     } catch (error) {
         setMsg(msgEl, error.message, "err");
         return;
@@ -243,7 +272,7 @@ async function createSource(idInput, name, enabled, weight, keywordsEl, backends
 }
 
 
-async function updateSource(source, name, enabled, weight, keywordsEl, backendsEl, autoIngestEl, msgEl, button) {
+async function updateSource(source, name, enabled, weight, keywordsEl, backendsEl, kbDirectEl, kbSpaceEl, msgEl, button) {
     if (!name.value.trim()) {
         setMsg(msgEl, "名称不能为空", "err");
         return;
@@ -251,7 +280,7 @@ async function updateSource(source, name, enabled, weight, keywordsEl, backendsE
 
     let payload;
     try {
-        payload = buildPayload(source.id, name, enabled, weight, keywordsEl, backendsEl, autoIngestEl);
+        payload = buildPayload(source.id, name, enabled, weight, keywordsEl, backendsEl, kbDirectEl, kbSpaceEl);
     } catch (error) {
         setMsg(msgEl, error.message, "err");
         return;
@@ -302,6 +331,18 @@ async function loadImpls() {
     const response = await fetch(API + "/sources/impls");
     const data = await response.json();
     IMPLS = data.impls || [];
+}
+
+
+async function loadSourceSpaces() {
+    try {
+        const response = await fetch(API + "/spaces");
+        if (!response.ok) return;
+        const data = await response.json();
+        SOURCE_SPACES = data.spaces || [];
+    } catch (error) {
+        SOURCE_SPACES = [];
+    }
 }
 
 
@@ -424,6 +465,7 @@ setInterval(loadScheduler, 30000);
 
 
 loadImpls()
+    .then(loadSourceSpaces)
     .then(loadConfig)
     .then(loadScheduler)
     .catch(function (error) {

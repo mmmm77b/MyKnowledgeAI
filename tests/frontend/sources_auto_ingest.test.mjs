@@ -1,4 +1,4 @@
-// 采集源「自动收录」开关：卡片 checkbox → payload.auto_ingest，sources.js v38。
+// 采集源「直连知识库」：卡片 checkbox + 目标空间 → payload.kb_space_id，sources.js v39。
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -9,9 +9,11 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 const html = fs.readFileSync(path.join(ROOT, "frontend", "sources.html"), "utf8");
 const js = fs.readFileSync(path.join(ROOT, "frontend", "js", "sources.js"), "utf8");
 
-test("sources: 源卡片有「自动收录」checkbox 并升级 sources.js?v=38", () => {
-    assert.match(html, /<script src="js\/sources\.js\?v=38"><\/script>/);
-    assert.match(js, /class="auto-ingest"/);
-    assert.match(js, /autoIngestEl\.checked = Boolean\(source\.auto_ingest\)/);
-    assert.match(js, /auto_ingest: Boolean\(autoIngestEl && autoIngestEl\.checked\)/);
+test("sources: 源卡片有「直连知识库」checkbox + 目标空间并升级 sources.js?v=39", () => {
+    assert.match(html, /<script src="js\/sources\.js\?v=39"><\/script>/);
+    assert.match(js, /class="kb-direct"/);
+    assert.match(js, /class="kb-space"/);
+    assert.match(js, /kbDirectEl\.checked = hasDirect/);
+    assert.match(js, /kb_space_id: \(kbDirectEl && kbDirectEl\.checked\)/);
+    assert.match(js, /async function loadSourceSpaces/);
 });

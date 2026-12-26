@@ -118,7 +118,7 @@ def dispatch(job):
     if name == "ingest":
         from backend import hotspot
         hotspot._run_ingest(job.get("item_id"), job.get("manual_text", ""),
-                            job.get("user_id", 0))
+                            job.get("user_id", 0), job.get("space_id", 0))
         return
     if name == "crawl":
         from backend import hotspot

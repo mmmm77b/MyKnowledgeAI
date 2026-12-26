@@ -67,11 +67,11 @@ def test_dispatch_ingest(monkeypatch):
     calls = {}
     monkeypatch.setattr(
         hotspot, "_run_ingest",
-        lambda item_id, manual_text="", user_id=0: calls.update(
-            item_id=item_id, manual_text=manual_text, user_id=user_id))
+        lambda item_id, manual_text="", user_id=0, space_id=0: calls.update(
+            item_id=item_id, manual_text=manual_text, user_id=user_id, space_id=space_id))
 
-    task_queue.dispatch({"task": "ingest", "item_id": 5, "manual_text": "m", "user_id": 3})
-    assert calls == {"item_id": 5, "manual_text": "m", "user_id": 3}
+    task_queue.dispatch({"task": "ingest", "item_id": 5, "manual_text": "m", "user_id": 3, "space_id": 7})
+    assert calls == {"item_id": 5, "manual_text": "m", "user_id": 3, "space_id": 7}
 
 
 def test_dispatch_crawl(monkeypatch):

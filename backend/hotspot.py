@@ -306,6 +306,20 @@ def _auto_ingest_new(source):
     return count
 
 
+def _direct_ingest_new(source, space_id):
+    """采集源直连知识库：本轮新增条目全部直接发起收录，归属 space_id。"""
+    ids = list(source.get("_last_added_ids") or [])
+    count = 0
+    sid = int(space_id or 0)
+    for item_id in ids:
+        try:
+            start_ingest(item_id, user_id=0, space_id=sid)
+            count += 1
+        except Exception:
+            continue
+    return count
+
+
 def _try_acquire_crawl_lock(owner, ttl_seconds=CRAWL_LOCK_TTL_SECONDS):
     """用 crawl_lock 表做 CAS 抢锁：锁为空 / 已过期 才能抢到。"""
 
@@ -373,8 +387,14 @@ def crawl_all(only=None):
             ok = backend is not None
             added_here = save_items(source, items) if ok else 0
             auto_ingested = 0
-            if ok and added_here and source.get("auto_ingest"):
-                auto_ingested = _auto_ingest_new(source)
+            if ok and added_here:
+                if source.get("kb_space_id") is not None:
+                    try:
+                        auto_ingested = _direct_ingest_new(source, source.get("kb_space_id"))
+                    except (TypeError, ValueError):
+                        auto_ingested = 0
+                elif source.get("auto_ingest"):
+                    auto_ingested = _auto_ingest_new(source)
             record_health(
                 source["id"],
                 source.get("name", source["id"]),
@@ -858,7 +878,7 @@ def recover_ingest_tasks():
     return n
 
 
-def start_ingest(item_id, manual_text="", user_id=0):
+def start_ingest(item_id, manual_text="", user_id=0, space_id=0):
     """后台收录：立刻返回，前端轮询状态。
 
     实测一条 9000 字的文章要 130 秒左右（38 个 chunk 要逐个算向量），
@@ -889,20 +909,21 @@ def start_ingest(item_id, manual_text="", user_id=0):
     from backend import task_queue
     if task_queue.enabled():
         task_queue.enqueue("ingest", item_id=item_id, manual_text=manual_text,
-                           user_id=user_id)
+                           user_id=user_id, space_id=space_id)
     else:
         threading.Thread(
             target=_run_ingest,
-            args=(item_id, manual_text, user_id),
+            args=(item_id, manual_text, user_id, space_id),
             daemon=True,
         ).start()
     return {"status": "started", "item_id": item_id}
 
 
-def _run_ingest(item_id, manual_text="", user_id=0):
+def _run_ingest(item_id, manual_text="", user_id=0, space_id=0):
     try:
         with _ingest_worker:
-            result = ingest_item(item_id, manual_text=manual_text, user_id=user_id)
+            result = ingest_item(item_id, manual_text=manual_text, user_id=user_id,
+                                 space_id=space_id)
         _write_task(
             item_id,
             running=False,
@@ -938,7 +959,7 @@ def ingest_status(item_id):
     return {"item_id": item_id, **state}
 
 
-def ingest_item(item_id, manual_text="", user_id=0):
+def ingest_item(item_id, manual_text="", user_id=0, space_id=0):
     """把一条热点真正收录进知识库：抓正文 -> 切片向量 -> 生成笔记。
 
     manual_text 非空时直接用它（用户在界面上粘贴的正文），
@@ -995,10 +1016,10 @@ def ingest_item(item_id, manual_text="", user_id=0):
     try:
         cursor = conn.execute(
             """
-            INSERT INTO documents (filename, content, source_url, title, user_id, enrich)
-            VALUES (?, ?, ?, ?, ?, 'pending')
+            INSERT INTO documents (filename, content, source_url, title, user_id, enrich, space_id)
+            VALUES (?, ?, ?, ?, ?, 'pending', ?)
             """,
-            (row["title"][:100], text, row["url"], row["title"], user_id),
+            (row["title"][:100], text, row["url"], row["title"], user_id, int(space_id or 0)),
         )
         document_id = cursor.lastrowid
         conn.commit()

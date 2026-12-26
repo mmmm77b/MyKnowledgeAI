@@ -81,4 +81,4 @@
 | 数据源自动收录 | 无（新增 source.auto_ingest） | [`RAGFlow`](https://github.com/infiniflow/ragflow) Data Source 同步 / [`Dify`](https://github.com/langgenius/dify) 数据源 | Apache-2.0 | 参考「连接→关联→刷新间隔→自动解析」；最小版：source.auto_ingest，默认关、每轮前3条 |
 
 **落地进度**：① `feedparser` ✅ → ② `trafilatura` ✅ → ③ `chonkie` ✅ → ④ `APScheduler` ✅ → ⑤ `ddgs` ✅。其余保持现状，避免推翻已有检索/Agent 评估成果。
-| 数据源→知识库同步 | document_watch（URL/GitHub watch） | [`AnythingLLM`](https://github.com/Mintplex-Labs/anything-llm) watched-document sync；[`RAGFlow`](https://github.com/infiniflow/ragflow) Data Source 自动解析/刷新 | MIT / Apache-2.0 | ✅ 2026-12-26：document_watch 加 space_id；POST /watches/url 首同步建文档+后续版本；UI 数据源→知识库 |
+| 数据源→知识库同步 | document_watch（URL/GitHub watch）+ sources.kb_space_id（采集源直连空间，跳过 items 收录流程） | [`AnythingLLM`](https://github.com/Mintplex-Labs/anything-llm) watched-document sync；[`RAGFlow`](https://github.com/infiniflow/ragflow) Data Source 自动解析/刷新 | MIT / Apache-2.0 | ✅ 2026-12-26：document_watch 加 space_id；POST /watches/url 首同步建文档+后续版本；UI 数据源→知识库 |
