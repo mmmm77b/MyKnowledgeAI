@@ -2,9 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { MessageSquarePlus, Send, Square, Trash2 } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
-import { API_BASE, apiGet, apiSend } from '../api/client'
+import { apiFetch, apiGet, apiSend, ensureOk } from '../api/client'
 import { cn } from '../lib/utils'
 import { Button, EmptyState, MarkdownContent, Skeleton } from '../components/ui'
+import { ConfirmDialog } from '../components/Dialog'
 
 interface SessionItem { id: number; title: string; n?: number; created_at?: string }
 interface SourceItem { n?: number; title?: string; snippet?: string; content?: string; document_id?: number }
@@ -19,6 +20,8 @@ export function ChatPage() {
   const [input, setInput] = useState('')
   const [live, setLive] = useState<LiveMessage | null>(null)
   const [error, setError] = useState('')
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const controllerRef = useRef<AbortController | null>(null)
 
   const sessionsQuery = useQuery({
@@ -55,7 +58,7 @@ export function ChatPage() {
       const controller = new AbortController()
       controllerRef.current = controller
       setLive({ question, answer: '', sources: [], busy: true })
-      const resp = await fetch(API_BASE + '/chat/stream', {
+      const resp = await apiFetch('/chat/stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -64,7 +67,8 @@ export function ChatPage() {
         }),
         signal: controller.signal,
       })
-      if (!resp.ok || !resp.body) throw new Error(`请求失败，状态码：${resp.status}`)
+      await ensureOk(resp, '问答请求失败')
+      if (!resp.body) throw new Error('问答响应为空')
       const reader = resp.body.getReader()
       const decoder = new TextDecoder()
       let buffer = ''
@@ -123,10 +127,18 @@ export function ChatPage() {
   }
 
   async function deleteSession() {
-    if (sessionId === null || !confirm('删除这个会话？')) return
-    await apiSend(`/sessions/${sessionId}`, 'DELETE')
-    setSessionId(null)
-    await qc.invalidateQueries({ queryKey: ['sessions'] })
+    if (sessionId === null) return
+    setDeleting(true)
+    try {
+      await apiSend(`/sessions/${sessionId}`, 'DELETE')
+      setSessionId(null)
+      setConfirmDelete(false)
+      await qc.invalidateQueries({ queryKey: ['sessions'] })
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setDeleting(false)
+    }
   }
 
   return (
@@ -146,7 +158,7 @@ export function ChatPage() {
         <aside className="min-h-0 border-r border-line bg-surface">
           <div className="flex items-center justify-between px-4 pb-2 pt-4">
             <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted/80">会话记录</span>
-            <button className="text-[11px] text-muted hover:text-danger" onClick={deleteSession} disabled={sessionId === null} title="删除当前会话">
+            <button className="text-[11px] text-muted hover:text-danger" onClick={() => setConfirmDelete(true)} disabled={sessionId === null} title="删除当前会话" aria-label="删除当前会话">
               <Trash2 className="h-3.5 w-3.5" />
             </button>
           </div>
@@ -215,6 +227,16 @@ export function ChatPage() {
           </div>
         </section>
       </div>
+      <ConfirmDialog
+        open={confirmDelete}
+        title="删除当前会话？"
+        description="会话消息会从列表中移除，此操作不可撤销。"
+        confirmLabel="删除"
+        danger
+        busy={deleting}
+        onCancel={() => setConfirmDelete(false)}
+        onConfirm={() => void deleteSession()}
+      />
     </div>
   )
 }

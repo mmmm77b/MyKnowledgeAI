@@ -1,9 +1,12 @@
-import { BookOpenText, ExternalLink, Sparkles } from 'lucide-react'
+import { BookOpenText, ExternalLink, LogOut, Sparkles } from 'lucide-react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { NAV_ITEMS } from './nav'
 import { cn } from '../lib/utils'
+import { useAuth } from '../auth/AuthProvider'
 
 export function AppShell() {
+  const { phase, user, logout } = useAuth()
+
   return (
     <div className="flex h-screen overflow-hidden bg-canvas text-ink">
       <aside className="flex w-[218px] shrink-0 flex-col border-r border-line bg-surface">
@@ -51,10 +54,28 @@ export function AppShell() {
         </nav>
 
         <div className="space-y-2 border-t border-line p-3">
-          <div className="flex items-center gap-2 rounded-lg bg-muted-bg px-2.5 py-2 text-[11px] text-muted">
-            <span className="h-1.5 w-1.5 rounded-full bg-success" />
-            本地工作台 · 数据在本机
-          </div>
+          {phase === 'authenticated' && user ? (
+            <div className="flex items-center justify-between gap-2 rounded-lg bg-muted-bg px-2.5 py-2 text-[11px] text-muted">
+              <span className="min-w-0 truncate">
+                <span className="font-medium text-ink">{user.username}</span>
+                {user.is_admin ? ' · 管理员' : ''}
+              </span>
+              <button
+                type="button"
+                onClick={() => void logout()}
+                title="退出登录"
+                aria-label="退出登录"
+                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface hover:text-ink"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 rounded-lg bg-muted-bg px-2.5 py-2 text-[11px] text-muted">
+              <span className="h-1.5 w-1.5 rounded-full bg-success" />
+              本地工作台 · 数据在本机
+            </div>
+          )}
           <a
             href="../library.html"
             className="flex items-center justify-between rounded-lg px-2.5 py-1.5 text-[11px] text-muted transition-colors hover:bg-muted-bg hover:text-ink"

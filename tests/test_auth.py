@@ -172,6 +172,20 @@ def test_auth_required_when_enabled(client, monkeypatch):
     assert r.status_code == 200
 
 
+def test_auth_401_keeps_cors_headers_for_browser(client, monkeypatch):
+    """鉴权中间件返回的 401 也要带 CORS 头，否则浏览器只会看到 Failed to fetch。"""
+    monkeypatch.setenv("MKAI_AUTH", "1")
+    r = client.get("/auth/me", headers={"Origin": "http://127.0.0.1:5500"})
+    assert r.status_code == 401
+    assert r.headers.get("access-control-allow-origin") == "http://127.0.0.1:5500"
+    assert r.headers.get("access-control-allow-credentials") == "true"
+    assert "origin" in (r.headers.get("vary") or "").lower()
+
+    r2 = client.get("/auth/me", headers={"Origin": "https://evil.example"})
+    assert r2.status_code == 401
+    assert "access-control-allow-origin" not in r2.headers
+
+
 def test_disabled_by_default(client):
     # 默认没开鉴权 -> /documents 不需要 token
     assert client.get("/documents").status_code == 200

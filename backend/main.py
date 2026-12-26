@@ -1,6 +1,7 @@
 # 导入FastAPI核心组件、文件上传、异常类
 import json
 import queue
+import re
 import threading
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -207,6 +208,25 @@ _AUTH_FREE_PATHS = {
 
 # 鉴权 cookie 名：登录成功由后端 Set-Cookie（HttpOnly，JS 读不到，防 XSS 窃取）
 AUTH_COOKIE_NAME = "mkai_token"
+_LOCAL_ORIGIN_RE = re.compile(r"^http://(127\.0\.0\.1|localhost)(:\d+)?$")
+
+
+def _auth_error_response(request: Request, rid: str) -> JSONResponse:
+    """鉴权中间件在 CORS 外层返回 401 时手动补齐 CORS 头。
+
+    否则浏览器只会看到 "Failed to fetch"，前端无法区分未登录与后端不可达。
+    """
+    headers = {"X-Request-ID": rid}
+    origin = request.headers.get("origin")
+    if origin and (origin in origins or _LOCAL_ORIGIN_RE.match(origin)):
+        headers["Access-Control-Allow-Origin"] = origin
+        headers["Access-Control-Allow-Credentials"] = "true"
+        headers["Vary"] = "Origin"
+    return JSONResponse(
+        status_code=401,
+        content={"detail": "未登录或登录已过期", "request_id": rid},
+        headers=headers,
+    )
 
 
 def _bearer_token(request: Request):
@@ -240,11 +260,7 @@ async def auth_middleware(request: Request, call_next):
             request.state.request_id = rid
         except Exception:
             pass
-        return JSONResponse(
-            status_code=401,
-            content={"detail": "未登录或登录已过期", "request_id": rid},
-            headers={"X-Request-ID": rid},
-        )
+        return _auth_error_response(request, rid)
     request.state.user = payload
     return await call_next(request)
 
