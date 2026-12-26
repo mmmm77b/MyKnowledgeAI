@@ -22,6 +22,7 @@ import {
 } from 'lucide-react'
 import {
   API_BASE,
+  apiGet,
   apiSend,
   fetchChunks,
   fetchDocument,
@@ -555,6 +556,7 @@ function DocumentDetailPanel({
             </Button>
           </div>
         </div>
+        <WatchControl detail={detail} />
         {actionMsg && <div className="mt-2 text-[10.5px] text-muted">{actionMsg}</div>}
         {(detail.tags ?? []).length > 0 && (
           <div className="mt-2 flex flex-wrap gap-1.5">
@@ -586,7 +588,7 @@ function DocumentDetailPanel({
         </Tabs.List>
 
         <Tabs.Content value="note" className="min-h-0 flex-1 overflow-y-auto px-5 py-4 focus:outline-none">
-          <NoteView note={note} detail={detail} />
+          <NoteView note={note} detail={detail} onReload={onReload} />
         </Tabs.Content>
         <Tabs.Content value="content" className="min-h-0 flex-1 overflow-y-auto px-5 py-4 focus:outline-none">
           {detail.content ? (
@@ -621,48 +623,102 @@ function DocumentDetailPanel({
   )
 }
 
-function NoteView({ note, detail }: { note?: DocumentDetail['note']; detail: DocumentDetail }) {
-  if (!note) {
+function NoteView({ note, detail, onReload }: { note?: DocumentDetail['note']; detail: DocumentDetail; onReload: () => void }) {
+  const [editing, setEditing] = useState(false)
+  const [tldr, setTldr] = useState(note?.tldr || '')
+  const [problem, setProblem] = useState(note?.problem || '')
+  const [points, setPoints] = useState((note?.points || []).join('\n'))
+  const [lecture, setLecture] = useState(note?.lecture || '')
+  const [tags, setTags] = useState((detail.tags || []).join(', '))
+  const [msg, setMsg] = useState('')
+  async function save() {
+    setMsg('保存中…')
+    try {
+      await apiSend(`/documents/${detail.id}/note`, 'PATCH', {
+        tldr: tldr.trim(), problem: problem.trim(),
+        points: points.split('\n').map((s) => s.trim()).filter(Boolean),
+        lecture: lecture.trim(), tags: tags.split(/[,，]/).map((s) => s.trim()).filter(Boolean),
+      })
+      setMsg('已保存')
+      setEditing(false)
+      onReload()
+    } catch (e) { setMsg('保存失败：' + (e as Error).message) }
+  }
+  if (editing) {
     return (
-      <EmptyState
-        icon={Sparkles}
-        title="这篇还没有 AI 笔记"
-        description={detail.summary || '可以在「添加内容」后等待后台分析；或者去旧版知识库点「重新生成笔记」。'}
-      />
+      <div className="space-y-3">
+        <div className="text-xs font-semibold text-muted">编辑笔记</div>
+        <label className="block text-[11px] text-muted">一句话（tldr）
+          <input value={tldr} onChange={(e) => setTldr(e.target.value)} className="mt-1 block w-full rounded-lg border border-line px-2.5 py-1.5 text-xs text-ink" />
+        </label>
+        <label className="block text-[11px] text-muted">解决的问题
+          <input value={problem} onChange={(e) => setProblem(e.target.value)} className="mt-1 block w-full rounded-lg border border-line px-2.5 py-1.5 text-xs text-ink" />
+        </label>
+        <label className="block text-[11px] text-muted">核心知识点（每行一条）
+          <textarea value={points} onChange={(e) => setPoints(e.target.value)} rows={4} className="mt-1 block w-full rounded-lg border border-line px-2.5 py-1.5 text-xs text-ink" />
+        </label>
+        <label className="block text-[11px] text-muted">讲解
+          <textarea value={lecture} onChange={(e) => setLecture(e.target.value)} rows={5} className="mt-1 block w-full rounded-lg border border-line px-2.5 py-1.5 text-xs text-ink" />
+        </label>
+        <label className="block text-[11px] text-muted">标签（逗号分隔）
+          <input value={tags} onChange={(e) => setTags(e.target.value)} className="mt-1 block w-full rounded-lg border border-line px-2.5 py-1.5 text-xs text-ink" />
+        </label>
+        <div className="flex items-center gap-2">
+          <Button size="sm" onClick={() => void save()}>保存笔记</Button>
+          <Button size="sm" variant="ghost" onClick={() => { setEditing(false); setMsg('') }}>取消</Button>
+          {msg && <span className="text-[11px] text-muted">{msg}</span>}
+        </div>
+      </div>
     )
   }
   return (
     <div className="space-y-4">
-      {note.tldr && (
-        <div className="rounded-xl border border-accent/15 bg-accent-soft/60 px-4 py-3 text-[13px] leading-6 text-ink">
-          <span className="mr-1.5 text-accent">✦</span>{note.tldr}
-        </div>
+      <div className="flex items-center justify-between">
+        <div className="text-xs font-semibold text-muted">AI 笔记</div>
+        <Button size="sm" variant="outline" onClick={() => setEditing(true)}>{note ? '编辑笔记' : '添加笔记'}</Button>
+      </div>
+      {!note ? (
+        <EmptyState icon={Sparkles} title="这篇还没有 AI 笔记" description={detail.summary || '点「添加笔记」手动写，或去旧版知识库点「重新生成笔记」。'} />
+      ) : (
+        <>
+          {note.tldr && <div className="rounded-xl border border-accent/15 bg-accent-soft/60 px-4 py-3 text-[13px] leading-6 text-ink"><span className="mr-1.5 text-accent">✦</span>{note.tldr}</div>}
+          {note.problem && <section><h3 className="mb-1.5 text-xs font-semibold text-muted">解决的问题</h3><p className="text-[13px] leading-6 text-ink/85">{note.problem}</p></section>}
+          {note.points && note.points.length > 0 && <section><h3 className="mb-2 text-xs font-semibold text-muted">核心知识点</h3><ul className="space-y-1.5">{note.points.map((point, index) => <li key={index} className="flex gap-2 text-[13px] leading-6 text-ink/85"><span className="mt-[9px] h-1 w-1 shrink-0 rounded-full bg-accent/70" /><span>{point}</span></li>)}</ul></section>}
+          {note.lecture && <section><h3 className="mb-2 text-xs font-semibold text-muted">讲解</h3><MarkdownContent>{note.lecture}</MarkdownContent></section>}
+        </>
       )}
-      {note.problem && (
-        <section>
-          <h3 className="mb-1.5 text-xs font-semibold text-muted">解决的问题</h3>
-          <p className="text-[13px] leading-6 text-ink/85">{note.problem}</p>
-        </section>
-      )}
-      {note.points && note.points.length > 0 && (
-        <section>
-          <h3 className="mb-2 text-xs font-semibold text-muted">核心知识点</h3>
-          <ul className="space-y-1.5">
-            {note.points.map((point, index) => (
-              <li key={index} className="flex gap-2 text-[13px] leading-6 text-ink/85">
-                <span className="mt-[9px] h-1 w-1 shrink-0 rounded-full bg-accent/70" />
-                <span>{point}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      {note.lecture && (
-        <section>
-          <h3 className="mb-2 text-xs font-semibold text-muted">讲解</h3>
-          <MarkdownContent>{note.lecture}</MarkdownContent>
-        </section>
-      )}
+      {msg && <div className="text-[11px] text-muted">{msg}</div>}
+    </div>
+  )
+}
+
+interface DocWatch { id: number; enabled?: boolean | number; interval_minutes?: number; next_sync_at?: string; last_error?: string }
+
+function WatchControl({ detail }: { detail: DocumentDetail }) {
+  const qc = useQueryClient()
+  const enabled = Boolean(detail.source_url)
+  const q = useQuery({
+    queryKey: ['doc-watch', detail.id],
+    queryFn: () => apiGet<{ watch: DocWatch | null }>(`/documents/${detail.id}/watch`),
+    enabled,
+  })
+  if (!enabled) return null
+  const watch = q.data?.watch
+  async function start() {
+    await apiSend(`/documents/${detail.id}/watch`, 'POST', { interval_minutes: 30 })
+    await qc.invalidateQueries({ queryKey: ['doc-watch', detail.id] })
+    await qc.invalidateQueries({ queryKey: ['health'] })
+  }
+  async function stop() {
+    if (!watch) return
+    await apiSend(`/watches/${watch.id}`, 'DELETE')
+    await qc.invalidateQueries({ queryKey: ['doc-watch', detail.id] })
+    await qc.invalidateQueries({ queryKey: ['health'] })
+  }
+  return (
+    <div className="mt-2 flex items-center gap-2 text-[10.5px] text-muted">
+      <span>更新监视：</span>
+      {watch ? <><Badge variant="success">已开启 · 每 {watch.interval_minutes} 分钟</Badge><button className="text-accent" onClick={() => void stop()}>停止</button></> : <><span>未开启</span><button className="text-accent" onClick={() => void start()}>开启 30 分钟监视</button></>}
     </div>
   )
 }

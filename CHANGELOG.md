@@ -7,6 +7,7 @@
 
 ### Improved
 
+- **新前端知识库：笔记编辑 + 更新监视**：`NoteView` 支持编辑/添加笔记（tldr/问题/知识点/讲解/标签，PATCH `/documents/{id}/note` 后刷新）；文档详情新增 `WatchControl`（GET `/documents/{id}/watch`、POST 开启 30 分钟监视、DELETE 停止）；build `frontend/v2` 更新（JS 665KB）。
 - **新前端新增「学习」页**：`LearningPage` 接 `/learn`（讲解+关键要点+自测题，答题记录 `/learn/attempts`）、`/learn/attempts` 掌握度、`/learn/review` 复习建议（可重新学习）、`/learn/plan` + `/learn/plans` 学习计划与历史；nav 增加「学习」；build `frontend/v2` 更新（JS 662KB / CSS 33KB）。
 - **新前端知识库工作台补深水区**：`KnowledgePage` 新增「添加内容」（多选上传文档、网页 URL、视频 URL，调 `/documents/upload` `/documents/from-url` `/videos/ingest`，完成后刷新文档/健康/空间）、文档详情操作（重新生成笔记、删除，带确认/提示并刷新列表）；build `frontend/v2` 更新（JS 652KB/CSS 32KB）。
 - **新前端全页面迁移（9 页功能版）**：`frontend-v2` 新增 `ChatPage`（会话/SSE 流式/停止/Markdown+来源）、`AgentPage`（角色/规划/协作/步骤折叠）、`AutomationsPage`（新建/启停/运行/删除/结果/运行历史）、`SourcesPage`（采集源启停+调度状态+立即抓取+URL/GitHub 接入+空间+同步/移除）、`SettingsPage`（检索设置保存+模型/系统/主线）、`HotspotsPage`（热点列表+一键收录）、`NotificationsPage`（已读/全部已读/删除）、`AdminPage`（用户创建/禁用/启用）；nav 9 项、HashRouter 全部路由替换占位页；build `frontend/v2` 更新（JS 648KB/CSS 32KB）；无头 Edge 9 路由 smoke 均无 JS 异常；node:test 121 passed、pytest 860 passed。
