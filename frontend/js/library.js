@@ -568,6 +568,23 @@ function renderChunks(container, data) {
 }
 
 
+function askAboutDocument(doc) {
+    SELECTED.clear();
+    SELECTED.add(doc.id);
+    document.querySelectorAll(".card[data-document-id]").forEach(function (cardEl) {
+        const box = cardEl.querySelector(".doc-select");
+        if (box) box.checked = SELECTED.has(Number(cardEl.dataset.documentId));
+    });
+    updateBulkBar();
+    if (kbAskPanel) kbAskPanel.open = true;
+    if (kbAskInput) {
+        kbAskInput.focus();
+        kbAskInput.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+    const scope = document.getElementById("kb-ask-scope");
+    if (scope) scope.textContent = kbAskScopeText();
+}
+
 function renderActions(container, data, card) {
     const actions = document.createElement("div");
     actions.className = "actions";
@@ -583,6 +600,13 @@ function renderActions(container, data, card) {
             actions.appendChild(link);
         }
     }
+
+    const askBtn = document.createElement("button");
+    askBtn.type = "button";
+    askBtn.textContent = "💬 就这篇提问";
+    askBtn.title = "只针对这篇文档提问（Open Notebook 风格单篇深聊）";
+    askBtn.addEventListener("click", function () { askAboutDocument(data); });
+    actions.appendChild(askBtn);
 
     const del = document.createElement("button");
     del.textContent = "删除这篇";

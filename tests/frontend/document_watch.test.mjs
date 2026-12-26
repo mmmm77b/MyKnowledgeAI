@@ -9,7 +9,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 const html = fs.readFileSync(path.join(ROOT, "frontend", "library.html"), "utf8");
 const js = fs.readFileSync(path.join(ROOT, "frontend", "js", "library.js"), "utf8");
 
-test("library.html: 含统一数据源自动同步条并升级 library.js?v=74", () => {
+test("library.html: 含统一数据源自动同步条并升级 library.js?v=75", () => {
     assert.match(html, /id="gh-watch-bar"/);
     assert.match(html, /id="gh-repo-input"/);
     assert.match(html, /id="gh-watch-add"/);
@@ -17,7 +17,7 @@ test("library.html: 含统一数据源自动同步条并升级 library.js?v=74",
     assert.match(html, /id="ds-type"/);
     assert.match(html, /id="ds-space"/);
     assert.match(html, /id="ds-interval"/);
-    assert.match(html, /<script src="js\/library\.js\?v=74"><\/script>/);
+    assert.match(html, /<script src="js\/library\.js\?v=75"><\/script>/);
 });
 
 test("library.js: 文档详情有更新监视入口（GET/POST/DELETE watch）", () => {

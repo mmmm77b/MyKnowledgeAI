@@ -82,3 +82,4 @@
 
 **落地进度**：① `feedparser` ✅ → ② `trafilatura` ✅ → ③ `chonkie` ✅ → ④ `APScheduler` ✅ → ⑤ `ddgs` ✅。其余保持现状，避免推翻已有检索/Agent 评估成果。
 | 数据源→知识库同步 | document_watch（URL/GitHub watch）+ sources.kb_space_id（采集源直连空间，跳过 items 收录流程） | [`AnythingLLM`](https://github.com/Mintplex-Labs/anything-llm) watched-document sync；[`RAGFlow`](https://github.com/infiniflow/ragflow) Data Source 自动解析/刷新 | MIT / Apache-2.0 | ✅ 2026-12-26：document_watch 加 space_id；POST /watches/url 首同步建文档+后续版本；UI 数据源→知识库 |
+| 单篇文档深聊（source chat） | 自写 PROMPT_TEMPLATE | [`Open Notebook`](https://github.com/lfnovo/open-notebook) prompts/source_chat/system.jinja | MIT · 上游 5e63075 | ✅ 2026-12-26：third_party/open_notebook 存原件；rag_service.SOURCE_CHAT_TEMPLATE 改写为 [n] 引用；文档详情「就这篇提问」 |
